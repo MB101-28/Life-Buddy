@@ -1,0 +1,156 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Family wellness profile, customization preferences, and guardian settings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "childName": { "type": "string" },
+        "ageGroup": { "type": "string", "enum": ["AGE_6_8", "AGE_9_11", "AGE_12_13"] },
+        "avatarEmoji": { "type": "string" },
+        "avatarPhotoUri": { "type": "string" },
+        "dashboardTitle": { "type": "string" },
+        "greetingText": { "type": "string" },
+        "themeId": { "type": "string", "enum": ["FOREST_MINT", "OCEAN_BLUE", "LAVENDER", "SUNSET_ORANGE", "ROSE_PINK", "MINIMAL_WHITE"] },
+        "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "fontScaleLevel": { "type": "string", "enum": ["SMALL", "NORMAL", "LARGE", "XLARGE"] },
+        "layoutDensity": { "type": "string", "enum": ["COMFORTABLE", "COMPACT"] },
+        "cardOrder": { "type": "array" },
+        "hiddenCards": { "type": "array" },
+        "visibleStats": { "type": "array" },
+        "guardianPinHash": { "type": "string" },
+        "allowChildThemeChange": { "type": "boolean" },
+        "requireWaterPhoto": { "type": "boolean" },
+        "autoDeleteApprovedPhotos": { "type": "boolean" },
+        "weeklyGoalDays": { "type": "integer" },
+        "soundEffectsEnabled": { "type": "boolean" },
+        "positiveMessage": { "type": "string" },
+        "familyRewardText": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": [
+        "userId", "childName", "ageGroup", "avatarEmoji", "dashboardTitle", "greetingText",
+        "themeId", "themeMode", "fontScaleLevel", "layoutDensity", "cardOrder", "hiddenCards",
+        "visibleStats", "guardianPinHash", "allowChildThemeChange", "requireWaterPhoto",
+        "autoDeleteApprovedPhotos", "weeklyGoalDays", "soundEffectsEnabled", "positiveMessage",
+        "familyRewardText", "createdAt", "updatedAt"
+      ]
+    },
+    "ScheduleItem": {
+      "title": "ScheduleItem",
+      "description": "Scheduled hydration reminder, morning alarm, wind-down, bedtime, or movement break.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["HYDRATION", "ALARM", "WIND_DOWN", "BEDTIME", "MOVEMENT"] },
+        "label": { "type": "string" },
+        "message": { "type": "string" },
+        "hour": { "type": "integer" },
+        "minute": { "type": "integer" },
+        "weekdays": { "type": "array" },
+        "enabled": { "type": "boolean" },
+        "snoozeMinutes": { "type": "integer" },
+        "soundType": { "type": "string", "enum": ["GENTLE_CHIME", "FOREST_BIRDS", "OCEAN_WAVES", "MORNING_BELL", "SILENT"] },
+        "vibrate": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "type", "label", "message", "hour", "minute", "weekdays",
+        "enabled", "snoozeMinutes", "soundType", "vibrate", "createdAt", "updatedAt"
+      ]
+    },
+    "RoutineTask": {
+      "title": "RoutineTask",
+      "description": "Customizable daily routine checklist item.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "category": { "type": "string", "enum": ["MORNING", "AFTER_SCHOOL", "EVENING", "BEDTIME"] },
+        "title": { "type": "string" },
+        "emoji": { "type": "string" },
+        "reminderHour": { "type": "integer" },
+        "reminderMinute": { "type": "integer" },
+        "sortOrder": { "type": "integer" },
+        "enabled": { "type": "boolean" },
+        "completedDateKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "category", "title", "emoji", "reminderHour", "reminderMinute",
+        "sortOrder", "enabled", "completedDateKey", "createdAt", "updatedAt"
+      ]
+    },
+    "DailyHabitLog": {
+      "title": "DailyHabitLog",
+      "description": "Non-punitive daily hydration, movement, routine, and sleep consistency log.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "waterCompletedCount": { "type": "integer" },
+        "waterMissedCount": { "type": "integer" },
+        "morningRoutineDone": { "type": "boolean" },
+        "bedtimeRoutineDone": { "type": "boolean" },
+        "movementCount": { "type": "integer" },
+        "sleepChecklistIds": { "type": "array" },
+        "plannedBedtimeMinutes": { "type": "integer" },
+        "plannedWakeMinutes": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "dateKey", "waterCompletedCount", "waterMissedCount",
+        "morningRoutineDone", "bedtimeRoutineDone", "movementCount",
+        "sleepChecklistIds", "plannedBedtimeMinutes", "plannedWakeMinutes",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "AchievementBadge": {
+      "title": "AchievementBadge",
+      "description": "Guardian-configured positive achievement badge and optional family reward.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "emoji": { "type": "string" },
+        "targetCount": { "type": "integer" },
+        "metricType": { "type": "string", "enum": ["WATER", "MOVEMENT", "SLEEP", "STREAK"] },
+        "rewardNote": { "type": "string" },
+        "unlocked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "title", "description", "emoji", "targetCount",
+        "metricType", "rewardNote", "unlocked", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user LifeBuddy profile and customization preferences."
+    },
+    "/users/{userId}/schedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/ScheduleItem" },
+      "description": "User's scheduled reminders and alarms synced across devices."
+    },
+    "/users/{userId}/routines/{routineId}": {
+      "schema": { "$ref": "#/entities/RoutineTask" },
+      "description": "User's customizable daily routine checklist tasks."
+    },
+    "/users/{userId}/habitLogs/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyHabitLog" },
+      "description": "Daily wellness consistency logs keyed by YYYY-MM-DD."
+    },
+    "/users/{userId}/achievements/{badgeId}": {
+      "schema": { "$ref": "#/entities/AchievementBadge" },
+      "description": "User's configurable achievement badges and family rewards."
+    }
+  }
+}

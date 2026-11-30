@@ -1,0 +1,6 @@
+{
+  "name": "LifeBuddy",
+  "description": "Family wellness, hydration, morning alarm, bedtime routine, and Gemini Wellness Buddy app for kids and guardians.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

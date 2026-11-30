@@ -1,0 +1,846 @@
+package com.example.ui
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Snooze
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
+import com.example.R
+import com.example.data.LifeBuddyRepository
+import com.example.model.DailyHabitLog
+import com.example.model.ScheduleItem
+import com.example.model.ScheduleType
+import com.example.model.UserProfile
+import com.example.ui.theme.LocalWellnessPalette
+import com.example.viewmodel.WaterVideoVerificationState
+import java.io.File
+import kotlin.math.sin
+
+internal class CaptureWaterVideoContract : ActivityResultContract<Uri, Boolean>() {
+    override fun createIntent(context: Context, input: Uri): Intent {
+        return Intent(MediaStore.ACTION_VIDEO_CAPTURE).apply {
+            putExtra(MediaStore.EXTRA_OUTPUT, input)
+            putExtra(MediaStore.EXTRA_DURATION_LIMIT, 15)
+            putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 0)
+            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Boolean {
+        return resultCode == Activity.RESULT_OK
+    }
+}
+
+@Composable
+fun HydrationHubScreen(
+    profile: UserProfile,
+    schedules: List<ScheduleItem>,
+    habitLogs: List<DailyHabitLog>,
+    treeBuddyPending: Boolean,
+    earnedPasscode: String?,
+    onStartCheckIn: () -> Unit,
+    onOpenPasscodeGate: () -> Unit,
+    onSummonTreeBuddy: () -> Unit,
+    onSnoozeReminder: (ScheduleItem) -> Unit,
+    onLogMissedGently: () -> Unit,
+    onOpenGuardianSchedules: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalWellnessPalette.current
+    val todayKey = remember { LifeBuddyRepository.todayDateKey() }
+    val todayLog = remember(habitLogs, todayKey) {
+        habitLogs.firstOrNull { it.dateKey == todayKey } ?: DailyHabitLog(dateKey = todayKey)
+    }
+    val hydrationList = remember(schedules) {
+        schedules.filter { it.resolvedType() == ScheduleType.HYDRATION }
+    }
+
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                TreeBuddyReminderBanner(
+                    isPending = treeBuddyPending,
+                    earnedPasscode = earnedPasscode,
+                    onOpenPasscodeGate = onOpenPasscodeGate,
+                    onOpenWaterCheckIn = onStartCheckIn,
+                    onSummonBreak = onSummonTreeBuddy
+                )
+            }
+
+            item {
+                Card(
+                    shape = RoundedCornerShape(26.dp),
+                    colors = CardDefaults.cardColors(containerColor = palette.waterSoft),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_hydration_hero),
+                            contentDescription = "Water glass illustration",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                        )
+                        Text(
+                            text = "Hydration Check-Ins 💧",
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                        Text(
+                            text = "Completed today: ${todayLog.waterCompletedCount} • Record a full-glass drink clip for Gemini to unlock your Tree Buddy Water Passcode!",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        Button(
+                            onClick = onStartCheckIn,
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.waterAccent),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                                .testTag("open_water_checkin_button")
+                        ) {
+                            Icon(Icons.Rounded.WaterDrop, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Start Water Check-In 💧")
+                        }
+                    }
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Scheduled Water Reminders", style = MaterialTheme.typography.titleLarge)
+                    FilledTonalButton(
+                        onClick = onOpenGuardianSchedules,
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Text("Edit in Parent")
+                    }
+                }
+            }
+
+            items(hydrationList, key = { it.id }) { item ->
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "💧 ${item.formattedTime()} — ${item.label}",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = item.message.ifBlank { "Time for a refreshing water break!" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (item.enabled) {
+                            IconButton(
+                                onClick = { onSnoozeReminder(item) },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Snooze,
+                                    contentDescription = "Snooze reminder"
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "Paused",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = palette.creamSurface),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Need to skip a break?", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "It's always okay to miss a reminder. Logging it gently keeps your schedule helpful without any penalty.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = onLogMissedGently,
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Text("Log Missed Break Gently (${todayLog.waterMissedCount} today)")
+                        }
+                        if (profile.requireWaterPhoto) {
+                            Text(
+                                text = "📷 Parent setting active: a cup photo or full-glass video check-in is requested before completing.",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WaterCheckInScreen(
+    requireCupPhoto: Boolean,
+    videoVerificationState: WaterVideoVerificationState,
+    isOnline: Boolean = true,
+    onCreatePhotoTarget: () -> Pair<File, Uri>,
+    onCreateVideoTarget: () -> Pair<File, Uri>,
+    onDeleteTempVideo: (String) -> Unit,
+    onVerifyWaterVideo: (ByteArray, String) -> Unit,
+    onVerifyCupPhotoOffline: (String) -> Unit = {},
+    onResetVideoVerification: () -> Unit,
+    onOpenPasscodeGate: () -> Unit,
+    onPhotoCaptured: () -> Unit,
+    onCompleteCheckIn: () -> Unit,
+    onLogMissed: () -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler { onBack() }
+
+    val context = LocalContext.current
+    val palette = LocalWellnessPalette.current
+    var capturedFilePath by remember { mutableStateOf<String?>(null) }
+    var pendingFile by remember { mutableStateOf<File?>(null) }
+    var pendingVideoFile by remember { mutableStateOf<File?>(null) }
+    var permissionMessage by remember { mutableStateOf<String?>(null) }
+    var pendingCaptureMode by remember { mutableStateOf("PHOTO") }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { success ->
+        val file = pendingFile
+        if (success && file != null && file.exists() && file.length() > 0L) {
+            capturedFilePath = file.absolutePath
+            onPhotoCaptured()
+        } else {
+            file?.delete()
+        }
+    }
+
+    val recordVideoLauncher = rememberLauncherForActivityResult(
+        CaptureWaterVideoContract()
+    ) { success ->
+        val file = pendingVideoFile
+        if (success && file != null && file.exists() && file.length() > 0L) {
+            val bytes = try {
+                file.readBytes()
+            } catch (_: Exception) {
+                ByteArray(0)
+            }
+            onDeleteTempVideo(file.absolutePath)
+            onVerifyWaterVideo(bytes, "video/mp4")
+        } else {
+            file?.let { onDeleteTempVideo(it.absolutePath) }
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            permissionMessage = null
+            if (pendingCaptureMode == "VIDEO") {
+                val (file, uri) = onCreateVideoTarget()
+                pendingVideoFile = file
+                recordVideoLauncher.launch(uri)
+            } else {
+                val (file, uri) = onCreatePhotoTarget()
+                pendingFile = file
+                takePictureLauncher.launch(uri)
+            }
+        } else {
+            permissionMessage = "Camera permission is needed to capture your water cup or glass clip."
+        }
+    }
+
+    val launchLiveVideoCapture = {
+        pendingCaptureMode = "VIDEO"
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            val (file, uri) = onCreateVideoTarget()
+            pendingVideoFile = file
+            recordVideoLauncher.launch(uri)
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    val videoVerified = videoVerificationState is WaterVideoVerificationState.Verified
+    val canMarkDone = !requireCupPhoto || capturedFilePath != null || videoVerified
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Water Check-In 💧") },
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(palette.waterSoft, MaterialTheme.colorScheme.background)
+                    )
+                )
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 540.dp)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                AnimatedWaterGlass(modifier = Modifier.size(150.dp))
+
+                Text(
+                    text = "Time for a refreshing water break! 💧",
+                    style = MaterialTheme.typography.headlineMedium,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                Text(
+                    text = "Show a full glass of water and drink until it is empty to unlock your 4-digit Tree Buddy Water Passcode!",
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("video_verification_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("Live Full-Glass Video Check (Passcode Reward) 🎥", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "Record a live clip (up to 15s) showing a full cup/glass at the start and finishing until empty. Works online with Gemini OR offline with On-Device Cup Vision! 🛡️💧",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        when (videoVerificationState) {
+                            is WaterVideoVerificationState.Analyzing -> {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = palette.waterSoft,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                                        Text(
+                                            text = if (isOnline) {
+                                                "Checking your 4-frame cup story fast with Flash-Lite... ⚡💧"
+                                            } else {
+                                                "On-Device Offline Vision is checking your cup clip... 💧✈️"
+                                            },
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    }
+                                }
+                            }
+                            is WaterVideoVerificationState.Verified -> {
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = if (videoVerificationState.usedOfflineVision) {
+                                                "✅ Full Glass Verified (On-Device Offline Vision ✈️)"
+                                            } else {
+                                                "✅ Full Glass Verified!"
+                                            },
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        Text(
+                                            text = videoVerificationState.feedback,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = MaterialTheme.colorScheme.surface,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = "🔑 Your Tree Buddy Passcode: ${videoVerificationState.earnedPasscode}",
+                                                style = MaterialTheme.typography.titleLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier
+                                                    .padding(12.dp)
+                                                    .testTag("earned_water_passcode_text")
+                                            )
+                                        }
+                                        Button(
+                                            onClick = onOpenPasscodeGate,
+                                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                                        ) {
+                                            Text("Enter Passcode in Tree Buddy 🌱")
+                                        }
+                                    }
+                                }
+                            }
+                            is WaterVideoVerificationState.NeedsRetry -> {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = palette.sunSoft,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "Almost there! Let's check your glass 💧",
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
+                                        Text(
+                                            text = "• Full glass at start: ${if (videoVerificationState.startedFull) "Yes ✅" else "Show a fuller glass 🥛"}\n" +
+                                                "• Finished until empty: ${if (videoVerificationState.finishedEmpty) "Yes ✅" else "Finish the water inside 💧"}",
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                        Text(
+                                            text = videoVerificationState.feedback,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        OutlinedButton(onClick = onResetVideoVerification) {
+                                            Text("Try Another Clip")
+                                        }
+                                    }
+                                }
+                            }
+                            is WaterVideoVerificationState.DuplicateClip -> {
+                                AnimatedVisibility(
+                                    visible = true,
+                                    enter = fadeIn() + expandVertically()
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = palette.sunSoft,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("duplicate_water_video_card")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = "Oops! We already saw this water clip 💧🌱",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = videoVerificationState.message,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Button(
+                                                onClick = {
+                                                    onResetVideoVerification()
+                                                    launchLiveVideoCapture()
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = palette.waterAccent),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(48.dp)
+                                                    .testTag("retry_fresh_water_video_button")
+                                            ) {
+                                                Icon(Icons.Rounded.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Record Fresh Glass 🎥")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            is WaterVideoVerificationState.Error -> {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = videoVerificationState.message,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                        OutlinedButton(onClick = onResetVideoVerification) {
+                                            Text("Dismiss")
+                                        }
+                                    }
+                                }
+                            }
+                            WaterVideoVerificationState.Idle -> Unit
+                        }
+
+                        Button(
+                            onClick = launchLiveVideoCapture,
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.waterAccent),
+                            enabled = videoVerificationState !is WaterVideoVerificationState.Analyzing,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                                .testTag("record_water_video_button")
+                        ) {
+                            Icon(Icons.Rounded.Videocam, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Record Live Water Clip 🎥", style = MaterialTheme.typography.titleSmall)
+                        }
+                        Text(
+                            text = "Live camera only • Repeat clips are blocked automatically 🛡️",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                if (capturedFilePath != null) {
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            AsyncImage(
+                                model = File(capturedFilePath!!),
+                                contentDescription = "Captured water cup photo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(160.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                            )
+                            Text(
+                                text = "Cup photo saved privately on this phone 🔒",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (videoVerificationState !is WaterVideoVerificationState.Verified) {
+                                FilledTonalButton(
+                                    onClick = { onVerifyCupPhotoOffline(capturedFilePath!!) },
+                                    enabled = videoVerificationState !is WaterVideoVerificationState.Analyzing,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("verify_cup_photo_offline_button")
+                                ) {
+                                    Text("Quick Offline Cup Check & Unlock Passcode 📷✈️")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = palette.creamSurface),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("Privacy & Safety Promise", style = MaterialTheme.typography.titleMedium)
+                        }
+                        Text(
+                            text = "• Live camera only: point the camera at your cup or glass when drinking—keep clips short (under 15s).\n" +
+                                "• Water clips are deleted automatically right after checking—only an anonymous clip fingerprint stays on this device so the same clip isn't reused.\n" +
+                                "• Optional cup photos stay inside private device storage only.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (!permissionMessage.isNullOrBlank()) {
+                    Text(
+                        text = permissionMessage!!,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                FilledTonalButton(
+                    onClick = {
+                        pendingCaptureMode = "PHOTO"
+                        val granted = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.CAMERA
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (granted) {
+                            val (file, uri) = onCreatePhotoTarget()
+                            pendingFile = file
+                            takePictureLauncher.launch(uri)
+                        } else {
+                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("take_cup_photo_button")
+                ) {
+                    Icon(Icons.Rounded.CameraAlt, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (capturedFilePath == null) {
+                            if (requireCupPhoto) "Take Cup Photo (or Video Above)" else "Optional: Take Cup Photo 📷"
+                        } else {
+                            "Retake Cup Photo 📷"
+                        }
+                    )
+                }
+
+                Button(
+                    onClick = onCompleteCheckIn,
+                    enabled = canMarkDone,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("mark_water_done_button")
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (videoVerified) "Finish & Return 💧✅" else "Mark Water Break Done ✅",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+
+                if (!canMarkDone) {
+                    Text(
+                        text = "Guardian mode requires a quick cup photo or full-glass video check-in above.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onLogMissed,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("water_skip_gently_button")
+                ) {
+                    Text("Maybe Later (Log Gently)")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnimatedWaterGlass(modifier: Modifier = Modifier) {
+    val palette = LocalWellnessPalette.current
+    val transition = rememberInfiniteTransition(label = "waterWave")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * Math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(2200),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "wavePhase"
+    )
+    val glassBorder = MaterialTheme.colorScheme.primary
+    val waterColor = palette.waterAccent
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val insetX = w * 0.18f
+        val topY = h * 0.14f
+        val bottomY = h * 0.88f
+        val waterTop = h * 0.42f
+
+        val wavePath = Path().apply {
+            moveTo(insetX + 4f, waterTop)
+            val steps = 20
+            val span = (w - 2 * insetX - 8f)
+            for (i in 0..steps) {
+                val x = insetX + 4f + (span * i / steps)
+                val y = waterTop + sin(phase + i * 0.45f) * 6f
+                lineTo(x, y)
+            }
+            lineTo(w - insetX - 4f, bottomY - 6f)
+            lineTo(insetX + 4f, bottomY - 6f)
+            close()
+        }
+        drawPath(path = wavePath, color = waterColor.copy(alpha = 0.72f))
+
+        drawRoundRect(
+            color = glassBorder,
+            topLeft = Offset(insetX, topY),
+            size = Size(w - 2 * insetX, bottomY - topY),
+            cornerRadius = CornerRadius(24f, 24f),
+            style = Stroke(width = 6.dp.toPx())
+        )
+    }
+}

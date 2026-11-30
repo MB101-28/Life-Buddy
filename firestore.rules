@@ -1,0 +1,291 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidStringList(listVal, maxLen) {
+      return listVal is list && listVal.size() <= maxLen && (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    function isValidIntList(listVal, maxLen) {
+      return listVal is list && listVal.size() <= maxLen && (listVal.size() == 0 || listVal[0] is int);
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.childName is string && data.childName.size() >= 1 && data.childName.size() <= 40 &&
+             data.ageGroup in ['AGE_6_8', 'AGE_9_11', 'AGE_12_13'] &&
+             data.avatarEmoji is string && data.avatarEmoji.size() >= 1 && data.avatarEmoji.size() <= 16 &&
+             (!('avatarPhotoUri' in data) || (data.avatarPhotoUri is string && data.avatarPhotoUri.size() <= 500)) &&
+             data.dashboardTitle is string && data.dashboardTitle.size() >= 1 && data.dashboardTitle.size() <= 40 &&
+             data.greetingText is string && data.greetingText.size() >= 1 && data.greetingText.size() <= 80 &&
+             data.themeId in ['FOREST_MINT', 'OCEAN_BLUE', 'LAVENDER', 'SUNSET_ORANGE', 'ROSE_PINK', 'MINIMAL_WHITE'] &&
+             data.themeMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
+             data.fontScaleLevel in ['SMALL', 'NORMAL', 'LARGE', 'XLARGE'] &&
+             data.layoutDensity in ['COMFORTABLE', 'COMPACT'] &&
+             isValidStringList(data.cardOrder, 12) &&
+             isValidStringList(data.hiddenCards, 12) &&
+             isValidStringList(data.visibleStats, 10) &&
+             data.guardianPinHash is string && data.guardianPinHash.size() >= 4 && data.guardianPinHash.size() <= 128 &&
+             data.allowChildThemeChange is bool &&
+             data.requireWaterPhoto is bool &&
+             data.autoDeleteApprovedPhotos is bool &&
+             data.weeklyGoalDays is int && data.weeklyGoalDays >= 1 && data.weeklyGoalDays <= 7 &&
+             data.soundEffectsEnabled is bool &&
+             data.positiveMessage is string && data.positiveMessage.size() >= 1 && data.positiveMessage.size() <= 160 &&
+             data.familyRewardText is string && data.familyRewardText.size() <= 160;
+    }
+
+    function isValidScheduleItem(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.type in ['HYDRATION', 'ALARM', 'WIND_DOWN', 'BEDTIME', 'MOVEMENT'] &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 60 &&
+             data.message is string && data.message.size() <= 160 &&
+             data.hour is int && data.hour >= 0 && data.hour <= 23 &&
+             data.minute is int && data.minute >= 0 && data.minute <= 59 &&
+             isValidIntList(data.weekdays, 7) &&
+             data.enabled is bool &&
+             data.snoozeMinutes is int && data.snoozeMinutes >= 1 && data.snoozeMinutes <= 60 &&
+             data.soundType in ['GENTLE_CHIME', 'FOREST_BIRDS', 'OCEAN_WAVES', 'MORNING_BELL', 'SILENT'] &&
+             data.vibrate is bool;
+    }
+
+    function isValidRoutineTask(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.category in ['MORNING', 'AFTER_SCHOOL', 'EVENING', 'BEDTIME'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.emoji is string && data.emoji.size() >= 1 && data.emoji.size() <= 16 &&
+             data.reminderHour is int && data.reminderHour >= -1 && data.reminderHour <= 23 &&
+             data.reminderMinute is int && data.reminderMinute >= 0 && data.reminderMinute <= 59 &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 500 &&
+             data.enabled is bool &&
+             data.completedDateKey is string && data.completedDateKey.size() <= 20;
+    }
+
+    function isValidDailyHabitLog(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.dateKey is string && data.dateKey.size() >= 8 && data.dateKey.size() <= 20 &&
+             data.waterCompletedCount is int && data.waterCompletedCount >= 0 && data.waterCompletedCount <= 50 &&
+             data.waterMissedCount is int && data.waterMissedCount >= 0 && data.waterMissedCount <= 50 &&
+             data.morningRoutineDone is bool &&
+             data.bedtimeRoutineDone is bool &&
+             data.movementCount is int && data.movementCount >= 0 && data.movementCount <= 50 &&
+             isValidStringList(data.sleepChecklistIds, 30) &&
+             data.plannedBedtimeMinutes is int && data.plannedBedtimeMinutes >= 0 && data.plannedBedtimeMinutes <= 1439 &&
+             data.plannedWakeMinutes is int && data.plannedWakeMinutes >= 0 && data.plannedWakeMinutes <= 1439;
+    }
+
+    function isValidAchievementBadge(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 60 &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 140 &&
+             data.emoji is string && data.emoji.size() >= 1 && data.emoji.size() <= 16 &&
+             data.targetCount is int && data.targetCount >= 1 && data.targetCount <= 365 &&
+             data.metricType in ['WATER', 'MOVEMENT', 'SLEEP', 'STREAK'] &&
+             data.rewardNote is string && data.rewardNote.size() <= 120 &&
+             data.unlocked is bool;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'childName', 'ageGroup', 'avatarEmoji', 'dashboardTitle', 'greetingText',
+                         'themeId', 'themeMode', 'fontScaleLevel', 'layoutDensity', 'cardOrder', 'hiddenCards',
+                         'visibleStats', 'guardianPinHash', 'allowChildThemeChange', 'requireWaterPhoto',
+                         'autoDeleteApprovedPhotos', 'weeklyGoalDays', 'soundEffectsEnabled', 'positiveMessage',
+                         'familyRewardText', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'childName', 'ageGroup', 'avatarEmoji', 'avatarPhotoUri', 'dashboardTitle', 'greetingText',
+                         'themeId', 'themeMode', 'fontScaleLevel', 'layoutDensity', 'cardOrder', 'hiddenCards',
+                         'visibleStats', 'guardianPinHash', 'allowChildThemeChange', 'requireWaterPhoto',
+                         'autoDeleteApprovedPhotos', 'weeklyGoalDays', 'soundEffectsEnabled', 'positiveMessage',
+                         'familyRewardText', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'childName', 'ageGroup', 'avatarEmoji', 'avatarPhotoUri', 'dashboardTitle', 'greetingText',
+                         'themeId', 'themeMode', 'fontScaleLevel', 'layoutDensity', 'cardOrder', 'hiddenCards',
+                         'visibleStats', 'guardianPinHash', 'allowChildThemeChange', 'requireWaterPhoto',
+                         'autoDeleteApprovedPhotos', 'weeklyGoalDays', 'soundEffectsEnabled', 'positiveMessage',
+                         'familyRewardText', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /schedules/{scheduleId} {
+        allow get: if isOwner(userId) && isValidId(scheduleId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(scheduleId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'type', 'label', 'message', 'hour', 'minute', 'weekdays',
+                           'enabled', 'snoozeMinutes', 'soundType', 'vibrate', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'type', 'label', 'message', 'hour', 'minute', 'weekdays',
+                           'enabled', 'snoozeMinutes', 'soundType', 'vibrate', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidScheduleItem(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(scheduleId) &&
+                         isValidScheduleItem(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'type', 'label', 'message', 'hour', 'minute', 'weekdays',
+                           'enabled', 'snoozeMinutes', 'soundType', 'vibrate', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(scheduleId);
+      }
+
+      match /routines/{routineId} {
+        allow get: if isOwner(userId) && isValidId(routineId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(routineId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'category', 'title', 'emoji', 'reminderHour', 'reminderMinute',
+                           'sortOrder', 'enabled', 'completedDateKey', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'category', 'title', 'emoji', 'reminderHour', 'reminderMinute',
+                           'sortOrder', 'enabled', 'completedDateKey', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidRoutineTask(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(routineId) &&
+                         isValidRoutineTask(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'category', 'title', 'emoji', 'reminderHour', 'reminderMinute',
+                           'sortOrder', 'enabled', 'completedDateKey', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(routineId);
+      }
+
+      match /habitLogs/{dateKey} {
+        allow get: if isOwner(userId) && isValidId(dateKey);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(dateKey) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'dateKey', 'waterCompletedCount', 'waterMissedCount',
+                           'morningRoutineDone', 'bedtimeRoutineDone', 'movementCount',
+                           'sleepChecklistIds', 'plannedBedtimeMinutes', 'plannedWakeMinutes',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'dateKey', 'waterCompletedCount', 'waterMissedCount',
+                           'morningRoutineDone', 'bedtimeRoutineDone', 'movementCount',
+                           'sleepChecklistIds', 'plannedBedtimeMinutes', 'plannedWakeMinutes',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidDailyHabitLog(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(dateKey) &&
+                         isValidDailyHabitLog(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'dateKey', 'waterCompletedCount', 'waterMissedCount',
+                           'morningRoutineDone', 'bedtimeRoutineDone', 'movementCount',
+                           'sleepChecklistIds', 'plannedBedtimeMinutes', 'plannedWakeMinutes',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(dateKey);
+      }
+
+      match /achievements/{badgeId} {
+        allow get: if isOwner(userId) && isValidId(badgeId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(badgeId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'description', 'emoji', 'targetCount',
+                           'metricType', 'rewardNote', 'unlocked', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'description', 'emoji', 'targetCount',
+                           'metricType', 'rewardNote', 'unlocked', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidAchievementBadge(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(badgeId) &&
+                         isValidAchievementBadge(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'description', 'emoji', 'targetCount',
+                           'metricType', 'rewardNote', 'unlocked', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(badgeId);
+      }
+    }
+  }
+}
