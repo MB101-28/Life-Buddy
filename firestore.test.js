@@ -255,3 +255,103 @@ test("Security boundaries block cross-user reads/writes, ghost fields, immutable
     })
   );
 });
+
+test("Cozy room catalog is read-only for signed-in users and user cozyRoom layouts are owner-scoped", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+  const updated = new Date(Date.now() - 1000);
+
+  // Unauthenticated cannot read catalog or write cozyRoom
+  await assertFails(unauthDb.collection("roomCatalog").get());
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("cozyRoom").doc("main").get()
+  );
+
+  // Signed-in users can read/list catalog, but cannot write to it
+  await assertSucceeds(aliceDb.collection("roomCatalog").get());
+  await assertFails(
+    aliceDb.collection("roomCatalog").doc("hack_chair").set({
+      title: "Hacked Chair",
+      emoji: "🪑",
+      category: "SEATING",
+      starCost: 0,
+      tagline: "Free",
+    })
+  );
+
+  // Owner can create & update cozyRoom layout
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("cozyRoom").doc("main").set({
+      userId: ALICE_UID,
+      ownedItemIds: ["starter_cozy_rug", "starter_beanbag"],
+      placedItems: [
+        {
+          instanceId: "placed_starter_rug",
+          itemId: "starter_cozy_rug",
+          xFraction: 0.5,
+          yFraction: 0.8,
+          zOrder: 0,
+          flipped: false,
+        },
+      ],
+      wallpaperId: "CREAM_PASTEL",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("cozyRoom").doc("main").update({
+      ownedItemIds: ["starter_cozy_rug", "starter_beanbag", "cloud_starry_canopy"],
+      placedItems: [
+        {
+          instanceId: "placed_canopy_1",
+          itemId: "cloud_starry_canopy",
+          xFraction: 0.25,
+          yFraction: 0.65,
+          zOrder: 1,
+          flipped: true,
+        },
+      ],
+      viewMode: "VIEW_3D",
+      updatedAt: updated,
+    })
+  );
+
+  // Invalid viewMode rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("cozyRoom").doc("main").update({
+      viewMode: "VIEW_99D",
+      updatedAt: updated,
+    })
+  );
+
+  // Cross-user read & write rejected
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("cozyRoom").doc("main").get());
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("cozyRoom").doc("main").update({
+      wallpaperId: "HACKED",
+      updatedAt: updated,
+    })
+  );
+
+  // Out-of-bounds coordinates rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("cozyRoom").doc("main").update({
+      placedItems: [
+        {
+          instanceId: "placed_oob",
+          itemId: "starter_beanbag",
+          xFraction: 1.5,
+          yFraction: 0.5,
+          zOrder: 1,
+          flipped: false,
+        },
+      ],
+      updatedAt: updated,
+    })
+  );
+});
+

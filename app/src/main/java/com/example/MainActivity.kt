@@ -1,13 +1,17 @@
 package com.example
 
+import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -69,13 +73,18 @@ import com.example.model.DailyHabitLog
 import com.example.model.MascotMood
 import com.example.model.ScheduleItem
 import com.example.model.ScheduleType
+import com.example.model.TamperEventType
+import com.example.model.computeWeeklyWellnessReport
 import com.example.model.evaluateSleepLockSecure
+import com.example.model.formatClockTime
 import com.example.ui.AlarmRingScreen
 import com.example.ui.AuthScreen
 import com.example.ui.BedtimeScreen
 import com.example.ui.ChildSettingsScreen
+import com.example.ui.FamilyKidSwitcherDialog
 import com.example.ui.GuardianDashboardScreen
 import com.example.ui.GuardianPinDialog
+import com.example.ui.HabitLockdownScreen
 import com.example.ui.HomeDashboardScreen
 import com.example.ui.HydrationHubScreen
 import com.example.ui.ProgressAndBuddyScreen
@@ -85,10 +94,13 @@ import com.example.ui.SimpleLaunchSplash
 import com.example.ui.SleepLockScreen
 import com.example.ui.TreeBuddyPasscodeDialog
 import com.example.ui.WaterCheckInScreen
+import com.example.ui.WidgetStudioScreen
 import com.example.ui.theme.LifeBuddyTheme
+import com.example.viewmodel.ActivityVideoVerificationState
 import com.example.viewmodel.BuddyAiViewModel
 import com.example.viewmodel.LifeBuddyViewModel
 import com.example.viewmodel.UiState
+import com.example.viewmodel.WaterVideoVerificationState
 import com.example.viewmodel.attemptAutoSignIn
 import com.example.viewmodel.signOut
 import com.google.firebase.Firebase
@@ -114,6 +126,7 @@ private sealed interface FullScreenOverlay {
     data class AlarmRing(val scheduleId: String) : FullScreenOverlay
     data object Bedtime : FullScreenOverlay
     data object Guardian : FullScreenOverlay
+    data object WidgetStudio : FullScreenOverlay
 }
 
 class MainActivity : ComponentActivity() {
@@ -268,6 +281,7 @@ private fun LifeBuddyRootApp(
                     AuthenticatedLifeBuddyShell(
                         uid = effectiveUid,
                         displayName = user?.displayName ?: "Buddy",
+                        signedInEmail = user?.email,
                         isGuestMode = effectiveGuest,
                         deepLinkRoute = deepLinkRoute,
                         deepLinkScheduleId = deepLinkScheduleId,
@@ -295,6 +309,7 @@ private fun LifeBuddyRootApp(
 private fun AuthenticatedLifeBuddyShell(
     uid: String,
     displayName: String?,
+    signedInEmail: String? = null,
     isGuestMode: Boolean,
     deepLinkRoute: String?,
     deepLinkScheduleId: String?,
@@ -318,7 +333,8 @@ private fun AuthenticatedLifeBuddyShell(
                     appContext = appContext,
                     currentUserId = uid,
                     displayName = displayName,
-                    isGuestMode = isGuestMode
+                    isGuestMode = isGuestMode,
+                    signedInEmail = signedInEmail
                 ) as T
             }
         }
@@ -341,7 +357,29 @@ private fun AuthenticatedLifeBuddyShell(
     val mascotConfig by lifeBuddyVm.mascotConfig.collectAsStateWithLifecycle()
     val sleepLockConfig by lifeBuddyVm.sleepLockConfig.collectAsStateWithLifecycle()
     val sleepLockAnchor by lifeBuddyVm.sleepLockAnchor.collectAsStateWithLifecycle()
+    val sleepAudioState by lifeBuddyVm.sleepAudioState.collectAsStateWithLifecycle()
+    val starRewardsState by lifeBuddyVm.starRewardsState.collectAsStateWithLifecycle()
+    val tamperEvents by lifeBuddyVm.tamperEvents.collectAsStateWithLifecycle()
+    val widgetStyleConfig by lifeBuddyVm.widgetStyleConfig.collectAsStateWithLifecycle()
     val isOnline by lifeBuddyVm.isOnline.collectAsStateWithLifecycle()
+    val connectivityStatus by lifeBuddyVm.connectivityStatus.collectAsStateWithLifecycle()
+    val habitIntegrityState by lifeBuddyVm.habitIntegrityState.collectAsStateWithLifecycle()
+    val familyRegistry by lifeBuddyVm.familyRegistry.collectAsStateWithLifecycle()
+    val familyLeaderboard by lifeBuddyVm.familyLeaderboard.collectAsStateWithLifecycle()
+    val streakState by lifeBuddyVm.streakState.collectAsStateWithLifecycle()
+    val mascotInventory by lifeBuddyVm.mascotInventory.collectAsStateWithLifecycle()
+    val mascotBondState by lifeBuddyVm.mascotBondState.collectAsStateWithLifecycle()
+    val cozyRoomState by lifeBuddyVm.cozyRoomState.collectAsStateWithLifecycle()
+    val roomCatalogItems by lifeBuddyVm.roomCatalogItems.collectAsStateWithLifecycle()
+    val isRoomCatalogSyncing by lifeBuddyVm.isRoomCatalogSyncing.collectAsStateWithLifecycle()
+    val storybooks by lifeBuddyVm.storybooks.collectAsStateWithLifecycle()
+    val voiceCheerEnabled by lifeBuddyVm.voiceCheerEnabled.collectAsStateWithLifecycle()
+    val dailyQuests by lifeBuddyVm.dailyQuests.collectAsStateWithLifecycle()
+    val morningSummary by lifeBuddyVm.morningSummary.collectAsStateWithLifecycle()
+    val dreamEntries by lifeBuddyVm.dreamEntries.collectAsStateWithLifecycle()
+    val habitLockdownConfig by lifeBuddyVm.habitLockdownConfig.collectAsStateWithLifecycle()
+    val habitLockdownState by lifeBuddyVm.habitLockdownState.collectAsStateWithLifecycle()
+    val pendingEmailConsentIntent by lifeBuddyVm.pendingEmailConsentIntent.collectAsStateWithLifecycle()
 
     val chatMessages by buddyAiVm.messages.collectAsStateWithLifecycle()
     val isChatSending by buddyAiVm.isSending.collectAsStateWithLifecycle()
@@ -353,6 +391,28 @@ private fun AuthenticatedLifeBuddyShell(
     val mascotImageGenState by buddyAiVm.mascotImageGenState.collectAsStateWithLifecycle()
     val liveVoiceState by buddyAiVm.liveVoiceState.collectAsStateWithLifecycle()
     val muscleCoachState by buddyAiVm.muscleCoachState.collectAsStateWithLifecycle()
+    val storybookGenState by buddyAiVm.storybookGenState.collectAsStateWithLifecycle()
+    val audioTranscribeState by buddyAiVm.audioTranscribeState.collectAsStateWithLifecycle()
+    val artworkStudioState by buddyAiVm.artworkStudioState.collectAsStateWithLifecycle()
+    val docHelperState by buddyAiVm.docHelperState.collectAsStateWithLifecycle()
+
+    val gmailConsentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        lifeBuddyVm.handleGmailConsentCompleted(result.resultCode == Activity.RESULT_OK)
+    }
+
+    LaunchedEffect(pendingEmailConsentIntent) {
+        val pending = pendingEmailConsentIntent
+        if (pending != null) {
+            lifeBuddyVm.consumePendingEmailConsentIntent()
+            runCatching {
+                gmailConsentLauncher.launch(IntentSenderRequest.Builder(pending.intentSender).build())
+            }.onFailure {
+                lifeBuddyVm.handleGmailConsentCompleted(false)
+            }
+        }
+    }
 
     val activeProfile = previewProfile
         ?: (profileState as? UiState.Success)?.data
@@ -368,6 +428,7 @@ private fun AuthenticatedLifeBuddyShell(
     var activeOverlay by remember { mutableStateOf<FullScreenOverlay>(FullScreenOverlay.None) }
     var showGuardianPinDialog by remember { mutableStateOf(false) }
     var showTreeBuddyPasscodeDialog by remember { mutableStateOf(false) }
+    var showKidSwitcherDialog by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -399,8 +460,27 @@ private fun AuthenticatedLifeBuddyShell(
         lifeBuddyVm.syncSleepLockAnchorIfNeeded(sleepLockAnchor, sleepLockEval.updatedAnchor)
     }
 
+    LaunchedEffect(waterVerificationState) {
+        val st = waterVerificationState
+        if (st is WaterVideoVerificationState.DuplicateClip) {
+            lifeBuddyVm.recordTamperAlert(TamperEventType.DUPLICATE_VIDEO, st.message)
+        }
+    }
+
+    LaunchedEffect(activityVerificationState) {
+        val st = activityVerificationState
+        if (st is ActivityVideoVerificationState.DuplicateClip) {
+            lifeBuddyVm.recordTamperAlert(TamperEventType.DUPLICATE_VIDEO, st.message)
+        }
+    }
+
     LaunchedEffect(deepLinkRoute, deepLinkScheduleId) {
         when (deepLinkRoute) {
+            "home" -> {
+                selectedTab = MainTab.HOME
+                activeOverlay = FullScreenOverlay.None
+                onDeepLinkConsumed()
+            }
             "water_checkin" -> {
                 activeOverlay = FullScreenOverlay.WaterCheckIn
                 onDeepLinkConsumed()
@@ -421,6 +501,40 @@ private fun AuthenticatedLifeBuddyShell(
             }
             "routines" -> {
                 selectedTab = MainTab.ROUTINES
+                activeOverlay = FullScreenOverlay.None
+                onDeepLinkConsumed()
+            }
+            "rewards" -> {
+                progressSubTab = 6
+                selectedTab = MainTab.PROGRESS
+                activeOverlay = FullScreenOverlay.None
+                onDeepLinkConsumed()
+            }
+            "boutique" -> {
+                progressSubTab = 4
+                selectedTab = MainTab.PROGRESS
+                activeOverlay = FullScreenOverlay.None
+                onDeepLinkConsumed()
+            }
+            "storybooks" -> {
+                progressSubTab = 3
+                selectedTab = MainTab.PROGRESS
+                activeOverlay = FullScreenOverlay.None
+                onDeepLinkConsumed()
+            }
+            "cozy_room" -> {
+                progressSubTab = 2
+                selectedTab = MainTab.PROGRESS
+                activeOverlay = FullScreenOverlay.None
+                onDeepLinkConsumed()
+            }
+            "widget_studio" -> {
+                activeOverlay = FullScreenOverlay.WidgetStudio
+                onDeepLinkConsumed()
+            }
+            "homework_art" -> {
+                progressSubTab = 7
+                selectedTab = MainTab.PROGRESS
                 activeOverlay = FullScreenOverlay.None
                 onDeepLinkConsumed()
             }
@@ -469,6 +583,14 @@ private fun AuthenticatedLifeBuddyShell(
     val todayKey = LifeBuddyRepository.todayDateKey()
     val todayLog = habitLogs.firstOrNull { it.dateKey == todayKey } ?: DailyHabitLog(dateKey = todayKey)
     val routinesDoneCount = routines.count { it.enabled && it.isCompletedOn(todayKey) }
+    val weeklyReport = remember(habitLogs, routinesDoneCount, starRewardsState.history, tamperEvents) {
+        computeWeeklyWellnessReport(
+            logs = habitLogs,
+            routinesCompletedToday = routinesDoneCount,
+            starHistory = starRewardsState.history,
+            tamperEvents = tamperEvents
+        )
+    }
     val mascotMood = when {
         screenTimeState.isLimitReached || treeBuddyPending -> MascotMood.NEEDS_BREAK
         todayLog.waterCompletedCount > 0 && (todayLog.movementCount > 0 || routinesDoneCount >= 2) -> MascotMood.THRIVING
@@ -494,6 +616,15 @@ private fun AuthenticatedLifeBuddyShell(
                 childName = activeProfile.childName,
                 status = sleepLockStatus,
                 morningAlarms = schedules,
+                sleepAudioState = sleepAudioState,
+                onSelectAmbientTrack = { lifeBuddyVm.selectAmbientTrack(it) },
+                onToggleAmbientAudio = { lifeBuddyVm.toggleAmbientAudio() },
+                onSelectBedtimeStory = { lifeBuddyVm.selectBedtimeStory(it) },
+                onToggleBedtimeStory = { lifeBuddyVm.toggleBedtimeStory() },
+                onSelectStoryCadence = { lifeBuddyVm.selectStoryCadence(it) },
+                onJumpStoryParagraph = { lifeBuddyVm.jumpToStoryParagraph(it) },
+                onSelectSleepTimer = { lifeBuddyVm.selectSleepTimer(it) },
+                onStopSleepAudio = { lifeBuddyVm.stopSleepAudio() },
                 onUnlockWithParentPin = { pin ->
                     val ok = lifeBuddyVm.unlockSleepLockWithParentPin(pin)
                     if (ok) {
@@ -502,6 +633,15 @@ private fun AuthenticatedLifeBuddyShell(
                     }
                     ok
                 }
+            )
+        } else if (activeOverlay !is FullScreenOverlay.AlarmRing && habitLockdownState.isLocked) {
+            HabitLockdownScreen(
+                childName = activeProfile.childName,
+                lockdownConfig = habitLockdownConfig,
+                lockdownState = habitLockdownState,
+                onUnlockWithCode = { code -> lifeBuddyVm.unlockHabitLockdownWithCode(code) },
+                onResendEmail = { lifeBuddyVm.resendLockdownPasscodeEmail() },
+                onUnlockWithParentPin = { pin -> lifeBuddyVm.unlockHabitLockdownWithParentPin(pin) }
             )
         } else when (val overlay = activeOverlay) {
             is FullScreenOverlay.WaterCheckIn -> {
@@ -610,10 +750,48 @@ private fun AuthenticatedLifeBuddyShell(
                     schedules = schedules,
                     habitLogs = habitLogs,
                     sleepLockConfig = sleepLockConfig,
+                    sleepAudioState = sleepAudioState,
+                    onSelectAmbientTrack = { lifeBuddyVm.selectAmbientTrack(it) },
+                    onToggleAmbientAudio = { lifeBuddyVm.toggleAmbientAudio() },
+                    onSelectBedtimeStory = { lifeBuddyVm.selectBedtimeStory(it) },
+                    onToggleBedtimeStory = { lifeBuddyVm.toggleBedtimeStory() },
+                    onSelectStoryCadence = { lifeBuddyVm.selectStoryCadence(it) },
+                    onJumpStoryParagraph = { lifeBuddyVm.jumpToStoryParagraph(it) },
+                    onSelectSleepTimer = { lifeBuddyVm.selectSleepTimer(it) },
+                    onStopSleepAudio = { lifeBuddyVm.stopSleepAudio() },
                     onToggleSleepItem = { itemId, selectedIds ->
                         lifeBuddyVm.toggleSleepPrepItem(itemId, selectedIds)
                     },
                     onOpenGuardianMode = { showGuardianPinDialog = true },
+                    onBack = { activeOverlay = FullScreenOverlay.None }
+                )
+            }
+
+            is FullScreenOverlay.WidgetStudio -> {
+                val waterTarget = schedules.count { it.resolvedType() == ScheduleType.HYDRATION && it.enabled }.coerceAtLeast(2)
+                val nextWakeAlarm = schedules
+                    .filter { it.enabled && it.resolvedType() == ScheduleType.ALARM }
+                    .minByOrNull { it.hourInt() * 60 + it.minuteInt() }
+                val nextAlarmLabel = nextWakeAlarm?.let { formatClockTime(it.hourInt(), it.minuteInt()) } ?: "6:00 AM"
+                val sleepStatusLabel = when {
+                    sleepLockStatus.isLocked -> "Locked until ${sleepLockStatus.unlockTimeFormatted}"
+                    sleepLockConfig.enabled -> "Lock ${sleepLockConfig.formattedStartTime()}"
+                    else -> "Sleep Lock Paused"
+                }
+                WidgetStudioScreen(
+                    childName = activeProfile.childName,
+                    mascotName = mascotConfig.name,
+                    petPalEmoji = if (mascotConfig.petPal == com.example.model.MascotPetPal.NONE) "" else mascotConfig.petPal.emoji,
+                    streakDays = streakState.currentStreakDays,
+                    waterCount = todayLog.waterCompletedCount.toInt(),
+                    waterTarget = waterTarget,
+                    starBalance = starRewardsState.starBalance,
+                    nextAlarmText = nextAlarmLabel,
+                    sleepStatusText = sleepStatusLabel,
+                    isSleepLocked = sleepLockStatus.isLocked,
+                    initialStyle = widgetStyleConfig,
+                    onSaveStyle = { lifeBuddyVm.saveWidgetStyleConfig(it) },
+                    onPinWidget = { cfg -> lifeBuddyVm.pinWidgetToHomeScreen(cfg) {} },
                     onBack = { activeOverlay = FullScreenOverlay.None }
                 )
             }
@@ -629,11 +807,32 @@ private fun AuthenticatedLifeBuddyShell(
                     systemHealth = systemHealth,
                     screenTime = screenTimeState,
                     sleepLockConfig = sleepLockConfig,
+                    weeklyReport = weeklyReport,
+                    tamperEvents = tamperEvents,
+                    starRewardsState = starRewardsState,
+                    familyRegistry = familyRegistry,
+                    familyLeaderboard = familyLeaderboard,
+                    habitLockdownConfig = habitLockdownConfig,
+                    habitLockdownState = habitLockdownState,
+                    allowMobileDataForAi = connectivityStatus.allowMobileDataForAi,
+                    onSetAllowMobileDataForAi = { lifeBuddyVm.setAllowMobileDataForAi(it) },
                     onLivePreviewProfile = { lifeBuddyVm.setLivePreviewProfile(it) },
                     onSaveProfile = { lifeBuddyVm.saveProfile(it) },
                     onUpdateScreenTimeLimit = { lifeBuddyVm.updateScreenTimeLimit(it) },
                     onUpdateSleepLockConfig = { lifeBuddyVm.updateSleepLockConfig(it) },
                     onRearmSleepLockTonight = { lifeBuddyVm.rearmSleepLockTonight() },
+                    onClearTamperEvents = { lifeBuddyVm.clearTamperAlerts() },
+                    onSaveRewardItem = { lifeBuddyVm.saveRewardItem(it) },
+                    onDeleteRewardItem = { lifeBuddyVm.deleteRewardItem(it) },
+                    onSwitchKid = { lifeBuddyVm.switchActiveKidFromGuardian(it) },
+                    onAddKid = { name, emoji -> lifeBuddyVm.addFamilyKidFromGuardian(name, emoji) },
+                    onDeleteKid = { lifeBuddyVm.deleteFamilyKid(it) },
+                    onSaveHabitLockdownConfig = { lifeBuddyVm.saveHabitLockdownConfig(it) },
+                    onConnectGmailAutoSend = { lifeBuddyVm.connectGmailAutoSend() },
+                    onTriggerMissedHabitTest = {
+                        lifeBuddyVm.reportMissedHabitCheckIn("Skipped required water or habit check-in")
+                    },
+                    onUnlockHabitLockdown = { lifeBuddyVm.unlockHabitLockdownFromGuardian() },
                     onSaveSchedule = { lifeBuddyVm.saveSchedule(it) },
                     onDeleteSchedule = { lifeBuddyVm.deleteSchedule(it) },
                     onSaveRoutine = { lifeBuddyVm.saveRoutineTask(it) },
@@ -725,9 +924,29 @@ private fun AuthenticatedLifeBuddyShell(
                                             mascot = mascotConfig,
                                             mascotUpdateState = mascotUpdateState,
                                             screenTime = screenTimeState,
+                                            sleepLockConfig = sleepLockConfig,
+                                            starBalance = starRewardsState.starBalance,
                                             isOnline = isOnline,
+                                            connectivityStatus = connectivityStatus,
+                                            habitIntegrityState = habitIntegrityState,
+                                            familyRegistry = familyRegistry,
+                                            streakState = streakState,
+                                            dailyQuests = dailyQuests,
+                                            morningSummary = morningSummary,
+                                            habitLockdownConfig = habitLockdownConfig,
+                                            habitLockdownState = habitLockdownState,
+                                            mascotBondState = mascotBondState,
+                                            onPetMascot = { isRub -> lifeBuddyVm.petMascot(isRub) },
+                                            onOpenKidSwitcher = { showKidSwitcherDialog = true },
+                                            onBuyFreezeShield = { lifeBuddyVm.buyFreezeShield() },
+                                            onClaimDailyQuest = { lifeBuddyVm.claimDailyQuest(it) },
+                                            onSaveMorningDreamCheckIn = { mood, note ->
+                                                lifeBuddyVm.saveMorningDreamCheckIn(mood, note)
+                                            },
+                                            onDismissMorningSummary = { lifeBuddyVm.dismissMorningSummary() },
                                             onRefreshHealth = { lifeBuddyVm.refreshSystemHealth() },
                                             onOpenWaterCheckIn = { activeOverlay = FullScreenOverlay.WaterCheckIn },
+                                            onQuickLogWaterSip = { lifeBuddyVm.quickLogWaterSip() },
                                             onOpenPasscodeGate = { showTreeBuddyPasscodeDialog = true },
                                             onSummonTreeBuddy = { lifeBuddyVm.triggerTreeBuddyReminder() },
                                             onRefreshMascotUpdate = {
@@ -746,6 +965,22 @@ private fun AuthenticatedLifeBuddyShell(
                                                 progressSubTab = 1
                                                 selectedTab = MainTab.PROGRESS
                                             },
+                                            onOpenCozyRoom = {
+                                                progressSubTab = 2
+                                                selectedTab = MainTab.PROGRESS
+                                            },
+                                            onOpenStorybooks = {
+                                                progressSubTab = 3
+                                                selectedTab = MainTab.PROGRESS
+                                            },
+                                            onOpenDocsAndArt = {
+                                                progressSubTab = 7
+                                                selectedTab = MainTab.PROGRESS
+                                            },
+                                            onOpenMascotBoutique = {
+                                                progressSubTab = 4
+                                                selectedTab = MainTab.PROGRESS
+                                            },
                                             onAddOutsideScreenMinutes = { mins ->
                                                 lifeBuddyVm.logOutsideScreenMinutes(mins)
                                             },
@@ -754,9 +989,17 @@ private fun AuthenticatedLifeBuddyShell(
                                                 activeOverlay = FullScreenOverlay.ScreenTimeReset
                                             },
                                             onLogMovementBreak = { lifeBuddyVm.completeMovementBreak() },
+                                            onQuickLogMovement = { lifeBuddyVm.quickLogMovementBreak() },
                                             onOpenBedtime = { activeOverlay = FullScreenOverlay.Bedtime },
+                                            onOpenRewards = {
+                                                progressSubTab = 6
+                                                selectedTab = MainTab.PROGRESS
+                                            },
+                                            onOpenWidgetStudio = {
+                                                activeOverlay = FullScreenOverlay.WidgetStudio
+                                            },
                                             onOpenBuddyChat = {
-                                                progressSubTab = 2
+                                                progressSubTab = 5
                                                 selectedTab = MainTab.PROGRESS
                                             },
                                             onOpenRoutines = { selectedTab = MainTab.ROUTINES },
@@ -811,8 +1054,24 @@ private fun AuthenticatedLifeBuddyShell(
                                         isChatSending = isChatSending,
                                         chatError = chatError,
                                         liveVoiceState = liveVoiceState,
+                                        starRewardsState = starRewardsState,
+                                        streakState = streakState,
+                                        mascotInventory = mascotInventory,
+                                        mascotBondState = mascotBondState,
+                                        cozyRoomState = cozyRoomState,
+                                        roomCatalogItems = roomCatalogItems,
+                                        isRoomCatalogSyncing = isRoomCatalogSyncing,
+                                        storybooks = storybooks,
+                                        storybookGenState = storybookGenState,
+                                        isStorybookAudioPlaying = sleepAudioState.isStoryPlaying,
+                                        familyLeaderboard = familyLeaderboard,
+                                        dreamEntries = dreamEntries,
                                         initialTab = progressSubTab,
                                         isOnline = isOnline,
+                                        connectivityStatus = connectivityStatus,
+                                        audioTranscribeState = audioTranscribeState,
+                                        artworkStudioState = artworkStudioState,
+                                        docHelperState = docHelperState,
                                         onSaveMascot = { updated -> lifeBuddyVm.saveMascotConfig(updated) },
                                         onRefreshMascotUpdate = {
                                             buddyAiVm.generateMascotUpdate(
@@ -826,6 +1085,60 @@ private fun AuthenticatedLifeBuddyShell(
                                                 onPersistMessage = { msg -> lifeBuddyVm.updateMascotStatusMessage(msg) }
                                             )
                                         },
+                                        onPetMascot = { isRub -> lifeBuddyVm.petMascot(isRub) },
+                                        onFeedTreat = { lifeBuddyVm.feedMascotTreat(it) },
+                                        onBuyOrPlaceFurniture = { lifeBuddyVm.buyOrPlaceRoomFurnitureItem(it) },
+                                        onMoveFurniture = { instanceId, xf, yf ->
+                                            lifeBuddyVm.moveRoomFurniture(instanceId, xf, yf)
+                                        },
+                                        onBringFurnitureFront = { lifeBuddyVm.bringRoomFurnitureFront(it) },
+                                        onFlipFurniture = { lifeBuddyVm.flipRoomFurniture(it) },
+                                        onStowFurniture = { lifeBuddyVm.stowRoomFurniture(it) },
+                                        onChangeWallpaper = { lifeBuddyVm.changeRoomWallpaper(it) },
+                                        onSetRoomViewMode = { lifeBuddyVm.setRoomViewMode(it) },
+                                        onTidyRoom = { lifeBuddyVm.tidyCozyRoom() },
+                                        onSyncRoomCatalog = { lifeBuddyVm.syncCozyRoomCatalog(true) },
+                                        onCreateStorybook = { idea, pageCount, artStyle ->
+                                            buddyAiVm.createIllustratedStorybook(
+                                                ideaPrompt = idea,
+                                                pageCount = pageCount,
+                                                artStyle = artStyle,
+                                                childName = activeProfile.childName,
+                                                mascot = mascotConfig,
+                                                onPersistBook = { lifeBuddyVm.upsertStorybookOffline(it) }
+                                            )
+                                        },
+                                        onFinishRemainingStorybookPages = { book ->
+                                            buddyAiVm.finishRemainingStorybookPages(
+                                                book = book,
+                                                mascot = mascotConfig,
+                                                onPersistBook = { lifeBuddyVm.upsertStorybookOffline(it) }
+                                            )
+                                        },
+                                        onRetryStorybookPage = { book, pageNum ->
+                                            buddyAiVm.retryStorybookPage(
+                                                book = book,
+                                                pageNumber = pageNum,
+                                                mascot = mascotConfig,
+                                                onPersistBook = { lifeBuddyVm.upsertStorybookOffline(it) }
+                                            )
+                                        },
+                                        onCancelStorybookGen = { buddyAiVm.cancelStorybookGeneration() },
+                                        onResetStorybookGen = { buddyAiVm.resetStorybookGenState() },
+                                        onDeleteStorybook = { lifeBuddyVm.deleteStorybookOffline(it) },
+                                        onShareStorybookPdf = { lifeBuddyVm.shareStorybookPdf(it) },
+                                        onReadStorybookAloud = { book, startIdx ->
+                                            lifeBuddyVm.readStorybookAloud(book, startIdx)
+                                        },
+                                        onStopStorybookAloud = { lifeBuddyVm.stopStorybookAloud() },
+                                        onClaimTrophy = { lifeBuddyVm.claimTrophyReward(it) },
+                                        onBuyFreezeShield = { lifeBuddyVm.buyFreezeShield() },
+                                        onBuyOrEquipAccessory = { lifeBuddyVm.buyOrEquipMascotAccessory(it) },
+                                        onBuyOrEquipOutfit = { lifeBuddyVm.buyOrEquipMascotOutfit(it) },
+                                        onBuyOrEquipPetPal = { lifeBuddyVm.buyOrEquipMascotPetPal(it) },
+                                        onBuyOrEquipRoomEffect = { lifeBuddyVm.buyOrEquipMascotRoomEffect(it) },
+                                        onBuyOrEquipDecor = { lifeBuddyVm.buyOrEquipMascotDecor(it) },
+                                        onBuyOrEquipHabitat = { lifeBuddyVm.buyOrEquipMascotHabitat(it) },
                                         onGenerateMascotFromImage = { uri, prompt ->
                                             buddyAiVm.generateMascotFromImage(
                                                 sourceImageUri = uri,
@@ -836,19 +1149,50 @@ private fun AuthenticatedLifeBuddyShell(
                                         },
                                         onResetMascotImageGen = { buddyAiVm.resetMascotImageGenState() },
                                         onSendChat = { msg -> buddyAiVm.sendMessage(msg, activeProfile.childName) },
+                                        onSendChatWithSearch = { msg, useSearch ->
+                                            buddyAiVm.sendMessage(msg, activeProfile.childName, useGoogleSearch = useSearch)
+                                        },
+                                        onTranscribeAudio = { path, target ->
+                                            buddyAiVm.transcribeRecordedAudio(path, target)
+                                        },
+                                        onResetAudioTranscribe = { buddyAiVm.resetAudioTranscribeState() },
+                                        onGenerateOrEditArtwork = { uri, prompt, isEdit ->
+                                            buddyAiVm.generateOrEditArtwork(uri, prompt, isEdit)
+                                        },
+                                        onResetArtworkStudio = { buddyAiVm.resetArtworkStudioState() },
+                                        onShareArtwork = { path -> buddyAiVm.shareArtworkFile(path) },
+                                        onApplyArtworkAsMascot = { path -> lifeBuddyVm.applyGeneratedMascotImage(path) },
+                                        onAnalyzeDocument = { uri, mime, name, prompt, search ->
+                                            buddyAiVm.analyzeHomeworkDocument(
+                                                documentUri = uri,
+                                                mimeType = mime,
+                                                fileName = name,
+                                                instructionPrompt = prompt,
+                                                childName = activeProfile.childName,
+                                                useLiveSearch = search
+                                            )
+                                        },
+                                        onResetDocHelper = { buddyAiVm.resetDocHelperState() },
                                         onSpeakReply = { text -> buddyAiVm.speakMessageOffline(text) },
                                         onStartLiveVoice = { buddyAiVm.startLiveVoiceChat(activeProfile.childName) },
                                         onStopLiveVoice = { buddyAiVm.stopLiveVoiceChat() },
-                                        onDismissLiveVoiceError = { buddyAiVm.dismissLiveVoiceError() }
+                                        onDismissLiveVoiceError = { buddyAiVm.dismissLiveVoiceError() },
+                                        onRedeemRewardWithPin = { item, pin ->
+                                            lifeBuddyVm.redeemRewardWithParentPin(item, pin)
+                                        }
                                     )
 
                                     MainTab.SETTINGS -> ChildSettingsScreen(
                                         profile = activeProfile,
                                         isGuestMode = isGuestMode,
                                         systemHealth = systemHealth,
+                                        connectivityStatus = connectivityStatus,
+                                        voiceCheerEnabled = voiceCheerEnabled,
+                                        onToggleVoiceCheer = { lifeBuddyVm.setVoiceCheerEnabled(it) },
                                         onUpdateProfile = { lifeBuddyVm.saveProfile(it) },
                                         onGoogleSyncSuccess = onDisableGuestMode,
                                         onOpenBedtime = { activeOverlay = FullScreenOverlay.Bedtime },
+                                        onOpenWidgetStudio = { activeOverlay = FullScreenOverlay.WidgetStudio },
                                         onOpenGuardianMode = { showGuardianPinDialog = true },
                                         onRefreshHealth = { lifeBuddyVm.refreshSystemHealth() }
                                     )
@@ -860,7 +1204,7 @@ private fun AuthenticatedLifeBuddyShell(
             }
         }
 
-        if (!sleepLockStatus.isLocked && showGuardianPinDialog) {
+        if (!sleepLockStatus.isLocked && !habitLockdownState.isLocked && showGuardianPinDialog) {
             GuardianPinDialog(
                 onVerifyPin = { pin -> lifeBuddyVm.verifyGuardianPin(pin) },
                 onUnlocked = {
@@ -873,7 +1217,7 @@ private fun AuthenticatedLifeBuddyShell(
             )
         }
 
-        if (!sleepLockStatus.isLocked && showTreeBuddyPasscodeDialog) {
+        if (!sleepLockStatus.isLocked && !habitLockdownState.isLocked && showTreeBuddyPasscodeDialog) {
             TreeBuddyPasscodeDialog(
                 earnedPasscode = activeWaterPasscode,
                 onSubmitPasscode = { entered, onResult ->
@@ -884,6 +1228,15 @@ private fun AuthenticatedLifeBuddyShell(
                     activeOverlay = FullScreenOverlay.WaterCheckIn
                 },
                 onDismiss = { showTreeBuddyPasscodeDialog = false }
+            )
+        }
+
+        if (!sleepLockStatus.isLocked && !habitLockdownState.isLocked && showKidSwitcherDialog) {
+            FamilyKidSwitcherDialog(
+                registry = familyRegistry,
+                onSwitchWithPin = { kidId, pin -> lifeBuddyVm.switchActiveKidWithPin(kidId, pin) },
+                onAddKidWithPin = { name, emoji, pin -> lifeBuddyVm.addFamilyKidWithPin(name, emoji, pin) },
+                onDismiss = { showKidSwitcherDialog = false }
             )
         }
     }

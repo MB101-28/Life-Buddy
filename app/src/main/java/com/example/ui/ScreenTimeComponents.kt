@@ -457,6 +457,32 @@ fun ScreenTimeResetScreen(
                                     }
                                 }
                             }
+                            is ActivityVideoVerificationState.DuplicateClip -> {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = palette.sunSoft,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("duplicate_activity_video_card")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "Oops! We already saw that activity clip 🎬✨",
+                                            style = MaterialTheme.typography.titleSmall
+                                        )
+                                        Text(
+                                            text = verificationState.message,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        OutlinedButton(onClick = onResetVerification) {
+                                            Text("Record Fresh Activity")
+                                        }
+                                    }
+                                }
+                            }
                             is ActivityVideoVerificationState.Error -> {
                                 Text(
                                     text = verificationState.message,

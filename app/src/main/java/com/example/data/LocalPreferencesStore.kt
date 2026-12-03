@@ -11,32 +11,65 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.ai.WaterClipFingerprint
 import com.example.model.AchievementBadge
 import com.example.model.AgeGroup
+import com.example.model.BuddyRewardItem
+import com.example.model.CozyRoomState
 import com.example.model.DailyHabitLog
 import com.example.model.DailyScreenTimeState
 import com.example.model.DashboardCardId
 import com.example.model.FontScaleLevel
+import com.example.model.GeneratedStorybook
 import com.example.model.LayoutDensity
 import com.example.model.MAX_DAILY_SCREEN_TIME_MINUTES
 import com.example.model.MascotAccessory
+import com.example.model.MascotBondState
 import com.example.model.MascotConfig
 import com.example.model.MascotExpression
 import com.example.model.MascotHabitat
+import com.example.model.MascotOutfit
 import com.example.model.MascotPalette
+import com.example.model.MascotPetPal
+import com.example.model.MascotRoomEffect
 import com.example.model.MascotSpecies
 import com.example.model.MetricType
+import com.example.model.RoomFurnitureItem
 import com.example.model.RoutineCategory
 import com.example.model.RoutineTask
+import com.example.model.DEFAULT_KID_ID
 import com.example.model.DEFAULT_SLEEP_LOCK_DURATION_HOURS
 import com.example.model.DEFAULT_SLEEP_LOCK_START_HOUR
 import com.example.model.DEFAULT_SLEEP_LOCK_START_MINUTE
+import com.example.model.DailyQuest
+import com.example.model.DreamCheckInEntry
+import com.example.model.FamilyKidProfile
+import com.example.model.FamilyLeaderboardEntry
+import com.example.model.FamilyRegistry
+import com.example.model.HabitIntegrityState
+import com.example.model.HabitLockdownConfig
+import com.example.model.HabitLockdownState
+import com.example.model.MascotInventory
+import com.example.model.MascotRoomDecor
+import com.example.model.MorningSummaryState
 import com.example.model.ScheduleItem
 import com.example.model.ScheduleType
 import com.example.model.SleepLockAnchor
 import com.example.model.SleepLockConfig
 import com.example.model.SoundType
+import com.example.model.StarHistoryEntry
+import com.example.model.StarRewardsState
+import com.example.model.StreakState
+import com.example.model.TamperEvent
+import com.example.model.TamperEventType
 import com.example.model.ThemeId
 import com.example.model.ThemeMode
 import com.example.model.UserProfile
+import com.example.model.WidgetCornerStyle
+import com.example.model.WidgetSnapshotData
+import com.example.model.WidgetStyleConfig
+import com.example.model.WidgetThemePreset
+import com.example.model.applyStarEarn
+import com.example.model.applyStarRedeem
+import com.example.model.defaultRewardsCatalog
+import com.example.model.generateDailyQuests
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -81,6 +114,19 @@ class LocalPreferencesStore(private val context: Context) {
         val WATER_CLIP_FINGERPRINTS_JSON = stringPreferencesKey("water_clip_fingerprints_json")
         val SLEEP_LOCK_CONFIG_JSON = stringPreferencesKey("sleep_lock_config_json")
         val SLEEP_LOCK_ANCHOR_JSON = stringPreferencesKey("sleep_lock_anchor_json")
+        val STAR_REWARDS_JSON = stringPreferencesKey("star_rewards_json")
+        val TAMPER_EVENTS_JSON = stringPreferencesKey("tamper_events_json")
+        val WIDGET_STYLE_CONFIG_JSON = stringPreferencesKey("widget_style_config_json")
+        val WIDGET_SNAPSHOT_JSON = stringPreferencesKey("widget_snapshot_json")
+        val FAMILY_REGISTRY_JSON = stringPreferencesKey("family_registry_json")
+        val HABIT_LOCKDOWN_CONFIG_JSON = stringPreferencesKey("habit_lockdown_config_json")
+        val CACHED_ROOM_CATALOG_JSON = stringPreferencesKey("cached_room_catalog_json")
+        val ALLOW_MOBILE_DATA_FOR_AI = booleanPreferencesKey("allow_mobile_data_for_ai")
+        val ACTIVITY_CLIP_FINGERPRINTS_JSON = stringPreferencesKey("activity_clip_fingerprints_json")
+        val WATER_PHOTO_FINGERPRINTS_JSON = stringPreferencesKey("water_photo_fingerprints_json")
+
+        fun kidKey(kidId: String, suffix: String) =
+            stringPreferencesKey("kid_${kidId.ifBlank { DEFAULT_KID_ID }}_$suffix")
     }
 
     val isGuestModeFlow: Flow<Boolean> = context.lifeBuddyDataStore.data.map { prefs ->
@@ -145,6 +191,54 @@ class LocalPreferencesStore(private val context: Context) {
 
     val sleepLockAnchorFlow: Flow<SleepLockAnchor> = context.lifeBuddyDataStore.data.map { prefs ->
         decodeSleepLockAnchorJson(prefs[Keys.SLEEP_LOCK_ANCHOR_JSON]) ?: SleepLockAnchor()
+    }
+
+    val starRewardsFlow: Flow<StarRewardsState> = context.lifeBuddyDataStore.data.map { prefs ->
+        decodeStarRewardsJson(prefs[Keys.STAR_REWARDS_JSON]) ?: StarRewardsState()
+    }
+
+    val tamperEventsFlow: Flow<List<TamperEvent>> = context.lifeBuddyDataStore.data.map { prefs ->
+        decodeTamperEventsJson(prefs[Keys.TAMPER_EVENTS_JSON])
+    }
+
+    val widgetStyleConfigFlow: Flow<WidgetStyleConfig> = context.lifeBuddyDataStore.data.map { prefs ->
+        decodeWidgetStyleConfigJson(prefs[Keys.WIDGET_STYLE_CONFIG_JSON]) ?: WidgetStyleConfig()
+    }
+
+    val familyRegistryFlow: Flow<FamilyRegistry> = context.lifeBuddyDataStore.data.map { prefs ->
+        resolveFamilyRegistry(prefs)
+    }
+
+    val activeKidIdFlow: Flow<String> = familyRegistryFlow.map { it.activeKidId }
+
+    val habitLockdownConfigFlow: Flow<HabitLockdownConfig> = context.lifeBuddyDataStore.data.map { prefs ->
+        FamilyDataCodecs.decodeHabitLockdownConfigJson(prefs[Keys.HABIT_LOCKDOWN_CONFIG_JSON])
+            ?: HabitLockdownConfig()
+    }
+
+    val familyLeaderboardFlow: Flow<List<FamilyLeaderboardEntry>> = context.lifeBuddyDataStore.data.map { prefs ->
+        val registry = resolveFamilyRegistry(prefs)
+        val today = LifeBuddyRepository.todayDateKey()
+        val weekAgoMillis = System.currentTimeMillis() - 7L * 86_400_000L
+        registry.kids.map { kid ->
+            val rewards = readKidStarRewards(prefs, kid.id)
+            val streak = readKidStreak(prefs, kid.id)
+            val logs = readKidHabitLogs(prefs, kid.id, GUEST_UID)
+            val todayWater = logs.firstOrNull { it.dateKey == today }?.waterCompletedCount?.toInt() ?: 0
+            val weeklyStars = rewards.history
+                .filter { it.deltaStars > 0 && it.timestampMillis >= weekAgoMillis }
+                .sumOf { it.deltaStars }
+            FamilyLeaderboardEntry(
+                kidId = kid.id,
+                name = kid.name,
+                avatarEmoji = kid.avatarEmoji,
+                weeklyStars = weeklyStars,
+                totalStars = rewards.totalStarsEarned,
+                currentStreakDays = streak.currentStreakDays,
+                waterToday = todayWater,
+                isCurrentKid = kid.id == registry.activeKidId
+            )
+        }.sortedWith(compareByDescending<FamilyLeaderboardEntry> { it.weeklyStars }.thenByDescending { it.currentStreakDays })
     }
 
     val treeBuddyPendingFlow: Flow<Boolean> = context.lifeBuddyDataStore.data.map { prefs ->
@@ -257,6 +351,7 @@ class LocalPreferencesStore(private val context: Context) {
             put("autoDeleteApprovedPhotos", profile.autoDeleteApprovedPhotos)
             put("weeklyGoalDays", profile.weeklyGoalDays)
             put("soundEffectsEnabled", profile.soundEffectsEnabled)
+            put("voiceCheerEnabled", profile.voiceCheerEnabled)
             put("positiveMessage", profile.positiveMessage)
             put("familyRewardText", profile.familyRewardText)
         }
@@ -537,6 +632,16 @@ class LocalPreferencesStore(private val context: Context) {
         }
     }
 
+    val allowMobileDataForAiFlow: Flow<Boolean> = context.lifeBuddyDataStore.data.map { prefs ->
+        prefs[Keys.ALLOW_MOBILE_DATA_FOR_AI] ?: false
+    }
+
+    suspend fun setAllowMobileDataForAi(enabled: Boolean) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.ALLOW_MOBILE_DATA_FOR_AI] = enabled
+        }
+    }
+
     suspend fun getWaterClipFingerprints(): List<WaterClipFingerprint> {
         val raw = context.lifeBuddyDataStore.data.first()[Keys.WATER_CLIP_FINGERPRINTS_JSON]
         return decodeWaterClipFingerprintsJson(raw)
@@ -549,8 +654,58 @@ class LocalPreferencesStore(private val context: Context) {
             if (existing.any { it.sha256.equals(fingerprint.sha256, ignoreCase = true) }) {
                 return@edit
             }
-            val updated = existing + fingerprint
+            val updated = (existing + fingerprint).takeLast(60)
             prefs[Keys.WATER_CLIP_FINGERPRINTS_JSON] = encodeWaterClipFingerprintsJson(updated)
+        }
+    }
+
+    suspend fun getActivityClipFingerprints(): List<WaterClipFingerprint> {
+        val raw = context.lifeBuddyDataStore.data.first()[Keys.ACTIVITY_CLIP_FINGERPRINTS_JSON]
+        return decodeWaterClipFingerprintsJson(raw)
+    }
+
+    suspend fun saveVerifiedActivityClipFingerprint(fingerprint: WaterClipFingerprint) {
+        if (fingerprint.sha256.isBlank()) return
+        context.lifeBuddyDataStore.edit { prefs ->
+            val existing = decodeWaterClipFingerprintsJson(prefs[Keys.ACTIVITY_CLIP_FINGERPRINTS_JSON])
+            if (existing.any { it.sha256.equals(fingerprint.sha256, ignoreCase = true) }) {
+                return@edit
+            }
+            val updated = (existing + fingerprint).takeLast(60)
+            prefs[Keys.ACTIVITY_CLIP_FINGERPRINTS_JSON] = encodeWaterClipFingerprintsJson(updated)
+        }
+    }
+
+    suspend fun getWaterPhotoFingerprints(): List<WaterClipFingerprint> {
+        val raw = context.lifeBuddyDataStore.data.first()[Keys.WATER_PHOTO_FINGERPRINTS_JSON]
+        return decodeWaterClipFingerprintsJson(raw)
+    }
+
+    suspend fun saveVerifiedWaterPhotoFingerprint(fingerprint: WaterClipFingerprint) {
+        if (fingerprint.sha256.isBlank()) return
+        context.lifeBuddyDataStore.edit { prefs ->
+            val existing = decodeWaterClipFingerprintsJson(prefs[Keys.WATER_PHOTO_FINGERPRINTS_JSON])
+            if (existing.any { it.sha256.equals(fingerprint.sha256, ignoreCase = true) }) {
+                return@edit
+            }
+            val updated = (existing + fingerprint).takeLast(60)
+            prefs[Keys.WATER_PHOTO_FINGERPRINTS_JSON] = encodeWaterClipFingerprintsJson(updated)
+        }
+    }
+
+    fun kidHabitIntegrityFlow(kidId: String): Flow<HabitIntegrityState> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            decodeHabitIntegrityJson(prefs[Keys.kidKey(kidId, "habit_integrity")]) ?: HabitIntegrityState()
+        }
+
+    suspend fun getKidHabitIntegrity(kidId: String): HabitIntegrityState {
+        val prefs = context.lifeBuddyDataStore.data.first()
+        return decodeHabitIntegrityJson(prefs[Keys.kidKey(kidId, "habit_integrity")]) ?: HabitIntegrityState()
+    }
+
+    suspend fun saveKidHabitIntegrity(kidId: String, state: HabitIntegrityState) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.kidKey(kidId, "habit_integrity")] = encodeHabitIntegrityJson(state)
         }
     }
 
@@ -606,6 +761,569 @@ class LocalPreferencesStore(private val context: Context) {
         )
     }
 
+    suspend fun getActiveKidId(): String {
+        val prefs = context.lifeBuddyDataStore.data.first()
+        return resolveFamilyRegistry(prefs).activeKidId
+    }
+
+    suspend fun getFamilyRegistry(): FamilyRegistry {
+        val prefs = context.lifeBuddyDataStore.data.first()
+        return resolveFamilyRegistry(prefs)
+    }
+
+    suspend fun switchActiveKid(kidId: String) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            val current = resolveFamilyRegistry(prefs)
+            if (current.kids.any { it.id == kidId }) {
+                prefs[Keys.FAMILY_REGISTRY_JSON] = FamilyDataCodecs.encodeFamilyRegistryJson(
+                    current.copy(activeKidId = kidId)
+                )
+            }
+        }
+    }
+
+    suspend fun addFamilyKid(name: String, avatarEmoji: String): FamilyKidProfile {
+        val cleanName = name.trim().take(28).ifBlank { "Buddy" }
+        val cleanEmoji = avatarEmoji.trim().take(4).ifBlank { "🌟" }
+        val created = FamilyKidProfile(
+            id = "kid_${System.currentTimeMillis()}_${(10..99).random()}",
+            name = cleanName,
+            avatarEmoji = cleanEmoji,
+            createdAtMillis = System.currentTimeMillis()
+        )
+        context.lifeBuddyDataStore.edit { prefs ->
+            val current = resolveFamilyRegistry(prefs)
+            val updatedKids = current.kids + created
+            val parentPinHash = readKidProfile(prefs, current.activeKidId, GUEST_UID, "Buddy").guardianPinHash
+            val newProfile = defaultProfile(GUEST_UID, cleanName).copy(
+                avatarEmoji = cleanEmoji,
+                guardianPinHash = parentPinHash
+            )
+            prefs[Keys.kidKey(created.id, "profile")] = encodeProfileJson(newProfile)
+            prefs[Keys.kidKey(created.id, "schedules")] = encodeSchedulesJson(defaultSchedules(GUEST_UID))
+            prefs[Keys.kidKey(created.id, "routines")] = encodeRoutinesJson(defaultRoutines(GUEST_UID))
+            prefs[Keys.kidKey(created.id, "achievements")] = encodeAchievementsJson(defaultAchievements(GUEST_UID))
+            val today = LifeBuddyRepository.todayDateKey()
+            prefs[Keys.kidKey(created.id, "habit_logs")] = encodeHabitLogsJson(
+                listOf(DailyHabitLog(id = today, userId = GUEST_UID, dateKey = today))
+            )
+            prefs[Keys.FAMILY_REGISTRY_JSON] = FamilyDataCodecs.encodeFamilyRegistryJson(
+                current.copy(activeKidId = created.id, kids = updatedKids)
+            )
+        }
+        return created
+    }
+
+    suspend fun deleteFamilyKid(kidId: String): Boolean {
+        var deleted = false
+        context.lifeBuddyDataStore.edit { prefs ->
+            val current = resolveFamilyRegistry(prefs)
+            if (current.kids.size <= 1) return@edit
+            val remaining = current.kids.filterNot { it.id == kidId }
+            if (remaining.size == current.kids.size) return@edit
+            val nextActive = if (current.activeKidId == kidId) remaining.first().id else current.activeKidId
+            prefs[Keys.FAMILY_REGISTRY_JSON] = FamilyDataCodecs.encodeFamilyRegistryJson(
+                current.copy(activeKidId = nextActive, kids = remaining)
+            )
+            deleted = true
+        }
+        return deleted
+    }
+
+    fun kidProfileFlow(kidId: String, uid: String, defaultName: String): Flow<UserProfile> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            readKidProfile(prefs, kidId, uid, defaultName)
+        }
+
+    suspend fun saveKidProfile(kidId: String, profile: UserProfile) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            val encoded = encodeProfileJson(profile)
+            prefs[Keys.kidKey(kidId, "profile")] = encoded
+            if (kidId == DEFAULT_KID_ID) {
+                prefs[Keys.GUEST_PROFILE_JSON] = encoded
+            }
+            val reg = resolveFamilyRegistry(prefs)
+            val updatedKids = reg.kids.map {
+                if (it.id == kidId) it.copy(name = profile.childName.ifBlank { it.name }, avatarEmoji = profile.avatarEmoji.ifBlank { it.avatarEmoji }) else it
+            }
+            prefs[Keys.FAMILY_REGISTRY_JSON] = FamilyDataCodecs.encodeFamilyRegistryJson(reg.copy(kids = updatedKids))
+        }
+    }
+
+    fun kidSchedulesFlow(kidId: String, uid: String): Flow<List<ScheduleItem>> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            readKidSchedules(prefs, kidId, uid)
+        }
+
+    suspend fun saveKidSchedules(kidId: String, schedules: List<ScheduleItem>) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            val encoded = encodeSchedulesJson(schedules)
+            prefs[Keys.kidKey(kidId, "schedules")] = encoded
+            if (kidId == DEFAULT_KID_ID) {
+                prefs[Keys.GUEST_SCHEDULES_JSON] = encoded
+            }
+            prefs[Keys.CACHED_SCHEDULES_JSON] = encoded
+        }
+    }
+
+    fun kidRoutinesFlow(kidId: String, uid: String): Flow<List<RoutineTask>> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            readKidRoutines(prefs, kidId, uid)
+        }
+
+    suspend fun saveKidRoutines(kidId: String, routines: List<RoutineTask>) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            val encoded = encodeRoutinesJson(routines)
+            prefs[Keys.kidKey(kidId, "routines")] = encoded
+            if (kidId == DEFAULT_KID_ID) {
+                prefs[Keys.GUEST_ROUTINES_JSON] = encoded
+            }
+        }
+    }
+
+    fun kidHabitLogsFlow(kidId: String, uid: String): Flow<List<DailyHabitLog>> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            readKidHabitLogs(prefs, kidId, uid)
+        }
+
+    suspend fun saveKidHabitLogs(kidId: String, logs: List<DailyHabitLog>) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            val encoded = encodeHabitLogsJson(logs)
+            prefs[Keys.kidKey(kidId, "habit_logs")] = encoded
+            if (kidId == DEFAULT_KID_ID) {
+                prefs[Keys.GUEST_HABIT_LOGS_JSON] = encoded
+            }
+        }
+    }
+
+    fun kidAchievementsFlow(kidId: String, uid: String): Flow<List<AchievementBadge>> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            readKidAchievements(prefs, kidId, uid)
+        }
+
+    suspend fun saveKidAchievements(kidId: String, badges: List<AchievementBadge>) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            val encoded = encodeAchievementsJson(badges)
+            prefs[Keys.kidKey(kidId, "achievements")] = encoded
+            if (kidId == DEFAULT_KID_ID) {
+                prefs[Keys.GUEST_ACHIEVEMENTS_JSON] = encoded
+            }
+        }
+    }
+
+    fun kidMascotConfigFlow(kidId: String): Flow<MascotConfig> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            readKidMascotConfig(prefs, kidId)
+        }
+
+    suspend fun saveKidMascotConfig(kidId: String, config: MascotConfig) {
+        val cleanName = config.name.trim().take(24).ifBlank { "Sprout" }
+        val sanitized = config.copy(name = cleanName)
+        context.lifeBuddyDataStore.edit { prefs ->
+            val encoded = encodeMascotConfigJson(sanitized)
+            prefs[Keys.kidKey(kidId, "mascot")] = encoded
+            if (kidId == DEFAULT_KID_ID) {
+                prefs[Keys.MASCOT_CONFIG_JSON] = encoded
+            }
+        }
+    }
+
+    suspend fun updateKidMascotStatusMessage(kidId: String, message: String) {
+        val clean = message.trim().take(220)
+        if (clean.isBlank()) return
+        context.lifeBuddyDataStore.edit { prefs ->
+            val current = readKidMascotConfig(prefs, kidId)
+            val encoded = encodeMascotConfigJson(current.copy(latestUpdate = clean))
+            prefs[Keys.kidKey(kidId, "mascot")] = encoded
+            if (kidId == DEFAULT_KID_ID) {
+                prefs[Keys.MASCOT_CONFIG_JSON] = encoded
+            }
+        }
+    }
+
+    fun kidMascotInventoryFlow(kidId: String): Flow<MascotInventory> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            FamilyDataCodecs.decodeMascotInventoryJson(prefs[Keys.kidKey(kidId, "mascot_inventory")])
+                ?: MascotInventory()
+        }
+
+    suspend fun saveKidMascotInventory(kidId: String, inventory: MascotInventory) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.kidKey(kidId, "mascot_inventory")] = FamilyDataCodecs.encodeMascotInventoryJson(inventory)
+        }
+    }
+
+    fun kidMascotBondFlow(kidId: String): Flow<MascotBondState> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            FamilyDataCodecs.decodeMascotBondJson(prefs[Keys.kidKey(kidId, "mascot_bond")])
+                ?: MascotBondState()
+        }
+
+    suspend fun saveKidMascotBond(kidId: String, bondState: MascotBondState) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.kidKey(kidId, "mascot_bond")] = FamilyDataCodecs.encodeMascotBondJson(bondState)
+        }
+    }
+
+    val cachedOnlineRoomCatalogFlow: Flow<List<RoomFurnitureItem>> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            FamilyDataCodecs.decodeRoomCatalogJson(prefs[Keys.CACHED_ROOM_CATALOG_JSON]) ?: emptyList()
+        }
+
+    suspend fun saveCachedOnlineRoomCatalog(items: List<RoomFurnitureItem>) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.CACHED_ROOM_CATALOG_JSON] = FamilyDataCodecs.encodeRoomCatalogJson(items)
+        }
+    }
+
+    fun kidCozyRoomStateFlow(kidId: String): Flow<CozyRoomState> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            FamilyDataCodecs.decodeCozyRoomStateJson(prefs[Keys.kidKey(kidId, "cozy_room")])
+                ?: CozyRoomState()
+        }
+
+    suspend fun saveKidCozyRoomState(kidId: String, roomState: CozyRoomState) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.kidKey(kidId, "cozy_room")] = FamilyDataCodecs.encodeCozyRoomStateJson(roomState)
+        }
+    }
+
+    fun kidStorybooksFlow(kidId: String): Flow<List<GeneratedStorybook>> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            FamilyDataCodecs.decodeStorybooksJson(prefs[Keys.kidKey(kidId, "storybooks")])
+        }
+
+    suspend fun saveKidStorybooks(kidId: String, books: List<GeneratedStorybook>) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.kidKey(kidId, "storybooks")] = FamilyDataCodecs.encodeStorybooksJson(books)
+        }
+    }
+
+    fun kidVoiceCheerFlow(kidId: String): Flow<Boolean> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            prefs[Keys.kidKey(kidId, "voice_cheer_enabled")]?.toBooleanStrictOrNull() ?: true
+        }
+
+    suspend fun saveKidVoiceCheerEnabled(kidId: String, enabled: Boolean) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.kidKey(kidId, "voice_cheer_enabled")] = enabled.toString()
+        }
+    }
+
+    fun kidStarRewardsFlow(kidId: String): Flow<StarRewardsState> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            readKidStarRewards(prefs, kidId)
+        }
+
+    suspend fun saveKidStarRewards(kidId: String, state: StarRewardsState) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            val encoded = encodeStarRewardsJson(state)
+            prefs[Keys.kidKey(kidId, "star_rewards")] = encoded
+            if (kidId == DEFAULT_KID_ID) {
+                prefs[Keys.STAR_REWARDS_JSON] = encoded
+            }
+        }
+    }
+
+    suspend fun earnKidStars(
+        kidId: String,
+        title: String,
+        emoji: String,
+        stars: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ): StarRewardsState {
+        var result = StarRewardsState()
+        context.lifeBuddyDataStore.edit { prefs ->
+            val current = readKidStarRewards(prefs, kidId)
+            val updated = applyStarEarn(current, title, emoji, stars, nowMillis)
+            val encoded = encodeStarRewardsJson(updated)
+            prefs[Keys.kidKey(kidId, "star_rewards")] = encoded
+            if (kidId == DEFAULT_KID_ID) {
+                prefs[Keys.STAR_REWARDS_JSON] = encoded
+            }
+            result = updated
+        }
+        return result
+    }
+
+    suspend fun redeemKidRewardItem(
+        kidId: String,
+        item: BuddyRewardItem,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Pair<StarRewardsState, Boolean> {
+        var result: Pair<StarRewardsState, Boolean> = StarRewardsState() to false
+        context.lifeBuddyDataStore.edit { prefs ->
+            val current = readKidStarRewards(prefs, kidId)
+            val pair = applyStarRedeem(current, item, nowMillis)
+            if (pair.second) {
+                val encoded = encodeStarRewardsJson(pair.first)
+                prefs[Keys.kidKey(kidId, "star_rewards")] = encoded
+                if (kidId == DEFAULT_KID_ID) {
+                    prefs[Keys.STAR_REWARDS_JSON] = encoded
+                }
+            }
+            result = pair
+        }
+        return result
+    }
+
+    fun kidStreakStateFlow(kidId: String): Flow<StreakState> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            readKidStreak(prefs, kidId)
+        }
+
+    suspend fun saveKidStreakState(kidId: String, state: StreakState) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.kidKey(kidId, "streak")] = FamilyDataCodecs.encodeStreakJson(state)
+        }
+    }
+
+    fun kidDailyQuestsFlow(kidId: String): Flow<List<DailyQuest>> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            val today = LifeBuddyRepository.todayDateKey()
+            val stored = FamilyDataCodecs.decodeDailyQuestsJson(prefs[Keys.kidKey(kidId, "daily_quests")])
+            if (stored != null && stored.isNotEmpty() && stored.first().dateKey == today) {
+                stored
+            } else {
+                generateDailyQuests(kidId, today)
+            }
+        }
+
+    suspend fun saveKidDailyQuests(kidId: String, quests: List<DailyQuest>) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.kidKey(kidId, "daily_quests")] = FamilyDataCodecs.encodeDailyQuestsJson(quests)
+        }
+    }
+
+    fun kidMorningSummaryFlow(kidId: String): Flow<MorningSummaryState> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            val today = LifeBuddyRepository.todayDateKey()
+            val stored = FamilyDataCodecs.decodeMorningSummaryJson(prefs[Keys.kidKey(kidId, "morning_summary")])
+            if (stored != null && stored.dateKey == today) {
+                stored
+            } else {
+                MorningSummaryState(dateKey = today, dismissed = false, checkInDone = false)
+            }
+        }
+
+    suspend fun saveKidMorningSummary(kidId: String, summary: MorningSummaryState) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.kidKey(kidId, "morning_summary")] = FamilyDataCodecs.encodeMorningSummaryJson(summary)
+        }
+    }
+
+    suspend fun recordNightSleepCelebration(kidId: String, sleepHoursLabel: String, starsEarned: Int) {
+        val today = LifeBuddyRepository.todayDateKey()
+        context.lifeBuddyDataStore.edit { prefs ->
+            val current = FamilyDataCodecs.decodeMorningSummaryJson(prefs[Keys.kidKey(kidId, "morning_summary")])
+            val updated = if (current != null && current.dateKey == today) {
+                current.copy(sleepHoursLabel = sleepHoursLabel, sleepStarsEarnedToday = maxOf(current.sleepStarsEarnedToday, starsEarned))
+            } else {
+                MorningSummaryState(
+                    dateKey = today,
+                    sleepHoursLabel = sleepHoursLabel,
+                    sleepStarsEarnedToday = starsEarned,
+                    dismissed = false,
+                    checkInDone = false
+                )
+            }
+            prefs[Keys.kidKey(kidId, "morning_summary")] = FamilyDataCodecs.encodeMorningSummaryJson(updated)
+        }
+    }
+
+    fun kidDreamEntriesFlow(kidId: String): Flow<List<DreamCheckInEntry>> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            FamilyDataCodecs.decodeDreamEntriesJson(prefs[Keys.kidKey(kidId, "dream_entries")])
+        }
+
+    suspend fun addKidDreamEntry(kidId: String, entry: DreamCheckInEntry) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            val current = FamilyDataCodecs.decodeDreamEntriesJson(prefs[Keys.kidKey(kidId, "dream_entries")])
+            val next = (listOf(entry) + current.filterNot { it.dateKey == entry.dateKey }).take(21)
+            prefs[Keys.kidKey(kidId, "dream_entries")] = FamilyDataCodecs.encodeDreamEntriesJson(next)
+        }
+    }
+
+    fun kidScreenTimeFlow(kidId: String): Flow<DailyScreenTimeState> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            val today = LifeBuddyRepository.todayDateKey()
+            val raw = prefs[Keys.kidKey(kidId, "screen_time")]
+            if (raw.isNullOrBlank() && kidId == DEFAULT_KID_ID) {
+                val storedDate = prefs[Keys.SCREEN_TIME_DATE_KEY] ?: today
+                val limit = clampScreenTimeLimit(prefs[Keys.SCREEN_TIME_LIMIT_MINUTES] ?: MAX_DAILY_SCREEN_TIME_MINUTES)
+                if (storedDate != today) {
+                    DailyScreenTimeState(dateKey = today, usedMinutes = 0, dailyLimitMinutes = limit, resetsEarnedToday = 0)
+                } else {
+                    DailyScreenTimeState(
+                        dateKey = today,
+                        usedMinutes = (prefs[Keys.SCREEN_TIME_USED_MINUTES] ?: 0).coerceAtLeast(0),
+                        dailyLimitMinutes = limit,
+                        resetsEarnedToday = (prefs[Keys.SCREEN_TIME_RESETS_TODAY] ?: 0).coerceAtLeast(0)
+                    )
+                }
+            } else if (!raw.isNullOrBlank()) {
+                try {
+                    val obj = JSONObject(raw)
+                    val storedDate = obj.optString("dateKey", today)
+                    val limit = clampScreenTimeLimit(obj.optInt("dailyLimitMinutes", MAX_DAILY_SCREEN_TIME_MINUTES))
+                    if (storedDate != today) {
+                        DailyScreenTimeState(dateKey = today, usedMinutes = 0, dailyLimitMinutes = limit, resetsEarnedToday = 0)
+                    } else {
+                        DailyScreenTimeState(
+                            dateKey = today,
+                            usedMinutes = obj.optInt("usedMinutes", 0).coerceAtLeast(0),
+                            dailyLimitMinutes = limit,
+                            resetsEarnedToday = obj.optInt("resetsEarnedToday", 0).coerceAtLeast(0)
+                        )
+                    }
+                } catch (_: Exception) {
+                    DailyScreenTimeState(dateKey = today, usedMinutes = 0, dailyLimitMinutes = MAX_DAILY_SCREEN_TIME_MINUTES)
+                }
+            } else {
+                DailyScreenTimeState(dateKey = today, usedMinutes = 0, dailyLimitMinutes = MAX_DAILY_SCREEN_TIME_MINUTES)
+            }
+        }
+
+    suspend fun addKidScreenTimeMinutes(kidId: String, delta: Int) {
+        if (delta <= 0) return
+        val today = LifeBuddyRepository.todayDateKey()
+        context.lifeBuddyDataStore.edit { prefs ->
+            val current = readKidScreenTime(prefs, kidId, today)
+            val updated = current.copy(usedMinutes = (current.usedMinutes + delta).coerceAtMost(current.clampedLimitMinutes))
+            saveKidScreenTimePrefs(prefs, kidId, updated)
+        }
+    }
+
+    suspend fun setKidScreenTimeLimitMinutes(kidId: String, limitMinutes: Int) {
+        val today = LifeBuddyRepository.todayDateKey()
+        val clamped = clampScreenTimeLimit(limitMinutes)
+        context.lifeBuddyDataStore.edit { prefs ->
+            val current = readKidScreenTime(prefs, kidId, today)
+            saveKidScreenTimePrefs(prefs, kidId, current.copy(dailyLimitMinutes = clamped))
+        }
+    }
+
+    suspend fun resetKidScreenTimeAfterActivity(kidId: String) {
+        val today = LifeBuddyRepository.todayDateKey()
+        context.lifeBuddyDataStore.edit { prefs ->
+            val current = readKidScreenTime(prefs, kidId, today)
+            saveKidScreenTimePrefs(prefs, kidId, current.copy(usedMinutes = 0, resetsEarnedToday = current.resetsEarnedToday + 1))
+        }
+    }
+
+    suspend fun getHabitLockdownConfig(): HabitLockdownConfig {
+        val prefs = context.lifeBuddyDataStore.data.first()
+        return FamilyDataCodecs.decodeHabitLockdownConfigJson(prefs[Keys.HABIT_LOCKDOWN_CONFIG_JSON])
+            ?: HabitLockdownConfig()
+    }
+
+    suspend fun saveHabitLockdownConfig(config: HabitLockdownConfig) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.HABIT_LOCKDOWN_CONFIG_JSON] = FamilyDataCodecs.encodeHabitLockdownConfigJson(config)
+        }
+    }
+
+    fun kidHabitLockdownStateFlow(kidId: String): Flow<HabitLockdownState> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            readKidHabitLockdownState(prefs, kidId)
+        }
+
+    suspend fun getKidHabitLockdownState(kidId: String): HabitLockdownState {
+        val prefs = context.lifeBuddyDataStore.data.first()
+        return readKidHabitLockdownState(prefs, kidId)
+    }
+
+    suspend fun saveKidHabitLockdownState(kidId: String, state: HabitLockdownState) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.kidKey(kidId, "habit_lockdown_state")] = FamilyDataCodecs.encodeHabitLockdownStateJson(state)
+        }
+    }
+
+    suspend fun getStarRewardsState(): StarRewardsState {
+        val prefs = context.lifeBuddyDataStore.data.first()
+        val activeKid = resolveFamilyRegistry(prefs).activeKidId
+        return readKidStarRewards(prefs, activeKid)
+    }
+
+    suspend fun earnStars(title: String, emoji: String, stars: Int, nowMillis: Long = System.currentTimeMillis()): StarRewardsState {
+        val activeKid = getActiveKidId()
+        return earnKidStars(activeKid, title, emoji, stars, nowMillis)
+    }
+
+    suspend fun redeemRewardItem(item: BuddyRewardItem, nowMillis: Long = System.currentTimeMillis()): Pair<StarRewardsState, Boolean> {
+        val activeKid = getActiveKidId()
+        return redeemKidRewardItem(activeKid, item, nowMillis)
+    }
+
+    suspend fun saveRewardCatalog(catalog: List<BuddyRewardItem>) {
+        val activeKid = getActiveKidId()
+        context.lifeBuddyDataStore.edit { prefs ->
+            val current = readKidStarRewards(prefs, activeKid)
+            val updated = current.copy(catalog = catalog)
+            val encoded = encodeStarRewardsJson(updated)
+            prefs[Keys.kidKey(activeKid, "star_rewards")] = encoded
+            if (activeKid == DEFAULT_KID_ID) {
+                prefs[Keys.STAR_REWARDS_JSON] = encoded
+            }
+        }
+    }
+
+    suspend fun recordTamperEvent(type: TamperEventType, message: String, nowMillis: Long = System.currentTimeMillis()) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            val current = decodeTamperEventsJson(prefs[Keys.TAMPER_EVENTS_JSON])
+            val latest = current.firstOrNull()
+            // Avoid spamming duplicate back-to-back events of the exact same type & message within 60 seconds
+            if (latest != null && latest.type == type && latest.message == message && kotlin.math.abs(nowMillis - latest.timestampMillis) < 60_000L) {
+                return@edit
+            }
+            val next = TamperEvent(
+                id = "tamper_${nowMillis}_${(100..999).random()}",
+                type = type,
+                message = message.take(180),
+                timestampMillis = nowMillis
+            )
+            prefs[Keys.TAMPER_EVENTS_JSON] = encodeTamperEventsJson((listOf(next) + current).take(50))
+        }
+    }
+
+    suspend fun clearTamperEvents() {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs.remove(Keys.TAMPER_EVENTS_JSON)
+        }
+    }
+
+    suspend fun getWidgetStyleConfig(): WidgetStyleConfig {
+        val raw = context.lifeBuddyDataStore.data.first()[Keys.WIDGET_STYLE_CONFIG_JSON]
+        return decodeWidgetStyleConfigJson(raw) ?: WidgetStyleConfig()
+    }
+
+    suspend fun saveWidgetStyleConfig(config: WidgetStyleConfig) {
+        val sanitized = config.copy(
+            mascotBadgeEmoji = config.mascotBadgeEmoji.ifBlank { "🌳" }.take(8),
+            customGreeting = config.customGreeting.trim().take(48).ifBlank { "Stay hydrated & shine!" }
+        )
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.WIDGET_STYLE_CONFIG_JSON] = encodeWidgetStyleConfigJson(sanitized)
+            val snap = decodeWidgetSnapshotJson(prefs[Keys.WIDGET_SNAPSHOT_JSON]) ?: WidgetSnapshotData()
+            prefs[Keys.WIDGET_SNAPSHOT_JSON] = encodeWidgetSnapshotJson(snap.copy(styleConfig = sanitized))
+        }
+    }
+
+    suspend fun getWidgetSnapshot(): WidgetSnapshotData {
+        val prefs = context.lifeBuddyDataStore.data.first()
+        val snap = decodeWidgetSnapshotJson(prefs[Keys.WIDGET_SNAPSHOT_JSON]) ?: WidgetSnapshotData()
+        val style = decodeWidgetStyleConfigJson(prefs[Keys.WIDGET_STYLE_CONFIG_JSON]) ?: snap.styleConfig
+        val activeKid = resolveFamilyRegistry(prefs).activeKidId
+        val stars = readKidStarRewards(prefs, activeKid).starBalance
+        return snap.copy(styleConfig = style, starBalance = stars)
+    }
+
+    suspend fun saveWidgetSnapshot(snapshot: WidgetSnapshotData) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.WIDGET_SNAPSHOT_JSON] = encodeWidgetSnapshotJson(snapshot)
+        }
+    }
+
     fun exportSettingsJson(
         profile: UserProfile,
         schedules: List<ScheduleItem>,
@@ -633,6 +1351,7 @@ class LocalPreferencesStore(private val context: Context) {
             put("autoDeleteApprovedPhotos", profile.autoDeleteApprovedPhotos)
             put("weeklyGoalDays", profile.weeklyGoalDays)
             put("soundEffectsEnabled", profile.soundEffectsEnabled)
+            put("voiceCheerEnabled", profile.voiceCheerEnabled)
             put("positiveMessage", profile.positiveMessage)
             put("familyRewardText", profile.familyRewardText)
         })
@@ -703,6 +1422,7 @@ class LocalPreferencesStore(private val context: Context) {
         put("autoDeleteApprovedPhotos", profile.autoDeleteApprovedPhotos)
         put("weeklyGoalDays", profile.weeklyGoalDays)
         put("soundEffectsEnabled", profile.soundEffectsEnabled)
+        put("voiceCheerEnabled", profile.voiceCheerEnabled)
         put("positiveMessage", profile.positiveMessage)
         put("familyRewardText", profile.familyRewardText)
     }.toString()
@@ -742,6 +1462,7 @@ class LocalPreferencesStore(private val context: Context) {
                 autoDeleteApprovedPhotos = obj.optBoolean("autoDeleteApprovedPhotos", true),
                 weeklyGoalDays = obj.optLong("weeklyGoalDays", 5L),
                 soundEffectsEnabled = obj.optBoolean("soundEffectsEnabled", true),
+                voiceCheerEnabled = obj.optBoolean("voiceCheerEnabled", true),
                 positiveMessage = obj.optString("positiveMessage", "Small healthy steps each day help you feel your best! 🌿✨"),
                 familyRewardText = obj.optString("familyRewardText", "Family park adventure or board game night 🎲")
             )
@@ -915,6 +1636,7 @@ class LocalPreferencesStore(private val context: Context) {
                 put("targetCount", b.targetCount)
                 put("metricType", b.metricType)
                 put("rewardNote", b.rewardNote)
+                put("rewardStars", b.rewardStars)
                 put("unlocked", b.unlocked)
             })
         }
@@ -924,7 +1646,7 @@ class LocalPreferencesStore(private val context: Context) {
         if (raw.isNullOrBlank()) return null
         return try {
             val arr = JSONArray(raw)
-            buildList {
+            val parsed = buildList {
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
                     add(
@@ -937,13 +1659,146 @@ class LocalPreferencesStore(private val context: Context) {
                             targetCount = obj.optLong("targetCount", 3L),
                             metricType = obj.optString("metricType", MetricType.WATER.name),
                             rewardNote = obj.optString("rewardNote", ""),
+                            rewardStars = obj.optInt("rewardStars", 15).coerceIn(5, 100),
                             unlocked = obj.optBoolean("unlocked", false)
                         )
                     )
                 }
             }
+            val uid = parsed.firstOrNull()?.userId?.ifBlank { GUEST_UID } ?: GUEST_UID
+            val existingIds = parsed.map { it.id }.toSet()
+            parsed + defaultAchievements(uid).filter { it.id !in existingIds }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun resolveFamilyRegistry(prefs: Preferences): FamilyRegistry {
+        val existing = FamilyDataCodecs.decodeFamilyRegistryJson(prefs[Keys.FAMILY_REGISTRY_JSON])
+        if (existing != null) return existing
+        val primary = decodeProfileJson(prefs[Keys.GUEST_PROFILE_JSON], GUEST_UID)
+        return FamilyRegistry(
+            activeKidId = DEFAULT_KID_ID,
+            kids = listOf(
+                FamilyKidProfile(
+                    id = DEFAULT_KID_ID,
+                    name = primary?.childName?.ifBlank { "Buddy" } ?: "Buddy",
+                    avatarEmoji = primary?.avatarEmoji?.ifBlank { "🌿" } ?: "🌿",
+                    createdAtMillis = 0L
+                )
+            )
+        )
+    }
+
+    private fun readKidProfile(prefs: Preferences, kidId: String, uid: String, defaultName: String): UserProfile {
+        val raw = prefs[Keys.kidKey(kidId, "profile")]
+            ?: if (kidId == DEFAULT_KID_ID) prefs[Keys.GUEST_PROFILE_JSON] else null
+        return decodeProfileJson(raw, uid) ?: defaultProfile(uid, defaultName)
+    }
+
+    private fun readKidSchedules(prefs: Preferences, kidId: String, uid: String): List<ScheduleItem> {
+        val raw = prefs[Keys.kidKey(kidId, "schedules")]
+            ?: if (kidId == DEFAULT_KID_ID) prefs[Keys.GUEST_SCHEDULES_JSON] else null
+        return decodeSchedulesJson(raw) ?: defaultSchedules(uid)
+    }
+
+    private fun readKidRoutines(prefs: Preferences, kidId: String, uid: String): List<RoutineTask> {
+        val raw = prefs[Keys.kidKey(kidId, "routines")]
+            ?: if (kidId == DEFAULT_KID_ID) prefs[Keys.GUEST_ROUTINES_JSON] else null
+        return decodeRoutinesJson(raw) ?: defaultRoutines(uid)
+    }
+
+    private fun readKidHabitLogs(prefs: Preferences, kidId: String, uid: String): List<DailyHabitLog> {
+        val raw = prefs[Keys.kidKey(kidId, "habit_logs")]
+            ?: if (kidId == DEFAULT_KID_ID) prefs[Keys.GUEST_HABIT_LOGS_JSON] else null
+        val today = LifeBuddyRepository.todayDateKey()
+        return decodeHabitLogsJson(raw) ?: listOf(DailyHabitLog(id = today, userId = uid, dateKey = today))
+    }
+
+    private fun readKidAchievements(prefs: Preferences, kidId: String, uid: String): List<AchievementBadge> {
+        val raw = prefs[Keys.kidKey(kidId, "achievements")]
+            ?: if (kidId == DEFAULT_KID_ID) prefs[Keys.GUEST_ACHIEVEMENTS_JSON] else null
+        return decodeAchievementsJson(raw) ?: defaultAchievements(uid)
+    }
+
+    private fun readKidMascotConfig(prefs: Preferences, kidId: String): MascotConfig {
+        val raw = prefs[Keys.kidKey(kidId, "mascot")]
+            ?: if (kidId == DEFAULT_KID_ID) prefs[Keys.MASCOT_CONFIG_JSON] else null
+        return decodeMascotConfigJson(raw) ?: MascotConfig()
+    }
+
+    private fun readKidStarRewards(prefs: Preferences, kidId: String): StarRewardsState {
+        val raw = prefs[Keys.kidKey(kidId, "star_rewards")]
+            ?: if (kidId == DEFAULT_KID_ID) prefs[Keys.STAR_REWARDS_JSON] else null
+        return decodeStarRewardsJson(raw) ?: StarRewardsState()
+    }
+
+    private fun readKidStreak(prefs: Preferences, kidId: String): StreakState =
+        FamilyDataCodecs.decodeStreakJson(prefs[Keys.kidKey(kidId, "streak")]) ?: StreakState()
+
+    private fun readKidHabitLockdownState(prefs: Preferences, kidId: String): HabitLockdownState {
+        val today = LifeBuddyRepository.todayDateKey()
+        val stored = FamilyDataCodecs.decodeHabitLockdownStateJson(prefs[Keys.kidKey(kidId, "habit_lockdown_state")])
+            ?: return HabitLockdownState(dateKey = today)
+        return if (stored.dateKey == today || stored.isLocked) {
+            stored
+        } else {
+            HabitLockdownState(dateKey = today)
+        }
+    }
+
+    private fun readKidScreenTime(prefs: Preferences, kidId: String, today: String): DailyScreenTimeState {
+        val raw = prefs[Keys.kidKey(kidId, "screen_time")]
+        if (raw.isNullOrBlank() && kidId == DEFAULT_KID_ID) {
+            val storedDate = prefs[Keys.SCREEN_TIME_DATE_KEY] ?: today
+            val limit = clampScreenTimeLimit(prefs[Keys.SCREEN_TIME_LIMIT_MINUTES] ?: MAX_DAILY_SCREEN_TIME_MINUTES)
+            return if (storedDate != today) {
+                DailyScreenTimeState(dateKey = today, usedMinutes = 0, dailyLimitMinutes = limit, resetsEarnedToday = 0)
+            } else {
+                DailyScreenTimeState(
+                    dateKey = today,
+                    usedMinutes = (prefs[Keys.SCREEN_TIME_USED_MINUTES] ?: 0).coerceAtLeast(0),
+                    dailyLimitMinutes = limit,
+                    resetsEarnedToday = (prefs[Keys.SCREEN_TIME_RESETS_TODAY] ?: 0).coerceAtLeast(0)
+                )
+            }
+        }
+        if (raw.isNullOrBlank()) return DailyScreenTimeState(dateKey = today, usedMinutes = 0, dailyLimitMinutes = MAX_DAILY_SCREEN_TIME_MINUTES)
+        return try {
+            val obj = JSONObject(raw)
+            val storedDate = obj.optString("dateKey", today)
+            val limit = clampScreenTimeLimit(obj.optInt("dailyLimitMinutes", MAX_DAILY_SCREEN_TIME_MINUTES))
+            if (storedDate != today) {
+                DailyScreenTimeState(dateKey = today, usedMinutes = 0, dailyLimitMinutes = limit, resetsEarnedToday = 0)
+            } else {
+                DailyScreenTimeState(
+                    dateKey = today,
+                    usedMinutes = obj.optInt("usedMinutes", 0).coerceAtLeast(0),
+                    dailyLimitMinutes = limit,
+                    resetsEarnedToday = obj.optInt("resetsEarnedToday", 0).coerceAtLeast(0)
+                )
+            }
+        } catch (_: Exception) {
+            DailyScreenTimeState(dateKey = today, usedMinutes = 0, dailyLimitMinutes = MAX_DAILY_SCREEN_TIME_MINUTES)
+        }
+    }
+
+    private fun saveKidScreenTimePrefs(
+        prefs: androidx.datastore.preferences.core.MutablePreferences,
+        kidId: String,
+        state: DailyScreenTimeState
+    ) {
+        prefs[Keys.kidKey(kidId, "screen_time")] = JSONObject().apply {
+            put("dateKey", state.dateKey)
+            put("usedMinutes", state.usedMinutes)
+            put("dailyLimitMinutes", state.clampedLimitMinutes)
+            put("resetsEarnedToday", state.resetsEarnedToday)
+        }.toString()
+        if (kidId == DEFAULT_KID_ID) {
+            prefs[Keys.SCREEN_TIME_DATE_KEY] = state.dateKey
+            prefs[Keys.SCREEN_TIME_USED_MINUTES] = state.usedMinutes
+            prefs[Keys.SCREEN_TIME_LIMIT_MINUTES] = state.clampedLimitMinutes
+            prefs[Keys.SCREEN_TIME_RESETS_TODAY] = state.resetsEarnedToday
         }
     }
 
@@ -954,6 +1809,10 @@ class LocalPreferencesStore(private val context: Context) {
         put("expression", config.expression.name)
         put("accessory", config.accessory.name)
         put("habitat", config.habitat.name)
+        put("roomDecor", config.roomDecor.name)
+        put("outfit", config.outfit.name)
+        put("petPal", config.petPal.name)
+        put("roomEffect", config.roomEffect.name)
         put("latestUpdate", config.latestUpdate)
         put("customImagePath", config.customImagePath)
         put("useCustomImage", config.useCustomImage)
@@ -970,6 +1829,10 @@ class LocalPreferencesStore(private val context: Context) {
                 expression = MascotExpression.fromRaw(obj.optString("expression")),
                 accessory = MascotAccessory.fromRaw(obj.optString("accessory")),
                 habitat = MascotHabitat.fromRaw(obj.optString("habitat")),
+                roomDecor = MascotRoomDecor.fromRaw(obj.optString("roomDecor")),
+                outfit = MascotOutfit.fromRaw(obj.optString("outfit")),
+                petPal = MascotPetPal.fromRaw(obj.optString("petPal")),
+                roomEffect = MascotRoomEffect.fromRaw(obj.optString("roomEffect")),
                 latestUpdate = obj.optString(
                     "latestUpdate",
                     "Hi friend! Tap Refresh Update anytime and let's balance water, stretches, and screen time today! 🌱💧"
@@ -1080,6 +1943,226 @@ class LocalPreferencesStore(private val context: Context) {
             }
         }
 
+        fun encodeStarRewardsJson(state: StarRewardsState): String = JSONObject().apply {
+            put("starBalance", state.starBalance)
+            put("totalStarsEarned", state.totalStarsEarned)
+            put("catalog", JSONArray().apply {
+                state.catalog.forEach { item ->
+                    put(JSONObject().apply {
+                        put("id", item.id)
+                        put("title", item.title)
+                        put("emoji", item.emoji)
+                        put("costStars", item.costStars)
+                        put("description", item.description)
+                        put("enabled", item.enabled)
+                    })
+                }
+            })
+            put("history", JSONArray().apply {
+                state.history.forEach { h ->
+                    put(JSONObject().apply {
+                        put("id", h.id)
+                        put("title", h.title)
+                        put("emoji", h.emoji)
+                        put("deltaStars", h.deltaStars)
+                        put("timestampMillis", h.timestampMillis)
+                    })
+                }
+            })
+        }.toString()
+
+        fun decodeStarRewardsJson(raw: String?): StarRewardsState? {
+            if (raw.isNullOrBlank()) return null
+            return try {
+                val obj = JSONObject(raw)
+                val catArr = obj.optJSONArray("catalog")
+                val catalog = if (catArr != null && catArr.length() > 0) {
+                    buildList {
+                        for (i in 0 until catArr.length()) {
+                            val c = catArr.getJSONObject(i)
+                            add(
+                                BuddyRewardItem(
+                                    id = c.optString("id", "rew_$i"),
+                                    title = c.optString("title", "Family Reward"),
+                                    emoji = c.optString("emoji", "🎁"),
+                                    costStars = c.optInt("costStars", 30).coerceAtLeast(5),
+                                    description = c.optString("description", ""),
+                                    enabled = c.optBoolean("enabled", true)
+                                )
+                            )
+                        }
+                    }
+                } else {
+                    defaultRewardsCatalog()
+                }
+                val histArr = obj.optJSONArray("history")
+                val history = buildList {
+                    if (histArr != null) {
+                        for (i in 0 until histArr.length()) {
+                            val h = histArr.getJSONObject(i)
+                            add(
+                                StarHistoryEntry(
+                                    id = h.optString("id", "h_$i"),
+                                    title = h.optString("title", "Buddy Stars"),
+                                    emoji = h.optString("emoji", "⭐"),
+                                    deltaStars = h.optInt("deltaStars", 0),
+                                    timestampMillis = h.optLong("timestampMillis", 0L)
+                                )
+                            )
+                        }
+                    }
+                }
+                StarRewardsState(
+                    starBalance = obj.optInt("starBalance", 0).coerceAtLeast(0),
+                    totalStarsEarned = obj.optInt("totalStarsEarned", 0).coerceAtLeast(0),
+                    catalog = catalog,
+                    history = history
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        fun encodeTamperEventsJson(events: List<TamperEvent>): String = JSONArray().apply {
+            events.forEach { ev ->
+                put(JSONObject().apply {
+                    put("id", ev.id)
+                    put("type", ev.type.name)
+                    put("message", ev.message)
+                    put("timestampMillis", ev.timestampMillis)
+                })
+            }
+        }.toString()
+
+        fun decodeTamperEventsJson(raw: String?): List<TamperEvent> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return try {
+                val arr = JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.getJSONObject(i)
+                        add(
+                            TamperEvent(
+                                id = obj.optString("id", "t_$i"),
+                                type = TamperEventType.fromRaw(obj.optString("type")),
+                                message = obj.optString("message", ""),
+                                timestampMillis = obj.optLong("timestampMillis", 0L)
+                            )
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+
+        fun encodeHabitIntegrityJson(state: HabitIntegrityState): String = JSONObject().apply {
+            put("lastDateKey", state.lastDateKey)
+            put("lastWallMillis", state.lastWallMillis)
+            put("lastElapsedMs", state.lastElapsedMs)
+            put("clockTamperPauseUntilElapsedMs", state.clockTamperPauseUntilElapsedMs)
+            put("clockTamperReason", state.clockTamperReason)
+            put("quickWaterLastElapsedMs", state.quickWaterLastElapsedMs)
+            put("quickWaterTodayCount", state.quickWaterTodayCount)
+            put("quickMoveLastElapsedMs", state.quickMoveLastElapsedMs)
+            put("quickMoveTodayCount", state.quickMoveTodayCount)
+        }.toString()
+
+        fun decodeHabitIntegrityJson(raw: String?): HabitIntegrityState? {
+            if (raw.isNullOrBlank()) return null
+            return try {
+                val obj = JSONObject(raw)
+                HabitIntegrityState(
+                    lastDateKey = obj.optString("lastDateKey", ""),
+                    lastWallMillis = obj.optLong("lastWallMillis", 0L),
+                    lastElapsedMs = obj.optLong("lastElapsedMs", 0L),
+                    clockTamperPauseUntilElapsedMs = obj.optLong("clockTamperPauseUntilElapsedMs", 0L),
+                    clockTamperReason = obj.optString("clockTamperReason", ""),
+                    quickWaterLastElapsedMs = obj.optLong("quickWaterLastElapsedMs", -1_200_000L),
+                    quickWaterTodayCount = obj.optInt("quickWaterTodayCount", 0).coerceAtLeast(0),
+                    quickMoveLastElapsedMs = obj.optLong("quickMoveLastElapsedMs", -1_200_000L),
+                    quickMoveTodayCount = obj.optInt("quickMoveTodayCount", 0).coerceAtLeast(0)
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        fun encodeWidgetStyleConfigJson(config: WidgetStyleConfig): String = JSONObject().apply {
+            put("preset", config.preset.name)
+            put("cornerStyle", config.cornerStyle.name)
+            put("mascotBadgeEmoji", config.mascotBadgeEmoji)
+            put("cozyStickerEmoji", config.cozyStickerEmoji)
+            put("customGreeting", config.customGreeting)
+            put("showWater", config.showWater)
+            put("showStars", config.showStars)
+            put("showSleepStatus", config.showSleepStatus)
+            put("showNextAlarm", config.showNextAlarm)
+            put("showPetCompanion", config.showPetCompanion)
+        }.toString()
+
+        fun decodeWidgetStyleConfigJson(raw: String?): WidgetStyleConfig? {
+            if (raw.isNullOrBlank()) return null
+            return try {
+                val obj = JSONObject(raw)
+                WidgetStyleConfig(
+                    preset = WidgetThemePreset.fromRaw(obj.optString("preset")),
+                    cornerStyle = WidgetCornerStyle.fromRaw(obj.optString("cornerStyle")),
+                    mascotBadgeEmoji = obj.optString("mascotBadgeEmoji", "🌳").ifBlank { "🌳" },
+                    cozyStickerEmoji = obj.optString("cozyStickerEmoji", "🌸").ifBlank { "🌸" },
+                    customGreeting = obj.optString("customGreeting", "Sip water & stay cozy! 🌸").ifBlank { "Sip water & stay cozy! 🌸" },
+                    showWater = obj.optBoolean("showWater", true),
+                    showStars = obj.optBoolean("showStars", true),
+                    showSleepStatus = obj.optBoolean("showSleepStatus", true),
+                    showNextAlarm = obj.optBoolean("showNextAlarm", true),
+                    showPetCompanion = obj.optBoolean("showPetCompanion", true)
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        fun encodeWidgetSnapshotJson(snapshot: WidgetSnapshotData): String = JSONObject().apply {
+            put("childName", snapshot.childName)
+            put("mascotName", snapshot.mascotName)
+            put("mascotEmoji", snapshot.mascotEmoji)
+            put("petPalEmoji", snapshot.petPalEmoji)
+            put("petPalTitle", snapshot.petPalTitle)
+            put("streakDays", snapshot.streakDays)
+            put("waterCount", snapshot.waterCount)
+            put("waterTarget", snapshot.waterTarget)
+            put("starBalance", snapshot.starBalance)
+            put("nextAlarmText", snapshot.nextAlarmText)
+            put("sleepStatusText", snapshot.sleepStatusText)
+            put("isSleepLocked", snapshot.isSleepLocked)
+            put("styleConfig", JSONObject(encodeWidgetStyleConfigJson(snapshot.styleConfig)))
+        }.toString()
+
+        fun decodeWidgetSnapshotJson(raw: String?): WidgetSnapshotData? {
+            if (raw.isNullOrBlank()) return null
+            return try {
+                val obj = JSONObject(raw)
+                val styleObj = obj.optJSONObject("styleConfig")?.toString()
+                WidgetSnapshotData(
+                    childName = obj.optString("childName", "Buddy"),
+                    mascotName = obj.optString("mascotName", "Sprout").ifBlank { "Sprout" },
+                    mascotEmoji = obj.optString("mascotEmoji", "🌳").ifBlank { "🌳" },
+                    petPalEmoji = obj.optString("petPalEmoji", ""),
+                    petPalTitle = obj.optString("petPalTitle", ""),
+                    streakDays = obj.optInt("streakDays", 0).coerceAtLeast(0),
+                    waterCount = obj.optInt("waterCount", 0),
+                    waterTarget = obj.optInt("waterTarget", 2),
+                    starBalance = obj.optInt("starBalance", 0),
+                    nextAlarmText = obj.optString("nextAlarmText", "6:00 AM"),
+                    sleepStatusText = obj.optString("sleepStatusText", "Lock 11:00 PM"),
+                    isSleepLocked = obj.optBoolean("isSleepLocked", false),
+                    styleConfig = decodeWidgetStyleConfigJson(styleObj) ?: WidgetStyleConfig()
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }
+
         fun defaultProfile(uid: String, childName: String = "Buddy"): UserProfile = UserProfile(
             id = uid,
             userId = uid,
@@ -1101,6 +2184,7 @@ class LocalPreferencesStore(private val context: Context) {
             autoDeleteApprovedPhotos = true,
             weeklyGoalDays = 5L,
             soundEffectsEnabled = true,
+            voiceCheerEnabled = true,
             positiveMessage = "Small healthy steps each day help you feel your best! 🌿✨",
             familyRewardText = "Family park adventure or board game night 🎲"
         )
@@ -1219,6 +2303,7 @@ class LocalPreferencesStore(private val context: Context) {
                 targetCount = 5L,
                 metricType = MetricType.WATER.name,
                 rewardNote = "Pick a favorite fruit snack!",
+                rewardStars = 20,
                 unlocked = false
             ),
             AchievementBadge(
@@ -1230,6 +2315,7 @@ class LocalPreferencesStore(private val context: Context) {
                 targetCount = 3L,
                 metricType = MetricType.MOVEMENT.name,
                 rewardNote = "Extra outdoor playtime",
+                rewardStars = 20,
                 unlocked = false
             ),
             AchievementBadge(
@@ -1241,6 +2327,7 @@ class LocalPreferencesStore(private val context: Context) {
                 targetCount = 3L,
                 metricType = MetricType.SLEEP.name,
                 rewardNote = "Choose a bedtime story",
+                rewardStars = 25,
                 unlocked = false
             ),
             AchievementBadge(
@@ -1252,6 +2339,55 @@ class LocalPreferencesStore(private val context: Context) {
                 targetCount = 5L,
                 metricType = MetricType.STREAK.name,
                 rewardNote = "Weekend family picnic!",
+                rewardStars = 30,
+                unlocked = false
+            ),
+            AchievementBadge(
+                id = "badge_mascot_bestie",
+                userId = uid,
+                title = "Mascot Bestie",
+                description = "Reach Friendship Bond Level 3 with your buddy",
+                emoji = "💖",
+                targetCount = 3L,
+                metricType = MetricType.BOND.name,
+                rewardNote = "Cozy high-five & +25 Buddy Stars!",
+                rewardStars = 25,
+                unlocked = false
+            ),
+            AchievementBadge(
+                id = "badge_story_dreamer",
+                userId = uid,
+                title = "Story Dreamer",
+                description = "Listen to 2 read-aloud bedtime stories",
+                emoji = "📖",
+                targetCount = 2L,
+                metricType = MetricType.STORIES.name,
+                rewardNote = "Extra cozy pajama story pick",
+                rewardStars = 20,
+                unlocked = false
+            ),
+            AchievementBadge(
+                id = "badge_water_wizard",
+                userId = uid,
+                title = "Water Wizard",
+                description = "Complete 15 total hydration check-ins",
+                emoji = "🌊",
+                targetCount = 15L,
+                metricType = MetricType.WATER.name,
+                rewardNote = "Star Boutique shopping spree!",
+                rewardStars = 35,
+                unlocked = false
+            ),
+            AchievementBadge(
+                id = "badge_cozy_soulmates",
+                userId = uid,
+                title = "Cozy Soulmates",
+                description = "Reach Friendship Bond Level 6 with your buddy",
+                emoji = "🐾",
+                targetCount = 6L,
+                metricType = MetricType.BOND.name,
+                rewardNote = "Master Mascot Caregiver Trophy!",
+                rewardStars = 40,
                 unlocked = false
             )
         )

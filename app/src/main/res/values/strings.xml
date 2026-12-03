@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">LifeBuddy</string>
+    <string name="widget_description">Customizable LifeBuddy wellness widget for hydration, stars, alarms, and sleep lock</string>
 </resources>

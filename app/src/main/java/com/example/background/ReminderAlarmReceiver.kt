@@ -8,7 +8,10 @@ import com.example.data.LocalPreferencesStore
 import com.example.model.ScheduleItem
 import com.example.model.ScheduleType
 import com.example.model.SoundType
+import com.example.model.StarEarnReason
+import com.example.model.TamperEventType
 import com.example.model.evaluateSleepLockSecure
+import com.example.widget.LifeBuddyWidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -19,7 +22,10 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         val appContext = context.applicationContext
         val action = intent.action ?: ACTION_TRIGGER_REMINDER
-        if (action == ACTION_TRIGGER_SLEEP_LOCK || action == ACTION_SLEEP_LOCK_ENDED) {
+        if (action == ACTION_BEDTIME_WARNING ||
+            action == ACTION_TRIGGER_SLEEP_LOCK ||
+            action == ACTION_SLEEP_LOCK_ENDED
+        ) {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     val store = LocalPreferencesStore(appContext)
@@ -37,16 +43,73 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                         isAutoTimeEnabled = autoTime
                     )
                     store.saveSleepLockAnchor(eval.updatedAnchor)
-                    if (eval.status.isLocked) {
-                        if (action == ACTION_TRIGGER_SLEEP_LOCK || eval.status.isTamperLocked) {
-                            NotificationHelper.showSleepLockPopupNotification(appContext, config, eval.status)
-                        }
-                    } else {
-                        NotificationHelper.cancelSleepLockNotification(appContext)
+                    if (eval.updatedAnchor.tamperDetected && !anchor.tamperDetected) {
+                        store.recordTamperEvent(
+                            type = TamperEventType.CLOCK_JUMP,
+                            message = eval.updatedAnchor.tamperReason.ifBlank {
+                                "Device time changed unexpectedly."
+                            },
+                            nowMillis = nowWall
+                        )
                     }
+
+                    when (action) {
+                        ACTION_BEDTIME_WARNING -> {
+                            if (config.enabled && !eval.status.isLocked && !eval.status.isOverriddenTonight) {
+                                NotificationHelper.showBedtimeWarningNotification(appContext, config)
+                            }
+                        }
+                        ACTION_SLEEP_LOCK_ENDED -> {
+                            if (!eval.status.isLocked && !eval.status.isTamperLocked) {
+                                NotificationHelper.cancelSleepLockNotification(appContext)
+                                NotificationHelper.cancelBedtimeWarningNotification(appContext)
+                                if (anchor.activeLockSaved) {
+                                    store.earnStars(
+                                        title = StarEarnReason.SLEEP_NIGHT.label,
+                                        emoji = StarEarnReason.SLEEP_NIGHT.emoji,
+                                        stars = StarEarnReason.SLEEP_NIGHT.stars,
+                                        nowMillis = nowWall
+                                    )
+                                    store.recordNightSleepCelebration(
+                                        kidId = store.getActiveKidId(),
+                                        sleepHoursLabel = "${config.clampedDurationHours}h",
+                                        starsEarned = StarEarnReason.SLEEP_NIGHT.stars
+                                    )
+                                }
+                            } else if (eval.status.isLocked) {
+                                NotificationHelper.showSleepLockPopupNotification(appContext, config, eval.status)
+                            }
+                        }
+                        else -> {
+                            if (eval.status.isLocked) {
+                                NotificationHelper.cancelBedtimeWarningNotification(appContext)
+                                NotificationHelper.showSleepLockPopupNotification(appContext, config, eval.status)
+                            } else {
+                                NotificationHelper.cancelSleepLockNotification(appContext)
+                            }
+                        }
+                    }
+
+                    val existingSnap = store.getWidgetSnapshot()
+                    store.saveWidgetSnapshot(
+                        existingSnap.copy(
+                            isSleepLocked = eval.status.isLocked,
+                            sleepStatusText = if (eval.status.isLocked) {
+                                "Until ${eval.status.unlockTimeFormatted}"
+                            } else {
+                                "Lock ${config.formattedStartTime()}"
+                            }
+                        )
+                    )
+                    LifeBuddyWidgetUpdater.refreshAll(appContext)
+
                     scheduler.rescheduleSleepLock(
                         config = config,
-                        nowMillis = if (action == ACTION_TRIGGER_SLEEP_LOCK) nowWall + 2000L else nowWall,
+                        nowMillis = if (action == ACTION_TRIGGER_SLEEP_LOCK || action == ACTION_BEDTIME_WARNING) {
+                            nowWall + 2000L
+                        } else {
+                            nowWall
+                        },
                         resolvedStatus = eval.status
                     )
                 } finally {
@@ -122,6 +185,7 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         const val ACTION_TRIGGER_REMINDER = "com.example.lifebuddy.ACTION_TRIGGER_REMINDER"
         const val ACTION_SNOOZE = "com.example.lifebuddy.ACTION_SNOOZE"
         const val ACTION_DISMISS = "com.example.lifebuddy.ACTION_DISMISS"
+        const val ACTION_BEDTIME_WARNING = "com.example.lifebuddy.ACTION_BEDTIME_WARNING"
         const val ACTION_TRIGGER_SLEEP_LOCK = "com.example.lifebuddy.ACTION_TRIGGER_SLEEP_LOCK"
         const val ACTION_SLEEP_LOCK_ENDED = "com.example.lifebuddy.ACTION_SLEEP_LOCK_ENDED"
 

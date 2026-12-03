@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -71,17 +73,29 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.gl3d.GlMascotStage
 import com.example.model.MascotAccessory
+import com.example.model.MascotBondState
 import com.example.model.MascotConfig
 import com.example.model.MascotExpression
 import com.example.model.MascotHabitat
+import com.example.model.MascotInventory
 import com.example.model.MascotMood
+import com.example.model.MascotOutfit
 import com.example.model.MascotPalette
+import com.example.model.MascotPetPal
+import com.example.model.MascotRoomDecor
+import com.example.model.MascotRoomEffect
 import com.example.model.MascotSpecies
+import com.example.model.MascotTreat
+import com.example.model.accessoryStarPrice
+import com.example.model.habitatStarPrice
 import com.example.ui.theme.LocalWellnessPalette
 import com.example.viewmodel.MascotImageGenState
 import com.example.viewmodel.MascotUpdateState
 import java.io.File
+import kotlin.math.PI
+import kotlin.math.sin
 
 @Composable
 fun MascotPortraitView(
@@ -139,6 +153,24 @@ fun VirtualMascotCanvas(
             repeatMode = RepeatMode.Reverse
         ),
         label = "twinkleAlpha"
+    )
+    val floatPhase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(3800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "roomEffectPhase"
+    )
+    val petBob by transition.animateFloat(
+        initialValue = -3.5f,
+        targetValue = 3.5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1050),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "petPalBob"
     )
 
     val bodyColor = Color(config.palette.bodyHex)
@@ -205,9 +237,91 @@ fun VirtualMascotCanvas(
             size = Size(w * 0.44f, h * 0.09f)
         )
 
+        // Cozy Room Decor Layer
+        when (config.roomDecor) {
+            MascotRoomDecor.NONE -> Unit
+            MascotRoomDecor.READING_RUG -> {
+                drawOval(
+                    color = Color(0xFFE97A6B),
+                    topLeft = Offset(w * 0.18f, h * 0.74f),
+                    size = Size(w * 0.64f, h * 0.16f)
+                )
+                drawOval(
+                    color = Color(0xFFFFD88D),
+                    topLeft = Offset(w * 0.26f, h * 0.77f),
+                    size = Size(w * 0.48f, h * 0.10f)
+                )
+            }
+            MascotRoomDecor.FAIRY_LIGHTS -> {
+                drawArc(
+                    color = Color(0xFF4F5D52),
+                    startAngle = 15f,
+                    sweepAngle = 150f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.05f, -h * 0.12f),
+                    size = Size(w * 0.90f, h * 0.30f),
+                    style = Stroke(width = 2.dp.toPx())
+                )
+                listOf(0.18f, 0.34f, 0.50f, 0.66f, 0.82f).forEachIndexed { i, xFrac ->
+                    val yFrac = if (i == 2) 0.17f else if (i == 1 || i == 3) 0.15f else 0.11f
+                    drawCircle(
+                        color = Color(0xFFFFE57F).copy(alpha = twinkle),
+                        radius = w * 0.032f,
+                        center = Offset(w * xFrac, h * yFrac)
+                    )
+                }
+            }
+            MascotRoomDecor.POTTED_FERN -> {
+                drawRoundRect(
+                    color = Color(0xFFD27248),
+                    topLeft = Offset(w * 0.10f, h * 0.68f),
+                    size = Size(w * 0.15f, h * 0.16f),
+                    cornerRadius = CornerRadius(8f, 8f)
+                )
+                drawCircle(Color(0xFF3E9C5C), radius = w * 0.07f, center = Offset(w * 0.175f, h * 0.63f))
+                drawCircle(Color(0xFF56B870), radius = w * 0.055f, center = Offset(w * 0.12f, h * 0.65f))
+                drawCircle(Color(0xFF56B870), radius = w * 0.055f, center = Offset(w * 0.23f, h * 0.65f))
+            }
+            MascotRoomDecor.MINI_BOOKSHELF -> {
+                drawRoundRect(
+                    color = Color(0xFF8C5A3C),
+                    topLeft = Offset(w * 0.72f, h * 0.52f),
+                    size = Size(w * 0.20f, h * 0.30f),
+                    cornerRadius = CornerRadius(8f, 8f)
+                )
+                drawRoundRect(Color(0xFFE55365), topLeft = Offset(w * 0.74f, h * 0.55f), size = Size(w * 0.04f, h * 0.10f), cornerRadius = CornerRadius(3f, 3f))
+                drawRoundRect(Color(0xFF4CA8D8), topLeft = Offset(w * 0.79f, h * 0.54f), size = Size(w * 0.04f, h * 0.11f), cornerRadius = CornerRadius(3f, 3f))
+                drawRoundRect(Color(0xFFFFD54F), topLeft = Offset(w * 0.84f, h * 0.56f), size = Size(w * 0.04f, h * 0.09f), cornerRadius = CornerRadius(3f, 3f))
+            }
+            MascotRoomDecor.STAR_TELESCOPE -> {
+                drawLine(Color(0xFF4F5D52), Offset(w * 0.79f, h * 0.66f), Offset(w * 0.73f, h * 0.83f), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(Color(0xFF4F5D52), Offset(w * 0.79f, h * 0.66f), Offset(w * 0.86f, h * 0.83f), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(Color(0xFFFFC107), Offset(w * 0.72f, h * 0.66f), Offset(w * 0.88f, h * 0.54f), strokeWidth = 7.dp.toPx(), cap = StrokeCap.Round)
+            }
+        }
+
         val cx = w * 0.50f
         val cy = h * 0.52f + bob
         val bodyRadius = w * 0.23f
+
+        // Cape behind mascot when Hero Cape is equipped
+        if (config.outfit == MascotOutfit.HERO_CAPE) {
+            val capePath = Path().apply {
+                moveTo(cx - bodyRadius * 0.72f, cy + bodyRadius * 0.25f)
+                lineTo(cx - bodyRadius * 1.38f, cy + bodyRadius * 1.24f)
+                lineTo(cx + bodyRadius * 1.38f, cy + bodyRadius * 1.24f)
+                lineTo(cx + bodyRadius * 0.72f, cy + bodyRadius * 0.25f)
+                close()
+            }
+            drawPath(capePath, color = Color(0xFFE53935))
+            drawLine(
+                color = Color(0xFFFFCA28),
+                start = Offset(cx - bodyRadius * 1.25f, cy + bodyRadius * 1.18f),
+                end = Offset(cx + bodyRadius * 1.25f, cy + bodyRadius * 1.18f),
+                strokeWidth = 3.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
 
         // Species Silhouette
         when (config.species) {
@@ -323,6 +437,68 @@ fun VirtualMascotCanvas(
             style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
         )
 
+        // Wearable Outfit Layer (torso below face, leaving face & smile crystal clear)
+        when (config.outfit) {
+            MascotOutfit.NONE -> Unit
+            MascotOutfit.COZY_HOODIE -> {
+                drawRoundRect(
+                    color = Color(0xFFFF8A80),
+                    topLeft = Offset(cx - bodyRadius * 0.74f, cy + bodyRadius * 0.42f),
+                    size = Size(bodyRadius * 1.48f, bodyRadius * 0.62f),
+                    cornerRadius = CornerRadius(bodyRadius * 0.28f, bodyRadius * 0.28f)
+                )
+                drawRoundRect(
+                    color = Color(0xFFFFB2A8),
+                    topLeft = Offset(cx - bodyRadius * 0.36f, cy + bodyRadius * 0.68f),
+                    size = Size(bodyRadius * 0.72f, bodyRadius * 0.26f),
+                    cornerRadius = CornerRadius(10f, 10f)
+                )
+                drawLine(Color.White, Offset(cx - bodyRadius * 0.16f, cy + bodyRadius * 0.46f), Offset(cx - bodyRadius * 0.16f, cy + bodyRadius * 0.65f), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(Color.White, Offset(cx + bodyRadius * 0.16f, cy + bodyRadius * 0.46f), Offset(cx + bodyRadius * 0.16f, cy + bodyRadius * 0.65f), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+            }
+            MascotOutfit.STARRY_PAJAMAS -> {
+                drawRoundRect(
+                    color = Color(0xFF3949AB),
+                    topLeft = Offset(cx - bodyRadius * 0.72f, cy + bodyRadius * 0.42f),
+                    size = Size(bodyRadius * 1.44f, bodyRadius * 0.62f),
+                    cornerRadius = CornerRadius(bodyRadius * 0.26f, bodyRadius * 0.26f)
+                )
+                drawLine(Color(0xFFC5CAE9), Offset(cx - bodyRadius * 0.44f, cy + bodyRadius * 0.45f), Offset(cx + bodyRadius * 0.44f, cy + bodyRadius * 0.45f), strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                listOf(
+                    Offset(cx - bodyRadius * 0.38f, cy + bodyRadius * 0.66f),
+                    Offset(cx + bodyRadius * 0.04f, cy + bodyRadius * 0.80f),
+                    Offset(cx + bodyRadius * 0.38f, cy + bodyRadius * 0.62f)
+                ).forEach { starPos ->
+                    drawCircle(Color(0xFFFFE082), radius = bodyRadius * 0.07f, center = starPos)
+                }
+            }
+            MascotOutfit.HERO_CAPE -> {
+                drawCircle(Color(0xFFFFCA28), radius = bodyRadius * 0.13f, center = Offset(cx, cy + bodyRadius * 0.56f))
+                drawCircle(Color(0xFFFFF59D), radius = bodyRadius * 0.06f, center = Offset(cx, cy + bodyRadius * 0.56f))
+            }
+            MascotOutfit.EXPLORER_VEST -> {
+                drawRoundRect(
+                    color = Color(0xFFC8A165),
+                    topLeft = Offset(cx - bodyRadius * 0.74f, cy + bodyRadius * 0.42f),
+                    size = Size(bodyRadius * 1.48f, bodyRadius * 0.60f),
+                    cornerRadius = CornerRadius(bodyRadius * 0.22f, bodyRadius * 0.22f)
+                )
+                drawRoundRect(
+                    color = Color(0xFFA37E45),
+                    topLeft = Offset(cx - bodyRadius * 0.56f, cy + bodyRadius * 0.62f),
+                    size = Size(bodyRadius * 0.36f, bodyRadius * 0.28f),
+                    cornerRadius = CornerRadius(6f, 6f)
+                )
+                drawRoundRect(
+                    color = Color(0xFFA37E45),
+                    topLeft = Offset(cx + bodyRadius * 0.20f, cy + bodyRadius * 0.62f),
+                    size = Size(bodyRadius * 0.36f, bodyRadius * 0.28f),
+                    cornerRadius = CornerRadius(6f, 6f)
+                )
+                drawCircle(Color(0xFF4CAF50), radius = bodyRadius * 0.08f, center = Offset(cx - bodyRadius * 0.36f, cy + bodyRadius * 0.52f))
+            }
+        }
+
         // Accessory Layer
         when (config.accessory) {
             MascotAccessory.NONE -> Unit
@@ -399,6 +575,119 @@ fun VirtualMascotCanvas(
             }
         }
 
+        // Tiny Pet Pal Companion Layer
+        when (config.petPal) {
+            MascotPetPal.NONE -> Unit
+            MascotPetPal.BABY_DUCKLING -> {
+                val px = w * 0.79f
+                val py = h * 0.73f + petBob * 0.9f
+                val pr = w * 0.085f
+                drawOval(Color(0xFFFFD54F), topLeft = Offset(px - pr * 1.05f, py - pr * 0.4f), size = Size(pr * 2.1f, pr * 1.5f))
+                drawCircle(Color(0xFFFFE082), radius = pr * 0.82f, center = Offset(px - pr * 0.25f, py - pr * 0.65f))
+                drawCircle(Color(0xFFFFB300), radius = pr * 0.34f, center = Offset(px + pr * 0.3f, py + pr * 0.35f))
+                drawOval(Color(0xFFFF7043), topLeft = Offset(px - pr * 1.15f, py - pr * 0.72f), size = Size(pr * 0.55f, pr * 0.32f))
+                drawCircle(darkInk, radius = pr * 0.14f, center = Offset(px - pr * 0.45f, py - pr * 0.78f))
+            }
+            MascotPetPal.GLOW_FIREFLY -> {
+                val fx = w * 0.20f + sin(floatPhase * 2f * PI.toFloat()) * w * 0.03f
+                val fy = h * 0.34f + petBob
+                val fr = w * 0.045f
+                drawCircle(Color(0xFFFFF176).copy(alpha = 0.28f * twinkle), radius = fr * 2.3f, center = Offset(fx, fy))
+                drawOval(Color.White.copy(alpha = 0.78f), topLeft = Offset(fx - fr * 1.2f, fy - fr * 1.4f), size = Size(fr * 1.0f, fr * 1.4f))
+                drawOval(Color.White.copy(alpha = 0.78f), topLeft = Offset(fx + fr * 0.2f, fy - fr * 1.4f), size = Size(fr * 1.0f, fr * 1.4f))
+                drawCircle(Color(0xFFFFEA00), radius = fr * 0.85f, center = Offset(fx, fy + fr * 0.2f))
+                drawCircle(Color(0xFF2E3A32), radius = fr * 0.65f, center = Offset(fx, fy - fr * 0.35f))
+            }
+            MascotPetPal.BOUNCY_FROG -> {
+                val px = w * 0.79f
+                val py = h * 0.74f + petBob
+                val pr = w * 0.09f
+                drawCircle(Color(0xFF66BB6A), radius = pr * 0.36f, center = Offset(px - pr * 0.48f, py - pr * 0.65f))
+                drawCircle(Color(0xFF66BB6A), radius = pr * 0.36f, center = Offset(px + pr * 0.48f, py - pr * 0.65f))
+                drawOval(Color(0xFF81C784), topLeft = Offset(px - pr, py - pr * 0.55f), size = Size(pr * 2f, pr * 1.45f))
+                drawOval(Color(0xFFDCEDC8), topLeft = Offset(px - pr * 0.62f, py + pr * 0.1f), size = Size(pr * 1.24f, pr * 0.68f))
+                drawCircle(Color.White, radius = pr * 0.22f, center = Offset(px - pr * 0.48f, py - pr * 0.65f))
+                drawCircle(Color.White, radius = pr * 0.22f, center = Offset(px + pr * 0.48f, py - pr * 0.65f))
+                drawCircle(darkInk, radius = pr * 0.11f, center = Offset(px - pr * 0.48f, py - pr * 0.65f))
+                drawCircle(darkInk, radius = pr * 0.11f, center = Offset(px + pr * 0.48f, py - pr * 0.65f))
+                drawCircle(Color(0xFFFF8A80).copy(alpha = 0.7f), radius = pr * 0.16f, center = Offset(px - pr * 0.56f, py - pr * 0.12f))
+                drawCircle(Color(0xFFFF8A80).copy(alpha = 0.7f), radius = pr * 0.16f, center = Offset(px + pr * 0.56f, py - pr * 0.12f))
+            }
+            MascotPetPal.SLEEPY_KITTEN -> {
+                val kx = w * 0.21f
+                val ky = h * 0.73f + petBob * 0.4f
+                val kr = w * 0.088f
+                val earL = Path().apply {
+                    moveTo(kx - kr * 0.78f, ky - kr * 0.35f)
+                    lineTo(kx - kr * 0.56f, ky - kr * 1.05f)
+                    lineTo(kx - kr * 0.12f, ky - kr * 0.68f)
+                    close()
+                }
+                val earR = Path().apply {
+                    moveTo(kx + kr * 0.78f, ky - kr * 0.35f)
+                    lineTo(kx + kr * 0.56f, ky - kr * 1.05f)
+                    lineTo(kx + kr * 0.12f, ky - kr * 0.68f)
+                    close()
+                }
+                drawPath(earL, color = Color(0xFFFFCC80))
+                drawPath(earR, color = Color(0xFFFFCC80))
+                drawOval(Color(0xFFFFE0B2), topLeft = Offset(kx - kr * 0.95f, ky - kr * 0.72f), size = Size(kr * 1.9f, kr * 1.55f))
+                drawArc(darkInk, 190f, 160f, false, Offset(kx - kr * 0.5f, ky - kr * 0.25f), Size(kr * 0.35f, kr * 0.2f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+                drawArc(darkInk, 190f, 160f, false, Offset(kx + kr * 0.15f, ky - kr * 0.25f), Size(kr * 0.35f, kr * 0.2f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+                drawCircle(Color(0xFFFF8A80), radius = kr * 0.11f, center = Offset(kx, ky - kr * 0.02f))
+            }
+        }
+
+        // Animated Room Effects Overlay
+        when (config.roomEffect) {
+            MascotRoomEffect.NONE -> Unit
+            MascotRoomEffect.FLOATING_SPARKLES -> {
+                val points = listOf(0.16f to 0.22f, 0.34f to 0.14f, 0.68f to 0.18f, 0.86f to 0.34f, 0.14f to 0.56f, 0.84f to 0.62f)
+                points.forEachIndexed { idx, (xf, yf) ->
+                    val phaseOffset = (floatPhase + idx * 0.17f) % 1f
+                    val driftY = sin(phaseOffset * 2f * PI.toFloat()) * h * 0.03f
+                    val alpha = (0.35f + 0.65f * ((sin(phaseOffset * 2f * PI.toFloat()) + 1f) / 2f)).coerceIn(0.25f, 1f)
+                    val center = Offset(w * xf, h * yf + driftY)
+                    val color = if (idx % 2 == 0) Color(0xFFFFE066) else Color(0xFFFFFFFF)
+                    drawCircle(color.copy(alpha = alpha * 0.35f), radius = w * 0.032f, center = center)
+                    drawCircle(color.copy(alpha = alpha), radius = w * 0.015f, center = center)
+                }
+            }
+            MascotRoomEffect.BUBBLE_FLOAT -> {
+                val xFracs = listOf(0.14f, 0.28f, 0.72f, 0.86f, 0.22f, 0.78f)
+                xFracs.forEachIndexed { idx, xf ->
+                    val progress = (floatPhase + idx * 0.18f) % 1f
+                    val by = h * (0.92f - progress * 0.84f)
+                    val bx = w * xf + sin(progress * 4f * PI.toFloat()) * w * 0.025f
+                    val br = w * (0.025f + (idx % 3) * 0.012f)
+                    drawCircle(Color(0xFFB3E5FC).copy(alpha = 0.28f), radius = br, center = Offset(bx, by))
+                    drawCircle(Color.White.copy(alpha = 0.68f), radius = br, center = Offset(bx, by), style = Stroke(1.5.dp.toPx()))
+                    drawCircle(Color.White.copy(alpha = 0.9f), radius = br * 0.25f, center = Offset(bx - br * 0.32f, by - br * 0.32f))
+                }
+            }
+            MascotRoomEffect.CHERRY_BLOSSOMS -> {
+                val xFracs = listOf(0.15f, 0.32f, 0.55f, 0.74f, 0.88f, 0.24f)
+                xFracs.forEachIndexed { idx, xf ->
+                    val progress = (floatPhase + idx * 0.16f) % 1f
+                    val py = h * (0.06f + progress * 0.86f)
+                    val px = w * xf + sin(progress * 3f * PI.toFloat() + idx) * w * 0.045f
+                    val color = if (idx % 2 == 0) Color(0xFFFFB3C6) else Color(0xFFFFD6E0)
+                    drawOval(color.copy(alpha = 0.88f), topLeft = Offset(px, py), size = Size(w * 0.042f, w * 0.026f))
+                }
+            }
+            MascotRoomEffect.FIREFLY_GLOW -> {
+                val spots = listOf(0.15f to 0.42f, 0.27f to 0.25f, 0.75f to 0.24f, 0.86f to 0.46f, 0.35f to 0.78f, 0.68f to 0.80f)
+                spots.forEachIndexed { idx, (xf, yf) ->
+                    val phase = (floatPhase + idx * 0.21f) % 1f
+                    val gx = w * xf + sin(phase * 2f * PI.toFloat()) * w * 0.03f
+                    val gy = h * yf + sin(phase * 2f * PI.toFloat() + 1.2f) * h * 0.025f
+                    val glowAlpha = 0.45f + 0.55f * ((sin(phase * 2f * PI.toFloat()) + 1f) / 2f)
+                    drawCircle(Color(0xFFFFF59D).copy(alpha = 0.32f * glowAlpha), radius = w * 0.045f, center = Offset(gx, gy))
+                    drawCircle(Color(0xFFFFEE58).copy(alpha = glowAlpha), radius = w * 0.017f, center = Offset(gx, gy))
+                }
+            }
+        }
+
         // Mood Badge Sparkle / Water Drop
         if (mood == MascotMood.THRIVING) {
             drawCircle(Color(0xFFFFE066).copy(alpha = twinkle), radius = w * 0.04f, center = Offset(w * 0.18f, h * 0.26f))
@@ -414,8 +703,12 @@ fun HomeMascotUpdateCard(
     mascot: MascotConfig,
     mood: MascotMood,
     updateState: MascotUpdateState,
+    bondState: MascotBondState = MascotBondState(),
+    onPetMascot: (Boolean) -> Unit = {},
     onRefreshUpdate: () -> Unit,
     onOpenCustomizer: () -> Unit,
+    onOpenBoutique: () -> Unit = onOpenCustomizer,
+    onOpenCozyRoom: () -> Unit = onOpenCustomizer,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWellnessPalette.current
@@ -436,10 +729,13 @@ fun HomeMascotUpdateCard(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                MascotPortraitView(
-                    config = mascot,
+                InteractiveMascotStage(
+                    mascot = mascot,
                     mood = mood,
-                    modifier = Modifier.size(104.dp)
+                    portraitSizeDp = 104,
+                    bondState = bondState,
+                    showBondCounter = false,
+                    onPetMascot = onPetMascot
                 )
                 Column(
                     modifier = Modifier.weight(1f),
@@ -450,7 +746,12 @@ fun HomeMascotUpdateCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "${mascot.name} ${mascot.species.emoji}",
+                            text = buildString {
+                                append("${mascot.name} ${mascot.species.emoji}")
+                                if (mascot.petPal != MascotPetPal.NONE) {
+                                    append(" + ${mascot.petPal.emoji}")
+                                }
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -464,6 +765,17 @@ fun HomeMascotUpdateCard(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = palette.sunSoft
+                        ) {
+                            Text(
+                                text = "Bond Lv.${bondState.bondLevel} 💕",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
                     }
 
                     Surface(
@@ -471,8 +783,12 @@ fun HomeMascotUpdateCard(
                         color = palette.creamSurface,
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        val displayUpdate = when (updateState) {
+                            is MascotUpdateState.Streaming -> "${updateState.message} ⚡"
+                            else -> mascot.latestUpdate
+                        }
                         Text(
-                            text = mascot.latestUpdate,
+                            text = displayUpdate,
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(10.dp)
                         )
@@ -505,19 +821,35 @@ fun HomeMascotUpdateCard(
                     } else {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
-                    Spacer(Modifier.width(6.dp))
-                    Text("New Update ✨")
+                    Spacer(Modifier.width(4.dp))
+                    Text("Update ✨", maxLines = 1)
                 }
-                OutlinedButton(
-                    onClick = onOpenCustomizer,
+                FilledTonalButton(
+                    onClick = onOpenCozyRoom,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
+                        .testTag("mascot_cozy_room_button")
+                ) {
+                    Text("🛋️ Room", maxLines = 1)
+                }
+                FilledTonalButton(
+                    onClick = onOpenBoutique,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("mascot_boutique_button")
+                ) {
+                    Text("🛍️ Shop", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onOpenCustomizer,
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    modifier = Modifier
+                        .height(48.dp)
                         .testTag("mascot_customize_button")
                 ) {
-                    Icon(Icons.Rounded.Brush, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Customize 🎨")
+                    Icon(Icons.Rounded.Brush, contentDescription = "Customize Mascot", modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -530,8 +862,21 @@ fun MascotStudioContent(
     mood: MascotMood,
     updateState: MascotUpdateState,
     mascotImageGenState: MascotImageGenState = MascotImageGenState.Idle,
+    starBalance: Int = 0,
+    inventory: MascotInventory = MascotInventory(),
+    bondState: MascotBondState = MascotBondState(),
+    onPetMascot: (Boolean) -> Unit = {},
+    onFeedTreat: (MascotTreat) -> Unit = {},
     onSaveMascot: (MascotConfig) -> Unit,
     onRefreshUpdate: () -> Unit,
+    onSelectAccessory: (MascotAccessory) -> Unit = { onSaveMascot(mascot.copy(accessory = it)) },
+    onSelectOutfit: (MascotOutfit) -> Unit = { onSaveMascot(mascot.copy(outfit = it)) },
+    onSelectPetPal: (MascotPetPal) -> Unit = { onSaveMascot(mascot.copy(petPal = it)) },
+    onSelectRoomEffect: (MascotRoomEffect) -> Unit = { onSaveMascot(mascot.copy(roomEffect = it)) },
+    onSelectDecor: (MascotRoomDecor) -> Unit = { onSaveMascot(mascot.copy(roomDecor = it)) },
+    onSelectHabitat: (MascotHabitat) -> Unit = { onSaveMascot(mascot.copy(habitat = it)) },
+    onOpenBoutique: () -> Unit = {},
+    onOpenCozyRoom: () -> Unit = {},
     onGenerateMascotFromImage: (Uri?, String) -> Unit = { _, _ -> },
     onResetMascotImageGen: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -543,6 +888,7 @@ fun MascotStudioContent(
     val hasCustomArt = remember(mascot.customImagePath) {
         mascot.customImagePath.isNotBlank() && File(mascot.customImagePath).exists()
     }
+    var show3DMascot by remember { mutableStateOf(!mascot.useCustomImage) }
     val stylePresets = listOf(
         "Cozy 3D Toy",
         "Watercolor Critter",
@@ -578,24 +924,71 @@ fun MascotStudioContent(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    MascotPortraitView(
-                        config = mascot,
-                        mood = mood,
-                        modifier = Modifier.size(186.dp)
-                    )
-                    if (hasCustomArt) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (show3DMascot && !(hasCustomArt && mascot.useCustomImage)) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            GlMascotStage(
+                                mascot = mascot,
+                                mascotMood = mood,
+                                onPetMascot = onPetMascot,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(228.dp)
+                                    .clip(RoundedCornerShape(22.dp))
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
+                            ) {
+                                Text(
+                                    text = "💕 Bond Lv.${bondState.bondLevel} (${bondState.xpIntoLevel}/${bondState.xpPerLevel} XP) • Drag to spin 🧊, tap to pet!",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        InteractiveMascotStage(
+                            mascot = mascot,
+                            mood = mood,
+                            portraitSizeDp = 188,
+                            bondState = bondState,
+                            showBondCounter = true,
+                            onPetMascot = onPetMascot
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = show3DMascot && !(hasCustomArt && mascot.useCustomImage),
+                            onClick = {
+                                show3DMascot = true
+                                if (mascot.useCustomImage) onSaveMascot(mascot.copy(useCustomImage = false))
+                            },
+                            label = { Text("🧊 3D Model") },
+                            modifier = Modifier.testTag("mascot_mode_3d")
+                        )
+                        FilterChip(
+                            selected = !show3DMascot && !(hasCustomArt && mascot.useCustomImage),
+                            onClick = {
+                                show3DMascot = false
+                                if (mascot.useCustomImage) onSaveMascot(mascot.copy(useCustomImage = false))
+                            },
+                            label = { Text("🎨 2D Cute") },
+                            modifier = Modifier.testTag("mascot_mode_classic")
+                        )
+                        if (hasCustomArt) {
                             FilterChip(
                                 selected = mascot.useCustomImage,
-                                onClick = { onSaveMascot(mascot.copy(useCustomImage = true)) },
-                                label = { Text("AI Artwork 🖼️") },
+                                onClick = {
+                                    show3DMascot = false
+                                    onSaveMascot(mascot.copy(useCustomImage = true))
+                                },
+                                label = { Text("🖼️ AI Art") },
                                 modifier = Modifier.testTag("mascot_mode_ai")
-                            )
-                            FilterChip(
-                                selected = !mascot.useCustomImage,
-                                onClick = { onSaveMascot(mascot.copy(useCustomImage = false)) },
-                                label = { Text("Classic Animated 🎨") },
-                                modifier = Modifier.testTag("mascot_mode_classic")
                             )
                         }
                     }
@@ -604,15 +997,50 @@ fun MascotStudioContent(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = onOpenCozyRoom,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("studio_open_cozy_room")
+                        ) {
+                            Text("🛋️ Cozy Room", maxLines = 1)
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenBoutique,
+                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = palette.sunSoft),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("mascot_boutique_star_pill")
+                        ) {
+                            Text("⭐ $starBalance • Shop 🛍️", maxLines = 1)
+                        }
+                    }
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        val displayStudioUpdate = when (updateState) {
+                            is MascotUpdateState.Streaming -> "${updateState.message} ⚡"
+                            else -> mascot.latestUpdate
+                        }
                         Text(
-                            text = mascot.latestUpdate,
+                            text = displayStudioUpdate,
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                    if (updateState is MascotUpdateState.Error) {
+                        Text(
+                            text = updateState.message,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
                     Button(
@@ -623,12 +1051,26 @@ fun MascotStudioContent(
                             .height(48.dp)
                             .testTag("studio_refresh_mascot_update")
                     ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                        if (updateState is MascotUpdateState.Loading) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                        }
                         Spacer(Modifier.width(8.dp))
                         Text("Ask ${mascot.name} for a Live Update ✨")
                     }
                 }
             }
+        }
+
+        item {
+            MascotCarePlayCard(
+                mascot = mascot,
+                bondState = bondState,
+                starBalance = starBalance,
+                onPetMascot = onPetMascot,
+                onFeedTreat = onFeedTreat
+            )
         }
 
         item {
@@ -918,13 +1360,20 @@ fun MascotStudioContent(
         }
 
         item {
-            StudioSelectorCard(title = "Wearable Accessory 🧢") {
+            StudioSelectorCard(title = "Wearable Accessory Boutique 🧢⭐") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(MascotAccessory.entries) { acc ->
+                        val owned = inventory.ownsAccessory(acc)
+                        val cost = accessoryStarPrice(acc)
+                        val label = when {
+                            mascot.accessory == acc -> "${acc.emoji} ${acc.title} ✓"
+                            owned -> "${acc.emoji} ${acc.title}"
+                            else -> "${acc.emoji} ${acc.title} ($cost⭐)"
+                        }
                         FilterChip(
                             selected = mascot.accessory == acc,
-                            onClick = { onSaveMascot(mascot.copy(accessory = acc)) },
-                            label = { Text("${acc.emoji} ${acc.title}") },
+                            onClick = { onSelectAccessory(acc) },
+                            label = { Text(label) },
                             modifier = Modifier.testTag("accessory_${acc.name}")
                         )
                     }
@@ -933,13 +1382,104 @@ fun MascotStudioContent(
         }
 
         item {
-            StudioSelectorCard(title = "Habitat Backdrop 🌿") {
+            StudioSelectorCard(title = "Outfits & Hero Capes 🦸⭐") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(MascotOutfit.entries) { outfit ->
+                        val owned = inventory.ownsOutfit(outfit)
+                        val label = when {
+                            mascot.outfit == outfit -> "${outfit.emoji} ${outfit.title} ✓"
+                            owned -> "${outfit.emoji} ${outfit.title}"
+                            else -> "${outfit.emoji} ${outfit.title} (${outfit.starCost}⭐)"
+                        }
+                        FilterChip(
+                            selected = mascot.outfit == outfit,
+                            onClick = { onSelectOutfit(outfit) },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("outfit_${outfit.name}")
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            StudioSelectorCard(title = "Tiny Pet Pals 🐾⭐") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(MascotPetPal.entries) { pet ->
+                        val owned = inventory.ownsPetPal(pet)
+                        val label = when {
+                            mascot.petPal == pet -> "${pet.emoji} ${pet.title} ✓"
+                            owned -> "${pet.emoji} ${pet.title}"
+                            else -> "${pet.emoji} ${pet.title} (${pet.starCost}⭐)"
+                        }
+                        FilterChip(
+                            selected = mascot.petPal == pet,
+                            onClick = { onSelectPetPal(pet) },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("pet_${pet.name}")
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            StudioSelectorCard(title = "Animated Room Effects ✨⭐") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(MascotRoomEffect.entries) { effect ->
+                        val owned = inventory.ownsRoomEffect(effect)
+                        val label = when {
+                            mascot.roomEffect == effect -> "${effect.emoji} ${effect.title} ✓"
+                            owned -> "${effect.emoji} ${effect.title}"
+                            else -> "${effect.emoji} ${effect.title} (${effect.starCost}⭐)"
+                        }
+                        FilterChip(
+                            selected = mascot.roomEffect == effect,
+                            onClick = { onSelectRoomEffect(effect) },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("effect_${effect.name}")
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            StudioSelectorCard(title = "Cozy Room Decor 🛋️⭐") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(MascotRoomDecor.entries) { decor ->
+                        val owned = inventory.ownsDecor(decor)
+                        val label = when {
+                            mascot.roomDecor == decor -> "${decor.emoji} ${decor.title} ✓"
+                            owned -> "${decor.emoji} ${decor.title}"
+                            else -> "${decor.emoji} ${decor.title} (${decor.starCost}⭐)"
+                        }
+                        FilterChip(
+                            selected = mascot.roomDecor == decor,
+                            onClick = { onSelectDecor(decor) },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("decor_${decor.name}")
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            StudioSelectorCard(title = "Habitat Backdrop Boutique 🌿⭐") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(MascotHabitat.entries) { hab ->
+                        val owned = inventory.ownsHabitat(hab)
+                        val cost = habitatStarPrice(hab)
+                        val label = when {
+                            mascot.habitat == hab -> "${hab.emoji} ${hab.title} ✓"
+                            owned -> "${hab.emoji} ${hab.title}"
+                            else -> "${hab.emoji} ${hab.title} ($cost⭐)"
+                        }
                         FilterChip(
                             selected = mascot.habitat == hab,
-                            onClick = { onSaveMascot(mascot.copy(habitat = hab)) },
-                            label = { Text("${hab.emoji} ${hab.title}") },
+                            onClick = { onSelectHabitat(hab) },
+                            label = { Text(label) },
                             modifier = Modifier.testTag("habitat_${hab.name}")
                         )
                     }

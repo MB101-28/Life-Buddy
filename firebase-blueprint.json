@@ -129,6 +129,40 @@
         "userId", "title", "description", "emoji", "targetCount",
         "metricType", "rewardNote", "unlocked", "createdAt", "updatedAt"
       ]
+    },
+    "RoomCatalogItem": {
+      "title": "RoomCatalogItem",
+      "description": "Shared cloud-synced cozy room furniture catalog item.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "emoji": { "type": "string" },
+        "category": { "type": "string", "enum": ["SEATING", "LIGHTING", "PLANTS", "WALL_ART", "COZY_EXTRAS"] },
+        "starCost": { "type": "integer" },
+        "tagline": { "type": "string" },
+        "accentHex": { "type": "integer" },
+        "isOfflineStarter": { "type": "boolean" },
+        "recommendedXFraction": { "type": "number" },
+        "recommendedYFraction": { "type": "number" }
+      },
+      "required": ["title", "emoji", "category", "starCost", "tagline"]
+    },
+    "CozyRoomState": {
+      "title": "CozyRoomState",
+      "description": "Per-user unlocked furniture items and free-placed coordinates inside the mascot cozy room.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ownedItemIds": { "type": "array" },
+        "placedItems": { "type": "array" },
+        "wallpaperId": { "type": "string" },
+        "viewMode": { "type": "string", "enum": ["VIEW_2D", "VIEW_3D"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "ownedItemIds", "placedItems", "wallpaperId", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -151,6 +185,14 @@
     "/users/{userId}/achievements/{badgeId}": {
       "schema": { "$ref": "#/entities/AchievementBadge" },
       "description": "User's configurable achievement badges and family rewards."
+    },
+    "/users/{userId}/cozyRoom/{roomId}": {
+      "schema": { "$ref": "#/entities/CozyRoomState" },
+      "description": "User's cozy mascot room furniture unlocks and free drag-and-drop placement layout."
+    },
+    "/roomCatalog/{itemId}": {
+      "schema": { "$ref": "#/entities/RoomCatalogItem" },
+      "description": "Read-only shared online catalog of seasonal and extra cozy room furniture items."
     }
   }
 }

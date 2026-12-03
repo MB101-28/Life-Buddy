@@ -18,38 +18,55 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.DuplicateMatchType
 import com.example.ai.FastVideoCheckBundle
 import com.example.ai.OfflineBuddyIntelligence
 import com.example.ai.WaterVideoFingerprintEngine
+import com.example.data.ConnectivityStatus
+import com.example.data.ConnectivityTier
 import com.example.data.LocalPreferencesStore
 import com.example.data.NetworkMonitor
+import com.example.data.StorybookStorageAndPdf
+import com.example.model.GeneratedStorybook
 import com.example.model.MAX_DAILY_SCREEN_TIME_MINUTES
 import com.example.model.MascotConfig
 import com.example.model.MuscleGroup
 import com.example.model.ScreenResetActivity
+import com.example.model.StorybookArtStyle
+import com.example.model.StorybookPage
+import com.example.model.StorybookPageStatus
 import com.example.model.formatMinutesAsHoursAndMinutes
 import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.GenerateContentResponse
 import com.google.firebase.ai.type.ImagePart
 import com.google.firebase.ai.type.LiveSession
 import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.ResponseModality
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.SpeechConfig
+import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.Voice
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.liveGenerationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -62,12 +79,84 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 
+data class GroundingSource(
+    val title: String,
+    val url: String
+)
+
 data class BuddyChatMessage(
     val id: String,
     val fromUser: Boolean,
     val text: String,
-    val isStreaming: Boolean = false
+    val isStreaming: Boolean = false,
+    val sources: List<GroundingSource> = emptyList(),
+    val searchEntryHtml: String? = null
 )
+
+enum class AudioTranscribeTarget {
+    CHAT,
+    STORY_IDEA,
+    HOMEWORK
+}
+
+sealed interface AudioTranscribeUiState {
+    data object Idle : AudioTranscribeUiState
+    data class Transcribing(val target: AudioTranscribeTarget) : AudioTranscribeUiState
+    data class Success(
+        val target: AudioTranscribeTarget,
+        val transcript: String,
+        val nonce: Long = System.currentTimeMillis()
+    ) : AudioTranscribeUiState
+    data class Error(
+        val target: AudioTranscribeTarget,
+        val message: String
+    ) : AudioTranscribeUiState
+}
+
+sealed interface ArtworkStudioUiState {
+    data object Idle : ArtworkStudioUiState
+    data object Generating : ArtworkStudioUiState
+    data class Success(
+        val imagePath: String,
+        val prompt: String
+    ) : ArtworkStudioUiState
+    data class Error(val message: String) : ArtworkStudioUiState
+}
+
+enum class DocTaskPreset(
+    val label: String,
+    val emoji: String,
+    val instruction: String
+) {
+    EXPLAIN_SIMPLY(
+        "Explain Simply",
+        "✨",
+        "Explain what this document or homework asks in warm, super simple kid-friendly language (ages 6-12) using clear bullet points and gentle emojis."
+    ),
+    MINI_QUIZ(
+        "3-Question Quiz",
+        "🎯",
+        "Create a fun 3-question mini practice quiz based on this document or homework for ages 6-12, with a helpful Answer Key at the bottom."
+    ),
+    KEY_TAKEAWAYS(
+        "Key Takeaways",
+        "📝",
+        "Summarize the 4-5 key ideas from this homework or document in crisp, easy-to-read bullet points."
+    )
+}
+
+sealed interface DocHelperUiState {
+    data object Idle : DocHelperUiState
+    data object Loading : DocHelperUiState
+    data class Streaming(val text: String) : DocHelperUiState
+    data class Success(
+        val text: String,
+        val fileName: String,
+        val sources: List<GroundingSource> = emptyList(),
+        val searchEntryHtml: String? = null
+    ) : DocHelperUiState
+    data class Error(val message: String) : DocHelperUiState
+}
 
 sealed interface LiveVoiceState {
     data object Idle : LiveVoiceState
@@ -90,6 +179,7 @@ sealed interface MascotImageGenState {
 sealed interface BuddyTipState {
     data object Idle : BuddyTipState
     data object Loading : BuddyTipState
+    data class Streaming(val tip: String) : BuddyTipState
     data class Success(val tip: String, val usedOfflineAi: Boolean = false) : BuddyTipState
     data class Error(val message: String) : BuddyTipState
 }
@@ -120,6 +210,7 @@ sealed interface WaterVideoVerificationState {
 sealed interface MuscleCoachState {
     data object Idle : MuscleCoachState
     data class Loading(val muscleGroup: MuscleGroup) : MuscleCoachState
+    data class Streaming(val muscleGroup: MuscleGroup, val answer: String) : MuscleCoachState
     data class Success(
         val muscleGroup: MuscleGroup,
         val answer: String,
@@ -141,14 +232,31 @@ sealed interface ActivityVideoVerificationState {
         val feedback: String,
         val usedOfflineVision: Boolean = false
     ) : ActivityVideoVerificationState
+    data class DuplicateClip(
+        val matchType: DuplicateMatchType,
+        val message: String
+    ) : ActivityVideoVerificationState
     data class Error(val message: String) : ActivityVideoVerificationState
 }
 
 sealed interface MascotUpdateState {
     data object Idle : MascotUpdateState
     data object Loading : MascotUpdateState
+    data class Streaming(val message: String) : MascotUpdateState
     data class Success(val message: String, val usedOfflineAi: Boolean = false) : MascotUpdateState
     data class Error(val message: String) : MascotUpdateState
+}
+
+sealed interface StorybookGenState {
+    data object Idle : StorybookGenState
+    data class WritingScript(val pageCount: Int, val idea: String) : StorybookGenState
+    data class Illustrating(
+        val book: GeneratedStorybook,
+        val activePageNumber: Int,
+        val totalPages: Int
+    ) : StorybookGenState
+    data class Completed(val book: GeneratedStorybook) : StorybookGenState
+    data class Error(val message: String) : StorybookGenState
 }
 
 class BuddyAiViewModel(application: Application) : AndroidViewModel(application) {
@@ -159,6 +267,27 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
 
     val isOnline: StateFlow<Boolean> = networkMonitor.isOnlineFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), networkMonitor.isOnlineNow())
+
+    val connectivityStatus: StateFlow<ConnectivityStatus> = networkMonitor
+        .connectivityStatusFlow(localStore.allowMobileDataForAiFlow)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000L),
+            ConnectivityStatus(
+                tier = networkMonitor.currentConnectivityTier(),
+                allowMobileDataForAi = false
+            )
+        )
+
+    protected fun isCloudAiAllowed(): Boolean = connectivityStatus.value.isCloudAiAllowed
+
+    protected fun cloudAiBlockedMessage(featureName: String): String =
+        when (connectivityStatus.value.tier) {
+            ConnectivityTier.CELLULAR_DATA ->
+                "📶 Connect to Wi-Fi to use $featureName (mobile data AI is paused by Guardian Mode)!"
+            else ->
+                "✈️ You're offline! Connect to Wi-Fi to use $featureName."
+        }
 
     private var cachedWaterCount: Int = 0
     private var cachedMovementCount: Int = 0
@@ -186,16 +315,119 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
         cachedScreenLimitMinutes = screenLimitMinutes
     }
 
+    private var tipJob: Job? = null
+    private var mascotUpdateJob: Job? = null
+    private var muscleCoachJob: Job? = null
+    private var storybookJob: Job? = null
+    private var docHelperJob: Job? = null
+    private var artworkJob: Job? = null
+    private var audioTxJob: Job? = null
+
     private val model by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-3.8-flash",
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                maxOutputTokens = 320
+                temperature = 0.7f
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            },
             systemInstruction = content {
                 text(
                     "You are LifeBuddy, a cheerful, gentle, kid-safe wellness buddy for children ages 6 to 12. " +
-                        "Use warm, encouraging, easy-to-read language and friendly emojis. " +
+                        "Respond fast in warm, encouraging, easy-to-read language and friendly emojis. " +
                         "Focus on hydration, fun stretches, beginner posture-safe workouts, outdoor play, calming bedtime habits, and positive routines. " +
                         "Never mention calories, weight, dieting, or body image. Never shame missed habits. " +
                         "Never give medical diagnoses or ask for personal information. Keep answers concise (2-4 short sentences or a playful list)."
+                )
+            }
+        )
+    }
+
+    private val audioTranscriptorModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                maxOutputTokens = 320
+                temperature = 0.2f
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            }
+        )
+    }
+
+    private fun createKidSafeAssistantModel(
+        modelName: String,
+        level: ThinkingLevel,
+        enableGoogleSearch: Boolean
+    ): GenerativeModel =
+        Firebase.ai.generativeModel(
+            modelName = modelName,
+            generationConfig = generationConfig {
+                maxOutputTokens = 2048
+                temperature = 0.45f
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
+            },
+            tools = if (enableGoogleSearch) listOf(Tool.googleSearch()) else null,
+            systemInstruction = content {
+                text(
+                    "You are LifeBuddy, a cheerful, gentle, kid-safe learning & wellness helper for children ages 6 to 12. " +
+                        "Use clear, simple language, short friendly paragraphs or bullet points, and encouraging emojis. " +
+                        "Never include unsafe adult content, weight/dieting talk, or medical diagnoses."
+                )
+            }
+        )
+
+    private val primaryDocModel by lazy {
+        createKidSafeAssistantModel("gemini-4-hydrogen", ThinkingLevel.LOW, enableGoogleSearch = false)
+    }
+
+    private val fallbackDocModel by lazy {
+        createKidSafeAssistantModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, enableGoogleSearch = false)
+    }
+
+    private val primarySearchModel by lazy {
+        createKidSafeAssistantModel("gemini-4-hydrogen", ThinkingLevel.LOW, enableGoogleSearch = true)
+    }
+
+    private val fallbackSearchModel by lazy {
+        createKidSafeAssistantModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, enableGoogleSearch = true)
+    }
+
+    private val storybookOutlineSchema = Schema.obj(
+        properties = mapOf(
+            "title" to Schema.string(description = "A cheerful, cozy storybook title for ages 6-11."),
+            "pages" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "pageNumber" to Schema.integer(description = "1-based page number"),
+                        "narrationText" to Schema.string(description = "2 to 3 warm, engaging kid-friendly story sentences for this page."),
+                        "illustrationPrompt" to Schema.string(description = "Vivid visual scene description for this page's picture-book illustration, zero text or words in the scene.")
+                    )
+                ),
+                description = "Exact list of sequential storybook pages matching the requested page count."
+            )
+        )
+    )
+
+    private val storybookOutlineModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = storybookOutlineSchema
+                temperature = 0.85f
+            },
+            systemInstruction = content {
+                text(
+                    "You are a magical children's picture-book author for ages 6 to 11. " +
+                        "Write wholesome, imaginative, cozy stories starring the child and their cute mascot. " +
+                        "Never include scary monsters, violence, dieting, or anything unsafe for kids. " +
+                        "Always produce the exact number of pages requested with clear, expressive scene descriptions."
                 )
             }
         )
@@ -350,6 +582,32 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
     private val _muscleCoachState = MutableStateFlow<MuscleCoachState>(MuscleCoachState.Idle)
     val muscleCoachState: StateFlow<MuscleCoachState> = _muscleCoachState.asStateFlow()
 
+    private val _storybookGenState = MutableStateFlow<StorybookGenState>(StorybookGenState.Idle)
+    val storybookGenState: StateFlow<StorybookGenState> = _storybookGenState.asStateFlow()
+
+    private val _audioTranscribeState = MutableStateFlow<AudioTranscribeUiState>(AudioTranscribeUiState.Idle)
+    val audioTranscribeState: StateFlow<AudioTranscribeUiState> = _audioTranscribeState.asStateFlow()
+
+    private val _artworkStudioState = MutableStateFlow<ArtworkStudioUiState>(ArtworkStudioUiState.Idle)
+    val artworkStudioState: StateFlow<ArtworkStudioUiState> = _artworkStudioState.asStateFlow()
+
+    private val _docHelperState = MutableStateFlow<DocHelperUiState>(DocHelperUiState.Idle)
+    val docHelperState: StateFlow<DocHelperUiState> = _docHelperState.asStateFlow()
+
+    fun resetAudioTranscribeState() {
+        _audioTranscribeState.value = AudioTranscribeUiState.Idle
+    }
+
+    fun resetArtworkStudioState() {
+        _artworkStudioState.value = ArtworkStudioUiState.Idle
+    }
+
+    fun resetDocHelperState() {
+        docHelperJob?.cancel()
+        docHelperJob = null
+        _docHelperState.value = DocHelperUiState.Idle
+    }
+
     fun resetWaterVerificationState() {
         _waterVerificationState.value = WaterVideoVerificationState.Idle
     }
@@ -366,6 +624,21 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
 
     fun resetMascotImageGenState() {
         _mascotImageGenState.value = MascotImageGenState.Idle
+    }
+
+    fun resetStorybookGenState() {
+        _storybookGenState.value = StorybookGenState.Idle
+    }
+
+    fun cancelStorybookGeneration() {
+        storybookJob?.cancel()
+        storybookJob = null
+        val cur = _storybookGenState.value
+        if (cur is StorybookGenState.Illustrating) {
+            _storybookGenState.value = StorybookGenState.Completed(cur.book)
+        } else {
+            _storybookGenState.value = StorybookGenState.Idle
+        }
     }
 
     @OptIn(PublicPreviewAPI::class)
@@ -386,7 +659,7 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
             )
             return
         }
-        if (!networkMonitor.isOnlineNow()) {
+        if (!isCloudAiAllowed()) {
             startOfflineVoiceBuddy(childName)
             return
         }
@@ -673,6 +946,13 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
             return
         }
 
+        if (!isCloudAiAllowed()) {
+            _mascotImageGenState.value = MascotImageGenState.Error(
+                cloudAiBlockedMessage("AI Mascot Artwork")
+            )
+            return
+        }
+
         _mascotImageGenState.value = MascotImageGenState.Generating
         viewModelScope.launch {
             var inputBitmap: Bitmap? = null
@@ -838,7 +1118,7 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                 return@launch
             }
 
-            if (!networkMonitor.isOnlineNow()) {
+            if (!isCloudAiAllowed()) {
                 runCatching { bundle.storyboardBitmap?.recycle() }
                 runOfflineCupFromBundle(bundle, onVerifiedPasscodeIssue)
                 return@launch
@@ -936,6 +1216,21 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
         if (_waterVerificationState.value is WaterVideoVerificationState.Analyzing) return
         _waterVerificationState.value = WaterVideoVerificationState.Analyzing
         viewModelScope.launch {
+            val photoFp = withContext(Dispatchers.IO) {
+                WaterVideoFingerprintEngine.computePhotoFingerprint(filePath)
+            }
+            if (photoFp != null) {
+                val photoHistory = localStore.getWaterPhotoFingerprints()
+                val dupPhoto = WaterVideoFingerprintEngine.findDuplicatePhoto(photoFp, photoHistory)
+                if (dupPhoto.isDuplicate) {
+                    _waterVerificationState.value = WaterVideoVerificationState.DuplicateClip(
+                        matchType = dupPhoto.matchType,
+                        message = friendlyDuplicatePhotoMessage(dupPhoto.matchType)
+                    )
+                    return@launch
+                }
+            }
+
             val result = withContext(Dispatchers.IO) {
                 val bmp = BitmapFactory.decodeFile(filePath)
                 if (bmp == null) {
@@ -955,6 +1250,9 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                 return@launch
             }
             if (result.verifiedFullGlass) {
+                if (photoFp != null) {
+                    localStore.saveVerifiedWaterPhotoFingerprint(photoFp)
+                }
                 val code = onVerifiedPasscodeIssue()
                 _waterVerificationState.value = WaterVideoVerificationState.Verified(
                     startedFull = true,
@@ -1004,7 +1302,21 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                     panelLabels = listOf("1 START", "2 MID", "3 ACTIVE", "4 END")
                 )
             }
-            if (!networkMonitor.isOnlineNow()) {
+            val activityHistory = localStore.getActivityClipFingerprints()
+            val duplicateMatch = WaterVideoFingerprintEngine.findDuplicateClip(
+                candidate = bundle.fingerprint,
+                history = activityHistory
+            )
+            if (duplicateMatch.isDuplicate) {
+                runCatching { bundle.storyboardBitmap?.recycle() }
+                _activityVerificationState.value = ActivityVideoVerificationState.DuplicateClip(
+                    matchType = duplicateMatch.matchType,
+                    message = friendlyDuplicateActivityMessage(duplicateMatch.matchType)
+                )
+                return@launch
+            }
+
+            if (!isCloudAiAllowed()) {
                 runCatching { bundle.storyboardBitmap?.recycle() }
                 runOfflineActivityFromBundle(bundle, activity)
                 return@launch
@@ -1034,6 +1346,7 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                     rawFeedback = json.optString("encouragingFeedback")
                 )
                 if (parsed.verifiedActivity) {
+                    localStore.saveVerifiedActivityClipFingerprint(bundle.fingerprint)
                     _activityVerificationState.value = ActivityVideoVerificationState.Verified(
                         activity = activity,
                         feedback = parsed.feedback,
@@ -1066,7 +1379,7 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun runOfflineActivityFromBundle(
+    private suspend fun runOfflineActivityFromBundle(
         bundle: FastVideoCheckBundle,
         activity: ScreenResetActivity
     ) {
@@ -1076,6 +1389,7 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
             activity = activity
         )
         if (result.verifiedActivity) {
+            localStore.saveVerifiedActivityClipFingerprint(bundle.fingerprint)
             _activityVerificationState.value = ActivityVideoVerificationState.Verified(
                 activity = activity,
                 feedback = result.feedback,
@@ -1100,10 +1414,10 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
         screenLimitMinutes: Int,
         onPersistMessage: (String) -> Unit
     ) {
-        if (_mascotUpdateState.value is MascotUpdateState.Loading) return
+        mascotUpdateJob?.cancel()
         _mascotUpdateState.value = MascotUpdateState.Loading
-        viewModelScope.launch {
-            if (!networkMonitor.isOnlineNow()) {
+        mascotUpdateJob = viewModelScope.launch {
+            if (!isCloudAiAllowed()) {
                 val offlineMsg = OfflineBuddyIntelligence.mascotUpdateOffline(
                     mascot = mascot,
                     childName = childName,
@@ -1117,19 +1431,25 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                 onPersistMessage(offlineMsg)
                 return@launch
             }
+            val acc = StringBuilder()
             try {
                 val usedLabel = formatMinutesAsHoursAndMinutes(screenUsedMinutes)
                 val limitLabel = formatMinutesAsHoursAndMinutes(screenLimitMinutes)
                 val prompt = "Speak in character as ${mascot.name}, a cute ${mascot.species.title} living in a ${mascot.habitat.title}. " +
-                    "Write a 1–2 sentence cheerful status update with 2 emojis directly to $childName. " +
-                    "Today's progress: $waterCount water break(s), $routinesDone of $routinesTotal routines finished, " +
-                    "and $usedLabel used out of $limitLabel daily screen time. " +
-                    "Mention one uplifting update about their hydration or screen balance!"
-                val response = withTimeout(45_000L) {
-                    model.generateContent(prompt)
+                    "Write 1–2 cheerful sentences with 2 emojis directly to $childName. " +
+                    "Today's progress: $waterCount water break(s), $routinesDone of $routinesTotal routines, " +
+                    "and $usedLabel of $limitLabel screen time. Celebrate hydration or balance!"
+                withTimeout(45_000L) {
+                    model.generateContentStream(prompt).collect { chunk ->
+                        val piece = chunk.text.orEmpty()
+                        if (piece.isNotEmpty()) {
+                            acc.append(piece)
+                            _mascotUpdateState.value = MascotUpdateState.Streaming(acc.toString())
+                        }
+                    }
                 }
-                val text = response.text?.trim()
-                if (!text.isNullOrBlank()) {
+                val text = acc.toString().trim()
+                if (text.isNotBlank()) {
                     _mascotUpdateState.value = MascotUpdateState.Success(text, usedOfflineAi = false)
                     onPersistMessage(text)
                 } else {
@@ -1160,24 +1480,32 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
 
     fun askMuscleCoach(muscleGroup: MuscleGroup, question: String, childName: String) {
         val cleanQuestion = question.trim()
-        if (cleanQuestion.isBlank() || _muscleCoachState.value is MuscleCoachState.Loading) return
+        if (cleanQuestion.isBlank()) return
+        muscleCoachJob?.cancel()
         _muscleCoachState.value = MuscleCoachState.Loading(muscleGroup)
 
-        viewModelScope.launch {
-            if (!networkMonitor.isOnlineNow()) {
+        muscleCoachJob = viewModelScope.launch {
+            if (!isCloudAiAllowed()) {
                 val offlineAnswer = OfflineBuddyIntelligence.muscleCoachTipOffline(muscleGroup, cleanQuestion, childName)
                 _muscleCoachState.value = MuscleCoachState.Success(muscleGroup, offlineAnswer, usedOfflineAi = true)
                 return@launch
             }
+            val acc = StringBuilder()
             try {
                 val prompt = "Give a beginner-friendly, kid-safe movement tip for ${muscleGroup.title} " +
                     "for $childName (ages 6-12). Question: \"$cleanQuestion\". " +
-                    "Include 2-3 clear posture/form steps, a breathing cue, and friendly emojis. No weights, no soreness pushing, and zero calorie/weight talk."
-                val response = withTimeout(45_000L) {
-                    model.generateContent(prompt)
+                    "Include 2-3 clear posture steps, a breathing cue, and friendly emojis. No weights or calorie/weight talk."
+                withTimeout(45_000L) {
+                    model.generateContentStream(prompt).collect { chunk ->
+                        val piece = chunk.text.orEmpty()
+                        if (piece.isNotEmpty()) {
+                            acc.append(piece)
+                            _muscleCoachState.value = MuscleCoachState.Streaming(muscleGroup, acc.toString())
+                        }
+                    }
                 }
-                val answer = response.text?.trim()
-                if (!answer.isNullOrBlank()) {
+                val answer = acc.toString().trim()
+                if (answer.isNotBlank()) {
                     _muscleCoachState.value = MuscleCoachState.Success(muscleGroup, answer, usedOfflineAi = false)
                 } else {
                     val offlineAnswer = OfflineBuddyIntelligence.muscleCoachTipOffline(muscleGroup, cleanQuestion, childName)
@@ -1199,7 +1527,11 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun sendMessage(userText: String, childName: String = "Buddy") {
+    fun sendMessage(
+        userText: String,
+        childName: String = "Buddy",
+        useGoogleSearch: Boolean = false
+    ) {
         val trimmed = userText.trim()
         if (trimmed.isBlank() || _isSending.value) return
 
@@ -1219,35 +1551,88 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
         _chatError.value = null
 
         viewModelScope.launch {
-            if (!networkMonitor.isOnlineNow()) {
-                val offlineReply = OfflineBuddyIntelligence.replyOffline(
-                    userMessage = trimmed,
-                    childName = childName,
-                    waterCount = cachedWaterCount,
-                    movementCount = cachedMovementCount,
-                    screenUsedMinutes = cachedScreenUsedMinutes,
-                    screenLimitMinutes = cachedScreenLimitMinutes
-                )
-                updateMessage(replyId, offlineReply, streaming = false)
+            if (!isCloudAiAllowed()) {
+                if (useGoogleSearch) {
+                    updateMessage(
+                        replyId,
+                        cloudAiBlockedMessage("Live Fact Search 🌐") + " Turn off Live Facts for fast offline Wellness Chat!",
+                        streaming = false
+                    )
+                } else {
+                    val offlineReply = OfflineBuddyIntelligence.replyOffline(
+                        userMessage = trimmed,
+                        childName = childName,
+                        waterCount = cachedWaterCount,
+                        movementCount = cachedMovementCount,
+                        screenUsedMinutes = cachedScreenUsedMinutes,
+                        screenLimitMinutes = cachedScreenLimitMinutes
+                    )
+                    updateMessage(replyId, offlineReply, streaming = false)
+                }
                 _isSending.value = false
                 return@launch
             }
 
-            val acc = StringBuilder()
             try {
-                val prompt = "Child's first name is $childName. Respond kindly to: $trimmed"
-                withTimeout(60_000L) {
-                    chatSession.sendMessageStream(prompt).collect { chunk ->
-                        val chunkText = chunk.text.orEmpty()
-                        if (chunkText.isNotEmpty()) {
-                            acc.append(chunkText)
-                            updateMessage(replyId, acc.toString(), streaming = true)
+                if (useGoogleSearch) {
+                    val prompt = "Child's first name is $childName (ages 6-12). Use Google Search to verify live facts, then reply concisely in 2-4 cheerful, kid-friendly sentences with emojis to: $trimmed"
+                    val result = runWithFallback(primarySearchModel, fallbackSearchModel) { activeModel ->
+                        val acc = StringBuilder()
+                        var latestSources: List<GroundingSource> = emptyList()
+                        var latestSearchHtml: String? = null
+                        activeModel.generateContentStream(prompt).collect { chunk ->
+                            val chunkText = chunk.text.orEmpty()
+                            if (chunkText.isNotEmpty()) {
+                                acc.append(chunkText)
+                                updateMessage(replyId, acc.toString(), streaming = true)
+                            }
+                            val (chunkSources, chunkHtml) = extractGroundingInfo(chunk)
+                            if (chunkSources.isNotEmpty()) latestSources = chunkSources
+                            if (!chunkHtml.isNullOrBlank()) latestSearchHtml = chunkHtml
+                        }
+                        Triple(acc.toString().trim(), latestSources, latestSearchHtml)
+                    }
+                    val (finalText, sources, searchHtml) = result
+                    if (finalText.isNotBlank()) {
+                        updateMessage(
+                            id = replyId,
+                            text = finalText,
+                            streaming = false,
+                            sources = sources,
+                            searchEntryHtml = searchHtml
+                        )
+                    } else {
+                        removeMessage(replyId)
+                        _chatError.value = "Live search returned an empty reply. Please try again!"
+                    }
+                } else {
+                    val acc = StringBuilder()
+                    val prompt = "Child's first name is $childName. Reply concisely in 2-3 cheerful sentences to: $trimmed"
+                    withTimeout(45_000L) {
+                        chatSession.sendMessageStream(prompt).collect { chunk ->
+                            val chunkText = chunk.text.orEmpty()
+                            if (chunkText.isNotEmpty()) {
+                                acc.append(chunkText)
+                                updateMessage(replyId, acc.toString(), streaming = true)
+                            }
                         }
                     }
+                    val finalText = acc.toString().trim()
+                    if (finalText.isNotBlank()) {
+                        updateMessage(replyId, finalText, streaming = false)
+                    } else {
+                        val offlineReply = OfflineBuddyIntelligence.replyOffline(
+                            trimmed, childName, cachedWaterCount, cachedMovementCount,
+                            cachedScreenUsedMinutes, cachedScreenLimitMinutes
+                        )
+                        updateMessage(replyId, offlineReply, streaming = false)
+                    }
                 }
-                val finalText = acc.toString().trim()
-                if (finalText.isNotBlank()) {
-                    updateMessage(replyId, finalText, streaming = false)
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Chat timed out", e)
+                if (useGoogleSearch) {
+                    removeMessage(replyId)
+                    _chatError.value = "Live fact search timed out. Try asking again!"
                 } else {
                     val offlineReply = OfflineBuddyIntelligence.replyOffline(
                         trimmed, childName, cachedWaterCount, cachedMovementCount,
@@ -1258,7 +1643,7 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (e is TimeoutCancellationException || OfflineBuddyIntelligence.isNetworkException(e)) {
+                if (!useGoogleSearch && OfflineBuddyIntelligence.isNetworkException(e)) {
                     val offlineReply = OfflineBuddyIntelligence.replyOffline(
                         trimmed, childName, cachedWaterCount, cachedMovementCount,
                         cachedScreenUsedMinutes, cachedScreenLimitMinutes
@@ -1276,22 +1661,29 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun generateRoutineTip(childName: String, waterCount: Int, movementCount: Int) {
-        if (_tipState.value is BuddyTipState.Loading) return
+        tipJob?.cancel()
         _tipState.value = BuddyTipState.Loading
-        viewModelScope.launch {
-            if (!networkMonitor.isOnlineNow()) {
+        tipJob = viewModelScope.launch {
+            if (!isCloudAiAllowed()) {
                 val offlineTip = OfflineBuddyIntelligence.routineTipOffline(childName, waterCount, movementCount)
                 _tipState.value = BuddyTipState.Success(offlineTip, usedOfflineAi = true)
                 return@launch
             }
+            val acc = StringBuilder()
             try {
                 val prompt = "Give one short, upbeat, 2-sentence wellness tip with 2 emojis for $childName " +
                     "who has done $waterCount water check-ins and $movementCount movement breaks today."
-                val response = withTimeout(45_000L) {
-                    model.generateContent(prompt)
+                withTimeout(45_000L) {
+                    model.generateContentStream(prompt).collect { chunk ->
+                        val piece = chunk.text.orEmpty()
+                        if (piece.isNotEmpty()) {
+                            acc.append(piece)
+                            _tipState.value = BuddyTipState.Streaming(acc.toString())
+                        }
+                    }
                 }
-                val text = response.text?.trim()
-                if (!text.isNullOrBlank()) {
+                val text = acc.toString().trim()
+                if (text.isNotBlank()) {
                     _tipState.value = BuddyTipState.Success(text, usedOfflineAi = false)
                 } else {
                     val offlineTip = OfflineBuddyIntelligence.routineTipOffline(childName, waterCount, movementCount)
@@ -1311,9 +1703,655 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun updateMessage(id: String, text: String, streaming: Boolean) {
+    fun createIllustratedStorybook(
+        ideaPrompt: String,
+        pageCount: Int,
+        artStyle: StorybookArtStyle,
+        childName: String,
+        mascot: MascotConfig,
+        onPersistBook: (GeneratedStorybook) -> Unit
+    ) {
+        val cleanIdea = ideaPrompt.trim()
+        if (cleanIdea.isBlank()) {
+            _storybookGenState.value = StorybookGenState.Error("Type a fun story idea or tap a starter chip first! 📖✨")
+            return
+        }
+        if (!isCloudAiAllowed()) {
+            _storybookGenState.value = StorybookGenState.Error(
+                cloudAiBlockedMessage("AI Storybook Creator") + " Saved books below still work 100% offline! 📖✨"
+            )
+            return
+        }
+        val clampedPages = pageCount.coerceIn(10, 20)
+        storybookJob?.cancel()
+        _storybookGenState.value = StorybookGenState.WritingScript(clampedPages, cleanIdea)
+
+        storybookJob = viewModelScope.launch {
+            try {
+                val safeChild = childName.trim().ifBlank { "Buddy" }
+                val outlinePrompt = "Write an illustrated children's storybook of EXACTLY $clampedPages pages for $safeChild (age 6-11) " +
+                    "starring their friendly ${mascot.species.title} mascot named ${mascot.name}. " +
+                    "Story idea: \"$cleanIdea\". " +
+                    "Requirements: Return a sweet title and EXACTLY $clampedPages sequential pages numbered 1 through $clampedPages. " +
+                    "Each page needs 2-3 warm, imaginative story sentences and a clear visual scene prompt featuring $safeChild and ${mascot.name} with zero text inside the illustration."
+
+                val response = withTimeout(60_000L) {
+                    storybookOutlineModel.generateContent(outlinePrompt)
+                }
+                val jsonText = response.text ?: throw IllegalStateException("Storybook script returned empty text.")
+                var book = parseStorybookOutlineJson(
+                    jsonText = jsonText,
+                    ideaPrompt = cleanIdea,
+                    targetPages = clampedPages,
+                    artStyle = artStyle,
+                    childName = safeChild,
+                    mascotName = mascot.name
+                )
+                onPersistBook(book)
+
+                book = illustrateBookPagesLoop(book = book, mascot = mascot, onlyMissingOrFailed = true, onPersistBook = onPersistBook)
+                _storybookGenState.value = StorybookGenState.Completed(book)
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Storybook script timed out", e)
+                _storybookGenState.value = StorybookGenState.Error(
+                    "Storybook writing timed out after 60 seconds. Please try again! ⏳"
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Storybook creation failed", e)
+                _storybookGenState.value = StorybookGenState.Error(
+                    e.localizedMessage ?: "Couldn't generate storybook right now."
+                )
+            }
+        }
+    }
+
+    fun finishRemainingStorybookPages(
+        book: GeneratedStorybook,
+        mascot: MascotConfig,
+        onPersistBook: (GeneratedStorybook) -> Unit
+    ) {
+        if (!isCloudAiAllowed()) {
+            _storybookGenState.value = StorybookGenState.Error(
+                cloudAiBlockedMessage("Storybook Painting") + " Saved pages still work offline! 🎨"
+            )
+            return
+        }
+        storybookJob?.cancel()
+        storybookJob = viewModelScope.launch {
+            try {
+                val updated = illustrateBookPagesLoop(
+                    book = book,
+                    mascot = mascot,
+                    onlyMissingOrFailed = true,
+                    onPersistBook = onPersistBook
+                )
+                _storybookGenState.value = StorybookGenState.Completed(updated)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Finish remaining storybook pages failed", e)
+                _storybookGenState.value = StorybookGenState.Error(
+                    e.localizedMessage ?: "Could not finish remaining illustrations."
+                )
+            }
+        }
+    }
+
+    fun retryStorybookPage(
+        book: GeneratedStorybook,
+        pageNumber: Int,
+        mascot: MascotConfig,
+        onPersistBook: (GeneratedStorybook) -> Unit
+    ) {
+        if (!isCloudAiAllowed()) {
+            _storybookGenState.value = StorybookGenState.Error(cloudAiBlockedMessage("Page Painting"))
+            return
+        }
+        storybookJob?.cancel()
+        storybookJob = viewModelScope.launch {
+            try {
+                val updated = illustrateSinglePage(book, pageNumber, mascot, onPersistBook)
+                _storybookGenState.value = StorybookGenState.Completed(updated)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Retry storybook page failed", e)
+                _storybookGenState.value = StorybookGenState.Error(
+                    e.localizedMessage ?: "Could not illustrate page $pageNumber."
+                )
+            }
+        }
+    }
+
+    private suspend fun illustrateBookPagesLoop(
+        book: GeneratedStorybook,
+        mascot: MascotConfig,
+        onlyMissingOrFailed: Boolean,
+        onPersistBook: (GeneratedStorybook) -> Unit
+    ): GeneratedStorybook {
+        var workingBook = book
+        val pagesToPaint = workingBook.pages.filter { page ->
+            !onlyMissingOrFailed || page.status != StorybookPageStatus.READY || page.localImagePath.isBlank()
+        }
+        for (page in pagesToPaint) {
+            workingBook = illustrateSinglePage(workingBook, page.pageNumber, mascot, onPersistBook)
+        }
+        return workingBook
+    }
+
+    private suspend fun illustrateSinglePage(
+        book: GeneratedStorybook,
+        pageNumber: Int,
+        mascot: MascotConfig,
+        onPersistBook: (GeneratedStorybook) -> Unit
+    ): GeneratedStorybook {
+        val target = book.pages.firstOrNull { it.pageNumber == pageNumber } ?: return book
+        val generatingBook = book.copy(
+            pages = book.pages.map { p ->
+                if (p.pageNumber == pageNumber) p.copy(status = StorybookPageStatus.GENERATING, errorNote = "") else p
+            }
+        )
+        _storybookGenState.value = StorybookGenState.Illustrating(
+            book = generatingBook,
+            activePageNumber = pageNumber,
+            totalPages = generatingBook.pages.size
+        )
+
+        var generatedBitmap: Bitmap? = null
+        return try {
+            val prompt = buildStorybookPageImagePrompt(book = generatingBook, page = target, mascot = mascot)
+            val response = withTimeout(60_000L) {
+                mascotImageModel.generateContent(prompt)
+            }
+            generatedBitmap = response.candidates
+                .firstOrNull()
+                ?.content
+                ?.parts
+                ?.filterIsInstance<ImagePart>()
+                ?.firstOrNull()
+                ?.image
+
+            val readyBook = if (generatedBitmap != null) {
+                val savedPath = withContext(Dispatchers.IO) {
+                    StorybookStorageAndPdf.savePageBitmap(appContext, generatingBook.id, pageNumber, generatedBitmap)
+                }
+                generatingBook.copy(
+                    pages = generatingBook.pages.map { p ->
+                        if (p.pageNumber == pageNumber) {
+                            p.copy(localImagePath = savedPath, status = StorybookPageStatus.READY, errorNote = "")
+                        } else p
+                    }
+                )
+            } else {
+                generatingBook.copy(
+                    pages = generatingBook.pages.map { p ->
+                        if (p.pageNumber == pageNumber) {
+                            p.copy(status = StorybookPageStatus.FAILED, errorNote = "No image returned for page $pageNumber.")
+                        } else p
+                    }
+                )
+            }
+            onPersistBook(readyBook)
+            readyBook
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Storybook page $pageNumber timed out", e)
+            val failedBook = generatingBook.copy(
+                pages = generatingBook.pages.map { p ->
+                    if (p.pageNumber == pageNumber) {
+                        p.copy(status = StorybookPageStatus.FAILED, errorNote = "Timed out after 60s. Tap Retry!")
+                    } else p
+                }
+            )
+            onPersistBook(failedBook)
+            failedBook
+        } catch (e: QuotaExceededException) {
+            Log.e(TAG, "Storybook page $pageNumber quota exceeded", e)
+            val failedBook = generatingBook.copy(
+                pages = generatingBook.pages.map { p ->
+                    if (p.pageNumber == pageNumber) {
+                        p.copy(status = StorybookPageStatus.FAILED, errorNote = "Image rate limit reached. Try again soon!")
+                    } else p
+                }
+            )
+            onPersistBook(failedBook)
+            failedBook
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Storybook page $pageNumber generation error", e)
+            val failedBook = generatingBook.copy(
+                pages = generatingBook.pages.map { p ->
+                    if (p.pageNumber == pageNumber) {
+                        p.copy(
+                            status = StorybookPageStatus.FAILED,
+                            errorNote = e.localizedMessage ?: "Couldn't paint page $pageNumber."
+                        )
+                    } else p
+                }
+            )
+            onPersistBook(failedBook)
+            failedBook
+        } finally {
+            runCatching {
+                if (generatedBitmap != null && !generatedBitmap.isRecycled) generatedBitmap.recycle()
+            }
+        }
+    }
+
+    fun transcribeRecordedAudio(
+        filePath: String,
+        target: AudioTranscribeTarget
+    ) {
+        val file = File(filePath)
+        if (!file.exists() || file.length() <= 0L) {
+            runCatching { file.delete() }
+            _audioTranscribeState.value = AudioTranscribeUiState.Error(
+                target,
+                "No voice audio captured. Hold or tap the mic button cleanly and speak! 🎙️"
+            )
+            return
+        }
+        if (!isCloudAiAllowed()) {
+            runCatching { file.delete() }
+            _audioTranscribeState.value = AudioTranscribeUiState.Error(
+                target,
+                cloudAiBlockedMessage("Wi-Fi Voice Transcription")
+            )
+            return
+        }
+        audioTxJob?.cancel()
+        _audioTranscribeState.value = AudioTranscribeUiState.Transcribing(target)
+        audioTxJob = viewModelScope.launch {
+            try {
+                val audioBytes = withContext(Dispatchers.IO) { file.readBytes() }
+                if (audioBytes.size > MAX_DOC_BYTES) {
+                    _audioTranscribeState.value = AudioTranscribeUiState.Error(
+                        target,
+                        "Voice clip was too long. Please keep recordings under 45 seconds! 🎙️"
+                    )
+                    return@launch
+                }
+                val response = withTimeout(25_000L) {
+                    audioTranscriptorModel.generateContent(
+                        content {
+                            inlineData(audioBytes, "audio/mp4")
+                            text("Transcribe the spoken audio cleanly into plain text without commentary or quotes.")
+                        }
+                    )
+                }
+                val transcript = response.text.orEmpty().trim()
+                if (transcript.isNotBlank()) {
+                    _audioTranscribeState.value = AudioTranscribeUiState.Success(target, transcript)
+                } else {
+                    _audioTranscribeState.value = AudioTranscribeUiState.Error(
+                        target,
+                        "Couldn't hear any words clearly—please try speaking closer to the mic! 🎙️"
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Audio transcription timed out", e)
+                _audioTranscribeState.value = AudioTranscribeUiState.Error(
+                    target,
+                    "Voice transcription timed out. Please try again on Wi-Fi!"
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Audio transcription failed", e)
+                _audioTranscribeState.value = AudioTranscribeUiState.Error(
+                    target,
+                    e.localizedMessage ?: "Couldn't transcribe audio right now."
+                )
+            } finally {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
+    fun generateOrEditArtwork(
+        sourceImageUri: Uri?,
+        prompt: String,
+        isEditMode: Boolean
+    ) {
+        if (_artworkStudioState.value is ArtworkStudioUiState.Generating) return
+        val cleanPrompt = prompt.trim()
+        if (cleanPrompt.isBlank()) {
+            _artworkStudioState.value = ArtworkStudioUiState.Error(
+                "Describe the artwork or edit you'd like to paint first! 🎨✨"
+            )
+            return
+        }
+        if (isEditMode && sourceImageUri == null) {
+            _artworkStudioState.value = ArtworkStudioUiState.Error(
+                "Pick a photo to edit, or switch to Create New mode! 🖼️"
+            )
+            return
+        }
+        if (!isCloudAiAllowed()) {
+            _artworkStudioState.value = ArtworkStudioUiState.Error(
+                cloudAiBlockedMessage("Custom AI Artwork Studio 🎨")
+            )
+            return
+        }
+
+        artworkJob?.cancel()
+        _artworkStudioState.value = ArtworkStudioUiState.Generating
+        artworkJob = viewModelScope.launch {
+            var inputBitmap: Bitmap? = null
+            var generatedBitmap: Bitmap? = null
+            try {
+                if (sourceImageUri != null) {
+                    inputBitmap = withContext(Dispatchers.IO) {
+                        decodeAndScaleUriBitmap(sourceImageUri, maxDim = 768)
+                    }
+                    if (inputBitmap == null) {
+                        _artworkStudioState.value = ArtworkStudioUiState.Error(
+                            "Couldn't load the selected picture. Please pick another image! 🖼️"
+                        )
+                        return@launch
+                    }
+                }
+                val finalPrompt = if (inputBitmap != null) {
+                    "Kid-friendly, warm, cheerful creative illustration edit. Transform or edit the attached image according to this instruction: $cleanPrompt. Zero text or watermarks unless requested."
+                } else {
+                    "Kid-friendly, joyful, richly detailed picture-book illustration: $cleanPrompt. Warm vibrant lighting, wholesome style, zero watermarks."
+                }
+                val response = withTimeout(60_000L) {
+                    mascotImageModel.generateContent(
+                        content {
+                            if (inputBitmap != null) image(inputBitmap)
+                            text(finalPrompt)
+                        }
+                    )
+                }
+                generatedBitmap = response.candidates
+                    .firstOrNull()
+                    ?.content
+                    ?.parts
+                    ?.filterIsInstance<ImagePart>()
+                    ?.firstOrNull()
+                    ?.image
+
+                if (generatedBitmap == null) {
+                    _artworkStudioState.value = ArtworkStudioUiState.Error(
+                        "No image was returned by Gemini Nano Banana 2.1. Try tweaking your prompt! 🎨"
+                    )
+                    return@launch
+                }
+
+                val savedPath = withContext(Dispatchers.IO) {
+                    saveStudioArtworkBitmap(generatedBitmap)
+                }
+                _artworkStudioState.value = ArtworkStudioUiState.Success(savedPath, cleanPrompt)
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Artwork generation timed out", e)
+                _artworkStudioState.value = ArtworkStudioUiState.Error(
+                    "Artwork generation timed out after 60 seconds. Please try again! ⏳"
+                )
+            } catch (e: QuotaExceededException) {
+                Log.e(TAG, "Artwork quota exceeded", e)
+                _artworkStudioState.value = ArtworkStudioUiState.Error(
+                    "Image generation rate limit reached. Try again in a moment!"
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Artwork generation failed", e)
+                _artworkStudioState.value = ArtworkStudioUiState.Error(
+                    e.localizedMessage ?: "Couldn't generate artwork right now."
+                )
+            } finally {
+                runCatching { inputBitmap?.let { if (!it.isRecycled) it.recycle() } }
+                runCatching { generatedBitmap?.let { if (!it.isRecycled) it.recycle() } }
+            }
+        }
+    }
+
+    private fun saveStudioArtworkBitmap(bitmap: Bitmap): String {
+        val dir = File(appContext.filesDir, "artwork").apply { mkdirs() }
+        // Keep up to the 6 newest studio artworks so app storage stays lightweight
+        dir.listFiles()
+            ?.sortedByDescending { it.lastModified() }
+            ?.drop(5)
+            ?.forEach { runCatching { it.delete() } }
+        val outFile = File(dir, "art_${System.currentTimeMillis()}.png")
+        FileOutputStream(outFile).use { fos ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
+        }
+        return outFile.absolutePath
+    }
+
+    fun shareArtworkFile(imagePath: String) {
+        val file = File(imagePath)
+        if (!file.exists()) return
+        runCatching {
+            val uri = FileProvider.getUriForFile(
+                appContext,
+                "${appContext.packageName}.fileprovider",
+                file
+            )
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(shareIntent, "Share LifeBuddy Artwork 🎨").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appContext.startActivity(chooser)
+        }.onFailure {
+            Log.e(TAG, "Failed to share artwork", it)
+        }
+    }
+
+    fun analyzeHomeworkDocument(
+        documentUri: Uri?,
+        mimeType: String,
+        fileName: String,
+        instructionPrompt: String,
+        childName: String,
+        useLiveSearch: Boolean
+    ) {
+        val cleanPrompt = instructionPrompt.trim()
+        if (documentUri == null && cleanPrompt.isBlank()) {
+            _docHelperState.value = DocHelperUiState.Error(
+                "Pick a PDF, text note, or homework photo—or type a learning question first! 📄✨"
+            )
+            return
+        }
+        if (!isCloudAiAllowed()) {
+            _docHelperState.value = DocHelperUiState.Error(
+                cloudAiBlockedMessage("Homework & Doc Helper 📄")
+            )
+            return
+        }
+
+        docHelperJob?.cancel()
+        _docHelperState.value = DocHelperUiState.Loading
+        docHelperJob = viewModelScope.launch {
+            var docImageBitmap: Bitmap? = null
+            try {
+                var rawBytes: ByteArray? = null
+                var plainTextExcerpt: String? = null
+                val lowerMime = mimeType.lowercase()
+
+                if (documentUri != null) {
+                    if (lowerMime.startsWith("image/")) {
+                        docImageBitmap = withContext(Dispatchers.IO) {
+                            decodeAndScaleUriBitmap(documentUri, maxDim = 1024)
+                        }
+                        if (docImageBitmap == null) {
+                            _docHelperState.value = DocHelperUiState.Error(
+                                "Couldn't read that homework image. Please try another photo! 🖼️"
+                            )
+                            return@launch
+                        }
+                    } else {
+                        rawBytes = withContext(Dispatchers.IO) {
+                            appContext.contentResolver.openInputStream(documentUri)?.use { it.readBytes() }
+                        }
+                        if (rawBytes == null || rawBytes.isEmpty()) {
+                            _docHelperState.value = DocHelperUiState.Error(
+                                "Couldn't read \"$fileName\". Please try picking the file again!"
+                            )
+                            return@launch
+                        }
+                        if (rawBytes.size > MAX_DOC_BYTES) {
+                            _docHelperState.value = DocHelperUiState.Error(
+                                "\"$fileName\" is larger than 15 MB. Please choose a smaller PDF or document!"
+                            )
+                            return@launch
+                        }
+                        if (lowerMime.startsWith("text/")) {
+                            plainTextExcerpt = rawBytes.toString(Charsets.UTF_8).take(24_000)
+                        }
+                    }
+                }
+
+                val safeChild = childName.trim().ifBlank { "Buddy" }
+                val effectivePrompt = buildString {
+                    append("Student name: $safeChild (ages 6-12). ")
+                    if (useLiveSearch) {
+                        append("Use Google Search grounding to check up-to-date facts if helpful. ")
+                    }
+                    if (!plainTextExcerpt.isNullOrBlank()) {
+                        append("Document title: $fileName\nDocument text:\n$plainTextExcerpt\n\n")
+                    } else if (documentUri != null) {
+                        append("Document attached: $fileName. ")
+                    }
+                    append(cleanPrompt.ifBlank { DocTaskPreset.EXPLAIN_SIMPLY.instruction })
+                }
+
+                val primary = if (useLiveSearch) primarySearchModel else primaryDocModel
+                val fallback = if (useLiveSearch) fallbackSearchModel else fallbackDocModel
+
+                val (finalText, sources, searchHtml) = runWithFallback(primary, fallback) { activeModel ->
+                    val acc = StringBuilder()
+                    var latestSources: List<GroundingSource> = emptyList()
+                    var latestSearchHtml: String? = null
+                    val requestContent = content {
+                        if (docImageBitmap != null) {
+                            image(docImageBitmap)
+                        } else if (rawBytes != null && plainTextExcerpt == null) {
+                            inlineData(rawBytes, mimeType.ifBlank { "application/pdf" })
+                        }
+                        text(effectivePrompt)
+                    }
+                    activeModel.generateContentStream(requestContent).collect { chunk ->
+                        val delta = chunk.text.orEmpty()
+                        if (delta.isNotEmpty()) {
+                            acc.append(delta)
+                            _docHelperState.value = DocHelperUiState.Streaming(acc.toString())
+                        }
+                        if (useLiveSearch) {
+                            val (s, h) = extractGroundingInfo(chunk)
+                            if (s.isNotEmpty()) latestSources = s
+                            if (!h.isNullOrBlank()) latestSearchHtml = h
+                        }
+                    }
+                    Triple(acc.toString().trim(), latestSources, latestSearchHtml)
+                }
+
+                if (finalText.isNotBlank()) {
+                    _docHelperState.value = DocHelperUiState.Success(
+                        text = finalText,
+                        fileName = fileName.ifBlank { "Question" },
+                        sources = sources,
+                        searchEntryHtml = searchHtml
+                    )
+                } else {
+                    _docHelperState.value = DocHelperUiState.Error(
+                        "LifeBuddy couldn't read clear notes from that prompt—try a clearer photo or question!"
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Document helper timed out", e)
+                _docHelperState.value = DocHelperUiState.Error(
+                    "Document helper timed out. Please try a shorter file or retry on Wi-Fi!"
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Document helper failed", e)
+                _docHelperState.value = DocHelperUiState.Error(
+                    e.localizedMessage ?: "Couldn't analyze that document right now."
+                )
+            } finally {
+                runCatching { docImageBitmap?.let { if (!it.isRecycled) it.recycle() } }
+            }
+        }
+    }
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    private suspend fun <T> runWithFallback(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        block: suspend (GenerativeModel) -> T
+    ): T {
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; failing over to Flash-Lite", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(TAG, "Primary model hit transient failure; failing over to Flash-Lite", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+    }
+
+    private fun extractGroundingInfo(response: GenerateContentResponse): Pair<List<GroundingSource>, String?> {
+        val metadata = response.candidates.firstOrNull()?.groundingMetadata ?: return emptyList<GroundingSource>() to null
+        val sources = metadata.groundingChunks
+            .mapNotNull { chunk ->
+                val web = chunk.web ?: return@mapNotNull null
+                val url = web.uri?.trim().orEmpty()
+                if (!url.startsWith("http")) return@mapNotNull null
+                val title = web.title?.trim().orEmpty().ifBlank { url }
+                GroundingSource(title = title, url = url)
+            }
+            .distinctBy { it.url }
+            .take(5)
+        val renderedEntry = metadata.searchEntryPoint?.renderedContent?.takeIf { it.isNotBlank() }
+        return sources to renderedEntry
+    }
+
+    private fun updateMessage(
+        id: String,
+        text: String,
+        streaming: Boolean,
+        sources: List<GroundingSource> = emptyList(),
+        searchEntryHtml: String? = null
+    ) {
         _messages.value = _messages.value.map { msg ->
-            if (msg.id == id) msg.copy(text = text, isStreaming = streaming) else msg
+            if (msg.id == id) {
+                msg.copy(
+                    text = text,
+                    isStreaming = streaming,
+                    sources = if (sources.isNotEmpty()) sources else msg.sources,
+                    searchEntryHtml = searchEntryHtml ?: msg.searchEntryHtml
+                )
+            } else msg
         }
     }
 
@@ -1338,6 +2376,22 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
     companion object {
         private const val TAG = "BuddyAiViewModel"
         private const val MAX_VIDEO_BYTES = 18 * 1024 * 1024
+        private const val MAX_DOC_BYTES = 15 * 1024 * 1024
+        private const val PRIMARY_TIMEOUT_MS = 25_000L
+        private const val FALLBACK_TIMEOUT_MS = 35_000L
+        private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+        private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+        private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+            "unavailable",
+            "overloaded",
+            "high demand",
+            "resource exhausted",
+            "resource_exhausted",
+            "quota",
+            "rate limit",
+            "too many requests",
+            "deadline exceeded"
+        )
 
         fun scaleBitmapToMaxDim(bitmap: Bitmap, maxDim: Int = 768): Bitmap {
             val w = bitmap.width
@@ -1423,6 +2477,100 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                 DuplicateMatchType.NONE ->
                     "Grab a fresh full glass of water and record a new live clip! 💧"
             }
+        }
+
+        fun friendlyDuplicatePhotoMessage(matchType: DuplicateMatchType): String {
+            return when (matchType) {
+                DuplicateMatchType.EXACT_FILE ->
+                    "Oops! That exact cup picture was already verified earlier 📸💧 Snap a fresh photo of your glass today!"
+                DuplicateMatchType.VISUAL_SIMILARITY ->
+                    "Whoa, that cup picture looks almost identical to one we already counted 📸✨ Pour fresh water and take a new angle!"
+                DuplicateMatchType.NONE ->
+                    "Snap a fresh live photo of your cup of water! 📸💧"
+            }
+        }
+
+        fun friendlyDuplicateActivityMessage(matchType: DuplicateMatchType): String {
+            return when (matchType) {
+                DuplicateMatchType.EXACT_FILE ->
+                    "Hold on, buddy! That exact activity clip was already used for a screen reset 🎬🌱 Record a fresh 5–15 second move break right now!"
+                DuplicateMatchType.VISUAL_SIMILARITY ->
+                    "Nice try! That clip looks just like an activity video we already celebrated 🏃✨ Record a new live activity to earn your reset!"
+                DuplicateMatchType.NONE ->
+                    "Record a fresh short clip of your healthy break activity! 🎬"
+            }
+        }
+
+        fun buildStorybookPageImagePrompt(
+            book: GeneratedStorybook,
+            page: StorybookPage,
+            mascot: MascotConfig
+        ): String {
+            return "Children's picture-book illustration, ${book.artStyle.promptHint}. " +
+                "Main characters: ${book.childName} (a cheerful kid) and ${mascot.name} (an adorable ${mascot.species.title} with ${mascot.accessory.title.lowercase()}). " +
+                "Scene for page ${page.pageNumber} of ${book.pages.size}: ${page.illustrationPrompt}. " +
+                "Cozy, joyful, kid-safe composition, warm expressive lighting, zero text, zero letters, zero watermarks."
+        }
+
+        fun parseStorybookOutlineJson(
+            jsonText: String,
+            ideaPrompt: String,
+            targetPages: Int,
+            artStyle: StorybookArtStyle,
+            childName: String,
+            mascotName: String,
+            nowMillis: Long = System.currentTimeMillis()
+        ): GeneratedStorybook {
+            val obj = JSONObject(jsonText)
+            val title = obj.optString("title", "Cozy Adventure").trim().ifBlank { "Cozy Adventure" }
+            val arr = obj.optJSONArray("pages")
+            val parsedPages = buildList {
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val p = arr.getJSONObject(i)
+                        val text = p.optString("narrationText", "").trim()
+                        val imgPrompt = p.optString("illustrationPrompt", "").trim()
+                        if (text.isNotBlank()) {
+                            add(
+                                StorybookPage(
+                                    pageNumber = size + 1,
+                                    narrationText = text,
+                                    illustrationPrompt = imgPrompt.ifBlank { "$childName and $mascotName on page ${size + 1}: $text" },
+                                    status = StorybookPageStatus.PENDING
+                                )
+                            )
+                        }
+                    }
+                }
+            }.take(20)
+            val safePages = if (parsedPages.size >= 10) {
+                parsedPages
+            } else {
+                val padded = parsedPages.toMutableList()
+                while (padded.size < targetPages.coerceIn(10, 20)) {
+                    val num = padded.size + 1
+                    padded.add(
+                        StorybookPage(
+                            pageNumber = num,
+                            narrationText = "$childName and $mascotName smiled together as their cozy adventure continued on page $num!",
+                            illustrationPrompt = "$childName and $mascotName smiling together in a cozy sunlit scene continuing: $ideaPrompt",
+                            status = StorybookPageStatus.PENDING
+                        )
+                    )
+                }
+                padded
+            }
+            return GeneratedStorybook(
+                id = "book_$nowMillis",
+                title = title,
+                ideaPrompt = ideaPrompt,
+                artStyle = artStyle,
+                targetPageCount = safePages.size,
+                childName = childName,
+                mascotName = mascotName,
+                createdAtMillis = nowMillis,
+                pages = safePages
+            )
         }
     }
 }

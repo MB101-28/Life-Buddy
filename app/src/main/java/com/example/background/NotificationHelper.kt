@@ -245,6 +245,50 @@ object NotificationHelper {
         }
     }
 
+    fun showBedtimeWarningNotification(
+        context: Context,
+        config: SleepLockConfig
+    ) {
+        ensureChannels(context)
+        if (!hasNotificationPermission(context)) return
+
+        val notifId = AlarmScheduler.stableRequestCode(AlarmScheduler.SLEEP_LOCK_WARNING_ID)
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(MainActivity.EXTRA_NAV_ROUTE, "bedtime")
+        }
+        val openPending = PendingIntent.getActivity(
+            context,
+            notifId + 26000,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val body = "Wind-down time! Sleep Lock starts at ${config.formattedStartTime()}. Tap for cozy sleep sounds & stories 🌙🎧"
+        val builder = NotificationCompat.Builder(context, CHANNEL_BEDTIME)
+            .setSmallIcon(R.drawable.ic_lifebuddy_icon)
+            .setContentTitle("⏳ 30 Minutes Until Sleep Lock")
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(openPending)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .addAction(0, "Open Bedtime Prep 🌙", openPending)
+
+        triggerGentleVibration(context, isAlarm = false)
+
+        try {
+            NotificationManagerCompat.from(context).notify(notifId, builder.build())
+        } catch (_: SecurityException) {
+            // Permission may have been revoked between check and notify
+        }
+    }
+
+    fun cancelBedtimeWarningNotification(context: Context) {
+        val notifId = AlarmScheduler.stableRequestCode(AlarmScheduler.SLEEP_LOCK_WARNING_ID)
+        NotificationManagerCompat.from(context).cancel(notifId)
+    }
+
     fun cancelSleepLockNotification(context: Context) {
         val notifId = AlarmScheduler.stableRequestCode(AlarmScheduler.SLEEP_LOCK_START_ID)
         NotificationManagerCompat.from(context).cancel(notifId)

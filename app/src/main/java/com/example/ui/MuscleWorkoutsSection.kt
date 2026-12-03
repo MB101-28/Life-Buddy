@@ -292,6 +292,19 @@ fun MuscleWorkoutGuideSection(
                             Text("Thinking of beginner ${coachState.muscleGroup.title} tips...")
                         }
                     }
+                    is MuscleCoachState.Streaming -> {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "${coachState.answer} ⚡",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                    }
                     is MuscleCoachState.Success -> {
                         Surface(
                             shape = RoundedCornerShape(16.dp),

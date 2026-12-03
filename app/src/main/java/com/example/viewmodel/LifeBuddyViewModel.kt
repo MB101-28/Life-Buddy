@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import android.app.PendingIntent
 import android.content.Context
 import android.os.Build
 import android.os.PowerManager
@@ -8,31 +9,107 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.OfflineBuddyIntelligence
+import com.example.audio.SleepAudioEngine
+import com.example.audio.SleepAudioPlaybackState
 import com.example.background.AlarmScheduler
 import com.example.background.MaintenanceWorker
 import com.example.background.NotificationHelper
+import com.example.data.ConnectivityStatus
 import com.example.data.LifeBuddyRepository
 import com.example.data.LocalPreferencesStore
 import com.example.data.NetworkMonitor
 import com.example.data.PhotoPrivacyManager
+import com.example.data.StorybookStorageAndPdf
+import com.example.email.EmailSendResult
+import com.example.email.GuardianEmailSender
 import com.example.model.AchievementBadge
+import com.example.model.BedtimeStory
+import com.example.model.BuddyRewardItem
 import com.example.model.CheckInPhotoRecord
+import com.example.model.CozyRoomState
+import com.example.model.DEFAULT_KID_ID
+import com.example.model.DEFAULT_STARTER_RUG_ID
 import com.example.model.DailyHabitLog
+import com.example.model.DailyQuest
 import com.example.model.DailyScreenTimeState
+import com.example.model.DreamCheckInEntry
+import com.example.model.FamilyKidProfile
+import com.example.model.FamilyLeaderboardEntry
+import com.example.model.FamilyRegistry
+import com.example.model.FontScaleLevel
+import com.example.model.GeneratedStorybook
+import com.example.model.HabitIntegrityState
+import com.example.model.HabitLockdownConfig
+import com.example.model.HabitLockdownState
+import com.example.model.QuickHabitKind
+import com.example.model.evaluateHabitClockIntegrity
+import com.example.model.evaluateQuickHabitClaim
 import com.example.model.MAX_DAILY_SCREEN_TIME_MINUTES
+import com.example.model.MascotAccessory
+import com.example.model.MascotBondState
 import com.example.model.MascotConfig
+import com.example.model.MascotHabitat
+import com.example.model.MascotInventory
+import com.example.model.MascotOutfit
+import com.example.model.MascotPetPal
+import com.example.model.MascotRoomDecor
+import com.example.model.MascotRoomEffect
+import com.example.model.MascotTreat
+import com.example.model.MetricType
+import com.example.model.MorningMood
+import com.example.model.MorningSummaryState
+import com.example.model.RoomFurnitureItem
+import com.example.model.RoomViewMode
 import com.example.model.RoutineCategory
 import com.example.model.RoutineTask
 import com.example.model.ScheduleItem
 import com.example.model.ScheduleType
 import com.example.model.ScreenResetActivity
+import com.example.model.SleepAmbientTrack
 import com.example.model.SleepLockAnchor
 import com.example.model.SleepLockConfig
+import com.example.model.SleepTimerOption
 import com.example.model.SoundType
+import com.example.model.StarEarnReason
+import com.example.model.StarRewardsState
+import com.example.model.StoryVoiceCadence
+import com.example.model.StreakState
 import com.example.model.SystemHealthSnapshot
+import com.example.model.TamperEvent
+import com.example.model.TamperEventType
 import com.example.model.UserProfile
+import com.example.model.WidgetSnapshotData
+import com.example.model.WidgetStyleConfig
+import com.example.model.applyMascotPet
+import com.example.model.applyMascotTreat
+import com.example.model.applyStarEarn
+import com.example.model.bringPlacedFurnitureToFront
+import com.example.model.buyOrPlaceRoomFurniture
+import com.example.model.claimDailyQuestReward
+import com.example.model.evaluateBedtimeWarningWindow
+import com.example.model.evaluateDailyStreakRollover
+import com.example.model.evaluateMissedCheckInLockdown
 import com.example.model.evaluateSleepLockSecure
 import com.example.model.evaluateSleepLockWindow
+import com.example.model.generateSixDigitLockdownCode
+import com.example.model.isValidEmailFormat
+import com.example.model.mergeCozyRoomCatalog
+import com.example.model.movePlacedRoomFurniture
+import com.example.model.purchaseAndEquipAccessory
+import com.example.model.purchaseAndEquipHabitat
+import com.example.model.purchaseAndEquipOutfit
+import com.example.model.purchaseAndEquipPetPal
+import com.example.model.purchaseAndEquipRoomDecor
+import com.example.model.purchaseAndEquipRoomEffect
+import com.example.model.purchaseFreezeShield
+import com.example.model.recordStreakGoalMet
+import com.example.model.refreshDailyTreatTokensIfNeeded
+import com.example.model.sha256Hex
+import com.example.model.stowPlacedFurniture
+import com.example.model.syncDailyQuestsProgress
+import com.example.model.togglePlacedFurnitureFlip
+import com.example.model.verifyLockdownPasscode
+import com.example.widget.LifeBuddyWidgetUpdater
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -49,6 +126,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
@@ -64,12 +144,29 @@ class LifeBuddyViewModel(
     private val appContext: Context,
     private val currentUserId: String,
     private val displayName: String?,
-    val isGuestMode: Boolean = false
+    val isGuestMode: Boolean = false,
+    private val signedInEmail: String? = null
 ) : ViewModel() {
 
     private val networkMonitor = NetworkMonitor(appContext)
     val isOnline: StateFlow<Boolean> = networkMonitor.isOnlineFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), networkMonitor.isOnlineNow())
+
+    val connectivityStatus: StateFlow<ConnectivityStatus> = networkMonitor
+        .connectivityStatusFlow(localStore.allowMobileDataForAiFlow)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000L),
+            ConnectivityStatus(
+                tier = networkMonitor.currentConnectivityTier(),
+                allowMobileDataForAi = false
+            )
+        )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val habitIntegrityState: StateFlow<HabitIntegrityState> = localStore.activeKidIdFlow
+        .flatMapLatest { kidId -> localStore.kidHabitIntegrityFlow(kidId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), HabitIntegrityState())
 
     private val _previewProfile = MutableStateFlow<UserProfile?>(null)
     val previewProfile: StateFlow<UserProfile?> = _previewProfile.asStateFlow()
@@ -104,7 +201,18 @@ class LifeBuddyViewModel(
     val activeWaterPasscode: StateFlow<String?> = localStore.activeWaterPasscodeFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
 
-    val screenTimeState: StateFlow<DailyScreenTimeState> = localStore.screenTimeFlow
+    val familyRegistry: StateFlow<FamilyRegistry> = localStore.familyRegistryFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), FamilyRegistry())
+
+    val activeKidId: StateFlow<String> = localStore.activeKidIdFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), DEFAULT_KID_ID)
+
+    val familyLeaderboard: StateFlow<List<FamilyLeaderboardEntry>> = localStore.familyLeaderboardFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val screenTimeState: StateFlow<DailyScreenTimeState> = localStore.activeKidIdFlow
+        .flatMapLatest { kidId -> localStore.kidScreenTimeFlow(kidId) }
         .stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5000L),
@@ -115,8 +223,87 @@ class LifeBuddyViewModel(
             )
         )
 
-    val mascotConfig: StateFlow<MascotConfig> = localStore.mascotConfigFlow
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val mascotConfig: StateFlow<MascotConfig> = localStore.activeKidIdFlow
+        .flatMapLatest { kidId -> localStore.kidMascotConfigFlow(kidId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), MascotConfig())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val mascotInventory: StateFlow<MascotInventory> = localStore.activeKidIdFlow
+        .flatMapLatest { kidId -> localStore.kidMascotInventoryFlow(kidId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), MascotInventory())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val mascotBondState: StateFlow<MascotBondState> = localStore.activeKidIdFlow
+        .flatMapLatest { kidId -> localStore.kidMascotBondFlow(kidId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), MascotBondState())
+
+    private val _isRoomCatalogSyncing = MutableStateFlow(false)
+    val isRoomCatalogSyncing: StateFlow<Boolean> = _isRoomCatalogSyncing.asStateFlow()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val cozyRoomState: StateFlow<CozyRoomState> = localStore.activeKidIdFlow.flatMapLatest { kidId ->
+        if (isGuestMode || kidId != DEFAULT_KID_ID) {
+            localStore.kidCozyRoomStateFlow(kidId)
+        } else {
+            isOnline.flatMapLatest { online ->
+                if (!online) {
+                    localStore.kidCozyRoomStateFlow(DEFAULT_KID_ID)
+                } else {
+                    repository.observeCozyRoom(currentUserId)
+                        .flatMapLatest { remote ->
+                            if (remote != null) {
+                                viewModelScope.launch {
+                                    localStore.saveKidCozyRoomState(DEFAULT_KID_ID, remote)
+                                }
+                                kotlinx.coroutines.flow.flowOf(remote)
+                            } else {
+                                localStore.kidCozyRoomStateFlow(DEFAULT_KID_ID)
+                            }
+                        }
+                        .catch { error ->
+                            val firestoreError = unwrapFirestoreError(error)
+                            if (firestoreError == null && error is CancellationException) throw error
+                            Log.w(TAG, "Error observing cozyRoom, falling back to cache", firestoreError ?: error)
+                            emitAll(localStore.kidCozyRoomStateFlow(DEFAULT_KID_ID))
+                        }
+                }
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), CozyRoomState())
+
+    val roomCatalogItems: StateFlow<List<RoomFurnitureItem>> = combine(
+        isOnline,
+        localStore.cachedOnlineRoomCatalogFlow,
+        cozyRoomState
+    ) { online, cachedOnline, room ->
+        mergeCozyRoomCatalog(
+            isOnline = online,
+            cachedOnlineItems = cachedOnline,
+            ownedItemIds = room.ownedItemIds
+        )
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000L),
+        mergeCozyRoomCatalog(
+            isOnline = false,
+            cachedOnlineItems = emptyList(),
+            ownedItemIds = setOf(DEFAULT_STARTER_RUG_ID)
+        )
+    )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val storybooks: StateFlow<List<GeneratedStorybook>> = localStore.activeKidIdFlow
+        .flatMapLatest { kidId -> localStore.kidStorybooksFlow(kidId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val voiceCheerEnabled: StateFlow<Boolean> = localStore.activeKidIdFlow
+        .flatMapLatest { kidId -> localStore.kidVoiceCheerFlow(kidId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), true)
+
+    private val sleepAudioEngine = SleepAudioEngine(appContext)
+    val sleepAudioState: StateFlow<SleepAudioPlaybackState> = sleepAudioEngine.state
 
     val sleepLockConfig: StateFlow<SleepLockConfig> = localStore.sleepLockConfigFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), SleepLockConfig())
@@ -125,179 +312,255 @@ class LifeBuddyViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), SleepLockAnchor())
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val profileState: StateFlow<UiState<UserProfile>> = if (isGuestMode) {
-        localStore.guestProfileFlow
-            .map<UserProfile, UiState<UserProfile>> { UiState.Success(it) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
-    } else {
-        isOnline.flatMapLatest { online ->
-            if (!online) {
-                localStore.cachedProfileFlow(currentUserId, displayName ?: "Buddy")
-                    .map<UserProfile, UiState<UserProfile>> { UiState.Success(it) }
-            } else {
-                repository.observeUserProfile(currentUserId)
-                    .map<UserProfile?, UiState<UserProfile>> { profile ->
-                        val resolved = profile ?: LocalPreferencesStore.defaultProfile(currentUserId, displayName ?: "Buddy")
-                        viewModelScope.launch { localStore.saveCachedProfile(resolved) }
-                        UiState.Success(resolved)
-                    }
-                    .catch { error ->
-                        val firestoreError = unwrapFirestoreError(error)
-                        if (firestoreError == null && error is CancellationException) throw error
-                        val root = firestoreError ?: error
-                        Log.w(TAG, "Error observing profile, falling back to cache", root)
-                        emitAll(
-                            localStore.cachedProfileFlow(currentUserId, displayName ?: "Buddy")
-                                .map { UiState.Success(it) }
-                        )
-                    }
-            }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
-    }
+    val starRewardsState: StateFlow<StarRewardsState> = localStore.activeKidIdFlow
+        .flatMapLatest { kidId -> localStore.kidStarRewardsFlow(kidId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), StarRewardsState())
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val schedulesState: StateFlow<UiState<List<ScheduleItem>>> = if (isGuestMode) {
-        localStore.guestSchedulesFlow
-            .map<List<ScheduleItem>, UiState<List<ScheduleItem>>> { list ->
-                viewModelScope.launch {
-                    alarmScheduler.rescheduleAll(list)
-                    refreshSystemHealth(list)
+    val streakState: StateFlow<StreakState> = localStore.activeKidIdFlow
+        .flatMapLatest { kidId -> localStore.kidStreakStateFlow(kidId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), StreakState())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val dailyQuests: StateFlow<List<DailyQuest>> = localStore.activeKidIdFlow
+        .flatMapLatest { kidId -> localStore.kidDailyQuestsFlow(kidId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val morningSummary: StateFlow<MorningSummaryState> = localStore.activeKidIdFlow
+        .flatMapLatest { kidId -> localStore.kidMorningSummaryFlow(kidId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), MorningSummaryState())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val dreamEntries: StateFlow<List<DreamCheckInEntry>> = localStore.activeKidIdFlow
+        .flatMapLatest { kidId -> localStore.kidDreamEntriesFlow(kidId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val habitLockdownConfig: StateFlow<HabitLockdownConfig> = localStore.habitLockdownConfigFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), HabitLockdownConfig())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val habitLockdownState: StateFlow<HabitLockdownState> = localStore.activeKidIdFlow
+        .flatMapLatest { kidId -> localStore.kidHabitLockdownStateFlow(kidId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), HabitLockdownState())
+
+    private val _pendingEmailConsentIntent = MutableStateFlow<PendingIntent?>(null)
+    val pendingEmailConsentIntent: StateFlow<PendingIntent?> = _pendingEmailConsentIntent.asStateFlow()
+
+    val tamperEvents: StateFlow<List<TamperEvent>> = localStore.tamperEventsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val widgetStyleConfig: StateFlow<WidgetStyleConfig> = localStore.widgetStyleConfigFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), WidgetStyleConfig())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val profileState: StateFlow<UiState<UserProfile>> = localStore.activeKidIdFlow.flatMapLatest { kidId ->
+        if (isGuestMode || kidId != DEFAULT_KID_ID) {
+            val fallbackName = if (kidId == DEFAULT_KID_ID) displayName ?: "Buddy" else "Buddy"
+            localStore.kidProfileFlow(kidId, currentUserId, fallbackName)
+                .map<UserProfile, UiState<UserProfile>> { UiState.Success(it) }
+        } else {
+            isOnline.flatMapLatest { online ->
+                if (!online) {
+                    localStore.cachedProfileFlow(currentUserId, displayName ?: "Buddy")
+                        .map<UserProfile, UiState<UserProfile>> { UiState.Success(it) }
+                } else {
+                    repository.observeUserProfile(currentUserId)
+                        .map<UserProfile?, UiState<UserProfile>> { profile ->
+                            val resolved = profile ?: LocalPreferencesStore.defaultProfile(currentUserId, displayName ?: "Buddy")
+                            viewModelScope.launch {
+                                localStore.saveCachedProfile(resolved)
+                                localStore.saveKidProfile(DEFAULT_KID_ID, resolved)
+                            }
+                            UiState.Success(resolved)
+                        }
+                        .catch { error ->
+                            val firestoreError = unwrapFirestoreError(error)
+                            if (firestoreError == null && error is CancellationException) throw error
+                            val root = firestoreError ?: error
+                            Log.w(TAG, "Error observing profile, falling back to cache", root)
+                            emitAll(
+                                localStore.cachedProfileFlow(currentUserId, displayName ?: "Buddy")
+                                    .map { UiState.Success(it) }
+                            )
+                        }
                 }
-                UiState.Success(list)
             }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
-    } else {
-        isOnline.flatMapLatest { online ->
-            if (!online) {
-                localStore.cachedSchedulesFlow.map<List<ScheduleItem>, UiState<List<ScheduleItem>>> { list ->
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val schedulesState: StateFlow<UiState<List<ScheduleItem>>> = localStore.activeKidIdFlow.flatMapLatest { kidId ->
+        if (isGuestMode || kidId != DEFAULT_KID_ID) {
+            localStore.kidSchedulesFlow(kidId, currentUserId)
+                .map<List<ScheduleItem>, UiState<List<ScheduleItem>>> { list ->
                     viewModelScope.launch {
                         alarmScheduler.rescheduleAll(list)
                         refreshSystemHealth(list)
                     }
                     UiState.Success(list)
                 }
-            } else {
-                repository.observeSchedules(currentUserId)
-                    .map<List<ScheduleItem>, UiState<List<ScheduleItem>>> { list ->
+        } else {
+            isOnline.flatMapLatest { online ->
+                if (!online) {
+                    localStore.cachedSchedulesFlow.map<List<ScheduleItem>, UiState<List<ScheduleItem>>> { list ->
                         viewModelScope.launch {
-                            localStore.saveCachedSchedules(list)
                             alarmScheduler.rescheduleAll(list)
                             refreshSystemHealth(list)
                         }
                         UiState.Success(list)
                     }
-                    .catch { error ->
-                        val firestoreError = unwrapFirestoreError(error)
-                        if (firestoreError == null && error is CancellationException) throw error
-                        val root = firestoreError ?: error
-                        Log.w(TAG, "Error observing schedules, falling back to cache", root)
-                        emitAll(
-                            localStore.cachedSchedulesFlow.map { cached ->
-                                alarmScheduler.rescheduleAll(cached)
-                                refreshSystemHealth(cached)
-                                UiState.Success(cached)
+                } else {
+                    repository.observeSchedules(currentUserId)
+                        .map<List<ScheduleItem>, UiState<List<ScheduleItem>>> { list ->
+                            viewModelScope.launch {
+                                localStore.saveCachedSchedules(list)
+                                alarmScheduler.rescheduleAll(list)
+                                refreshSystemHealth(list)
                             }
-                        )
-                    }
+                            UiState.Success(list)
+                        }
+                        .catch { error ->
+                            val firestoreError = unwrapFirestoreError(error)
+                            if (firestoreError == null && error is CancellationException) throw error
+                            val root = firestoreError ?: error
+                            Log.w(TAG, "Error observing schedules, falling back to cache", root)
+                            emitAll(
+                                localStore.cachedSchedulesFlow.map { cached ->
+                                    alarmScheduler.rescheduleAll(cached)
+                                    refreshSystemHealth(cached)
+                                    UiState.Success(cached)
+                                }
+                            )
+                        }
+                }
             }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
-    }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val routinesState: StateFlow<UiState<List<RoutineTask>>> = if (isGuestMode) {
-        localStore.guestRoutinesFlow
-            .map<List<RoutineTask>, UiState<List<RoutineTask>>> { UiState.Success(it) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
-    } else {
-        isOnline.flatMapLatest { online ->
-            if (!online) {
-                localStore.cachedRoutinesFlow(currentUserId)
-                    .map<List<RoutineTask>, UiState<List<RoutineTask>>> { UiState.Success(it) }
-            } else {
-                repository.observeRoutines(currentUserId)
-                    .map<List<RoutineTask>, UiState<List<RoutineTask>>> { list ->
-                        viewModelScope.launch { localStore.saveCachedRoutines(list) }
-                        UiState.Success(list)
-                    }
-                    .catch { error ->
-                        val firestoreError = unwrapFirestoreError(error)
-                        if (firestoreError == null && error is CancellationException) throw error
-                        val root = firestoreError ?: error
-                        Log.w(TAG, "Error observing routines, falling back to cache", root)
-                        emitAll(
-                            localStore.cachedRoutinesFlow(currentUserId)
-                                .map { UiState.Success(it) }
-                        )
-                    }
+    val routinesState: StateFlow<UiState<List<RoutineTask>>> = localStore.activeKidIdFlow.flatMapLatest { kidId ->
+        if (isGuestMode || kidId != DEFAULT_KID_ID) {
+            localStore.kidRoutinesFlow(kidId, currentUserId)
+                .map<List<RoutineTask>, UiState<List<RoutineTask>>> { UiState.Success(it) }
+        } else {
+            isOnline.flatMapLatest { online ->
+                if (!online) {
+                    localStore.cachedRoutinesFlow(currentUserId)
+                        .map<List<RoutineTask>, UiState<List<RoutineTask>>> { UiState.Success(it) }
+                } else {
+                    repository.observeRoutines(currentUserId)
+                        .map<List<RoutineTask>, UiState<List<RoutineTask>>> { list ->
+                            viewModelScope.launch { localStore.saveCachedRoutines(list) }
+                            UiState.Success(list)
+                        }
+                        .catch { error ->
+                            val firestoreError = unwrapFirestoreError(error)
+                            if (firestoreError == null && error is CancellationException) throw error
+                            val root = firestoreError ?: error
+                            Log.w(TAG, "Error observing routines, falling back to cache", root)
+                            emitAll(
+                                localStore.cachedRoutinesFlow(currentUserId)
+                                    .map { UiState.Success(it) }
+                            )
+                        }
+                }
             }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
-    }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val habitLogsState: StateFlow<UiState<List<DailyHabitLog>>> = if (isGuestMode) {
-        localStore.guestHabitLogsFlow
-            .map<List<DailyHabitLog>, UiState<List<DailyHabitLog>>> { UiState.Success(it) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
-    } else {
-        isOnline.flatMapLatest { online ->
-            if (!online) {
-                localStore.cachedHabitLogsFlow(currentUserId)
-                    .map<List<DailyHabitLog>, UiState<List<DailyHabitLog>>> { UiState.Success(it) }
-            } else {
-                repository.observeHabitLogs(currentUserId)
-                    .map<List<DailyHabitLog>, UiState<List<DailyHabitLog>>> { logs ->
-                        viewModelScope.launch { localStore.saveCachedHabitLogs(logs) }
-                        UiState.Success(logs)
-                    }
-                    .catch { error ->
-                        val firestoreError = unwrapFirestoreError(error)
-                        if (firestoreError == null && error is CancellationException) throw error
-                        val root = firestoreError ?: error
-                        Log.w(TAG, "Error observing habit logs, falling back to cache", root)
-                        emitAll(
-                            localStore.cachedHabitLogsFlow(currentUserId)
-                                .map { UiState.Success(it) }
-                        )
-                    }
+    val habitLogsState: StateFlow<UiState<List<DailyHabitLog>>> = localStore.activeKidIdFlow.flatMapLatest { kidId ->
+        if (isGuestMode || kidId != DEFAULT_KID_ID) {
+            localStore.kidHabitLogsFlow(kidId, currentUserId)
+                .map<List<DailyHabitLog>, UiState<List<DailyHabitLog>>> { UiState.Success(it) }
+        } else {
+            isOnline.flatMapLatest { online ->
+                if (!online) {
+                    localStore.cachedHabitLogsFlow(currentUserId)
+                        .map<List<DailyHabitLog>, UiState<List<DailyHabitLog>>> { UiState.Success(it) }
+                } else {
+                    repository.observeHabitLogs(currentUserId)
+                        .map<List<DailyHabitLog>, UiState<List<DailyHabitLog>>> { logs ->
+                            viewModelScope.launch { localStore.saveCachedHabitLogs(logs) }
+                            UiState.Success(logs)
+                        }
+                        .catch { error ->
+                            val firestoreError = unwrapFirestoreError(error)
+                            if (firestoreError == null && error is CancellationException) throw error
+                            val root = firestoreError ?: error
+                            Log.w(TAG, "Error observing habit logs, falling back to cache", root)
+                            emitAll(
+                                localStore.cachedHabitLogsFlow(currentUserId)
+                                    .map { UiState.Success(it) }
+                            )
+                        }
+                }
             }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
-    }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val achievementsState: StateFlow<UiState<List<AchievementBadge>>> = if (isGuestMode) {
-        localStore.guestAchievementsFlow
-            .map<List<AchievementBadge>, UiState<List<AchievementBadge>>> { UiState.Success(it) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
-    } else {
-        isOnline.flatMapLatest { online ->
-            if (!online) {
-                localStore.cachedAchievementsFlow(currentUserId)
-                    .map<List<AchievementBadge>, UiState<List<AchievementBadge>>> { UiState.Success(it) }
-            } else {
-                repository.observeAchievements(currentUserId)
-                    .map<List<AchievementBadge>, UiState<List<AchievementBadge>>> { badges ->
-                        viewModelScope.launch { localStore.saveCachedAchievements(badges) }
-                        UiState.Success(badges)
-                    }
-                    .catch { error ->
-                        val firestoreError = unwrapFirestoreError(error)
-                        if (firestoreError == null && error is CancellationException) throw error
-                        val root = firestoreError ?: error
-                        Log.w(TAG, "Error observing achievements, falling back to cache", root)
-                        emitAll(
-                            localStore.cachedAchievementsFlow(currentUserId)
-                                .map { UiState.Success(it) }
-                        )
-                    }
+    val achievementsState: StateFlow<UiState<List<AchievementBadge>>> = localStore.activeKidIdFlow.flatMapLatest { kidId ->
+        if (isGuestMode || kidId != DEFAULT_KID_ID) {
+            localStore.kidAchievementsFlow(kidId, currentUserId)
+                .map<List<AchievementBadge>, UiState<List<AchievementBadge>>> { UiState.Success(it) }
+        } else {
+            isOnline.flatMapLatest { online ->
+                if (!online) {
+                    localStore.cachedAchievementsFlow(currentUserId)
+                        .map<List<AchievementBadge>, UiState<List<AchievementBadge>>> { UiState.Success(it) }
+                } else {
+                    repository.observeAchievements(currentUserId)
+                        .map<List<AchievementBadge>, UiState<List<AchievementBadge>>> { badges ->
+                            val cached = localStore.getCachedAchievements(currentUserId)
+                            val cachedMap = cached.associateBy { it.id }
+                            val remoteIds = badges.map { it.id }.toSet()
+                            val localExtras = LocalPreferencesStore.defaultAchievements(currentUserId)
+                                .filter { it.id !in remoteIds }
+                                .map { def ->
+                                    val prev = cachedMap[def.id]
+                                    if (prev != null) def.copy(unlocked = prev.unlocked) else def
+                                }
+                            val merged = badges.map { b ->
+                                val defStars = LocalPreferencesStore.defaultAchievements(currentUserId)
+                                    .firstOrNull { it.id == b.id }?.rewardStars ?: b.rewardStars
+                                b.copy(rewardStars = defStars)
+                            } + localExtras
+                            viewModelScope.launch { localStore.saveCachedAchievements(merged) }
+                            UiState.Success(merged)
+                        }
+                        .catch { error ->
+                            val firestoreError = unwrapFirestoreError(error)
+                            if (firestoreError == null && error is CancellationException) throw error
+                            val root = firestoreError ?: error
+                            Log.w(TAG, "Error observing achievements, falling back to cache", root)
+                            emitAll(
+                                localStore.cachedAchievementsFlow(currentUserId)
+                                    .map { UiState.Success(it) }
+                            )
+                        }
+                }
             }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
-    }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
     init {
         viewModelScope.launch {
             NotificationHelper.ensureChannels(appContext)
             MaintenanceWorker.enqueuePeriodic(appContext)
             localStore.setLastSyncedUid(currentUserId)
+            launch(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    photoManager.pruneOldPhotos()
+                    val cutoff = System.currentTimeMillis() - 3_600_000L
+                    appContext.cacheDir.listFiles()?.forEach { f ->
+                        if ((f.name.startsWith("fp_water_") || f.name.startsWith("voice_tx_")) && f.lastModified() < cutoff) {
+                            f.delete()
+                        }
+                    }
+                }
+            }
             if (isGuestMode) {
                 localStore.ensureGuestSeeded()
             } else if (networkMonitor.isOnlineNow()) {
@@ -307,6 +570,34 @@ class LifeBuddyViewModel(
                     if (err != null && !OfflineBuddyIntelligence.isNetworkException(err)) {
                         _statusBanner.value = err.message
                     }
+                }
+                syncCozyRoomCatalog(userTriggered = false)
+            }
+            val currentLockCfg = localStore.getHabitLockdownConfig()
+            val emailToPrefill = signedInEmail?.trim().orEmpty()
+            if (currentLockCfg.guardianEmail.isBlank() && isValidEmailFormat(emailToPrefill)) {
+                localStore.saveHabitLockdownConfig(currentLockCfg.copy(guardianEmail = emailToPrefill))
+            }
+        }
+        sleepAudioEngine.setOnStoryCompletedListener { onBedtimeStoryCompleted() }
+        viewModelScope.launch {
+            combine(profileState, mascotConfig) { pState, mascot ->
+                val child = (pState as? UiState.Success)?.data?.childName ?: "Buddy"
+                child to mascot.name
+            }.collect { (child, mascotName) ->
+                sleepAudioEngine.setStoryPersonalization(child, mascotName)
+            }
+        }
+        viewModelScope.launch {
+            localStore.activeKidIdFlow.collect { kidId ->
+                evaluateStreakRolloverForKid(kidId)
+                refreshDailyQuestsForKid(kidId)
+                refreshHabitIntegrityForKid(kidId)
+                val todayKey = LifeBuddyRepository.todayDateKey()
+                val bond = localStore.kidMascotBondFlow(kidId).first()
+                val refreshed = refreshDailyTreatTokensIfNeeded(bond, todayKey)
+                if (refreshed != bond) {
+                    localStore.saveKidMascotBond(kidId, refreshed)
                 }
             }
         }
@@ -344,6 +635,72 @@ class LifeBuddyViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            var lastPushedSnapshot: WidgetSnapshotData? = null
+            combine(
+                profileState,
+                schedulesState,
+                habitLogsState,
+                starRewardsState,
+                sleepLockConfig,
+                widgetStyleConfig,
+                mascotConfig,
+                streakState
+            ) { values ->
+                @Suppress("UNCHECKED_CAST")
+                val pState = values[0] as UiState<UserProfile>
+                @Suppress("UNCHECKED_CAST")
+                val sState = values[1] as UiState<List<ScheduleItem>>
+                @Suppress("UNCHECKED_CAST")
+                val hState = values[2] as UiState<List<DailyHabitLog>>
+                val rewards = values[3] as StarRewardsState
+                val lockCfg = values[4] as SleepLockConfig
+                val styleCfg = values[5] as WidgetStyleConfig
+                val mascot = values[6] as MascotConfig
+                val streak = values[7] as StreakState
+
+                val profile = (pState as? UiState.Success)?.data
+                    ?: LocalPreferencesStore.defaultProfile(currentUserId, displayName ?: "Buddy")
+                val schedules = (sState as? UiState.Success)?.data ?: emptyList()
+                val logs = (hState as? UiState.Success)?.data ?: emptyList()
+                val todayKey = LifeBuddyRepository.todayDateKey()
+                val todayLog = logs.firstOrNull { it.dateKey == todayKey } ?: DailyHabitLog(dateKey = todayKey)
+                val waterTarget = schedules.count { it.resolvedType() == ScheduleType.HYDRATION && it.enabled }.coerceAtLeast(1)
+                val nextAlarm = AlarmScheduler.findNextAlarm(schedules, ScheduleType.ALARM)?.first?.formattedTime() ?: "6:00 AM"
+                val lockEval = evaluateSleepLockSecure(
+                    config = lockCfg,
+                    anchor = sleepLockAnchor.value,
+                    nowWallMillis = System.currentTimeMillis(),
+                    nowElapsedMs = SystemClock.elapsedRealtime(),
+                    isAutoTimeEnabled = AlarmScheduler.isDeviceAutoTimeEnabled(appContext)
+                )
+                WidgetSnapshotData(
+                    childName = profile.childName,
+                    mascotName = mascot.name,
+                    mascotEmoji = mascot.species.emoji,
+                    petPalEmoji = if (mascot.petPal == MascotPetPal.NONE) "" else mascot.petPal.emoji,
+                    petPalTitle = if (mascot.petPal == MascotPetPal.NONE) "" else mascot.petPal.title,
+                    streakDays = streak.currentStreakDays,
+                    waterCount = todayLog.waterCompletedCount.toInt(),
+                    waterTarget = waterTarget,
+                    starBalance = rewards.starBalance,
+                    nextAlarmText = nextAlarm,
+                    sleepStatusText = when {
+                        lockEval.status.isLocked -> "Until ${lockEval.status.unlockTimeFormatted}"
+                        !lockCfg.enabled -> "Paused"
+                        else -> "Lock ${lockCfg.formattedStartTime()}"
+                    },
+                    isSleepLocked = lockEval.status.isLocked,
+                    styleConfig = styleCfg
+                )
+            }.collect { snap ->
+                if (snap != lastPushedSnapshot) {
+                    lastPushedSnapshot = snap
+                    localStore.saveWidgetSnapshot(snap)
+                    LifeBuddyWidgetUpdater.refreshAll(appContext)
+                }
+            }
+        }
     }
 
     fun setLivePreviewProfile(profile: UserProfile?) {
@@ -362,12 +719,14 @@ class LifeBuddyViewModel(
 
     fun saveProfile(updated: UserProfile, showToast: Boolean = true) {
         viewModelScope.launch {
-            if (isGuestMode) {
-                localStore.saveGuestProfile(updated)
+            val kidId = localStore.getActiveKidId()
+            if (isGuestMode || kidId != DEFAULT_KID_ID) {
+                localStore.saveKidProfile(kidId, updated)
                 _previewProfile.value = null
                 if (showToast) _statusBanner.value = "Settings saved on device ✨"
             } else if (!networkMonitor.isOnlineNow()) {
                 localStore.saveCachedProfile(updated)
+                localStore.saveKidProfile(DEFAULT_KID_ID, updated)
                 _previewProfile.value = null
                 if (showToast) _statusBanner.value = "Settings saved offline (syncs when online) ✈️"
                 viewModelScope.launch { runCatching { repository.updateUserProfile(updated) } }
@@ -376,6 +735,7 @@ class LifeBuddyViewModel(
                 if (res.isSuccess) {
                     _previewProfile.value = null
                     localStore.saveCachedProfile(updated)
+                    localStore.saveKidProfile(DEFAULT_KID_ID, updated)
                     if (showToast) _statusBanner.value = "Settings saved ✨"
                 } else {
                     _statusBanner.value = res.exceptionOrNull()?.message ?: "Could not save settings"
@@ -404,12 +764,13 @@ class LifeBuddyViewModel(
 
     fun saveSchedule(item: ScheduleItem) {
         viewModelScope.launch {
-            if (isGuestMode) {
-                val current = localStore.guestSchedulesFlow.first().toMutableList()
+            val kidId = localStore.getActiveKidId()
+            if (isGuestMode || kidId != DEFAULT_KID_ID) {
+                val current = localStore.kidSchedulesFlow(kidId, currentUserId).first().toMutableList()
                 val idx = current.indexOfFirst { it.id == item.id }
                 if (idx >= 0) current[idx] = item else current.add(item)
                 val sorted = current.sortedWith(compareBy({ it.hourInt() }, { it.minuteInt() }))
-                localStore.saveGuestSchedules(sorted)
+                localStore.saveKidSchedules(kidId, sorted)
                 alarmScheduler.rescheduleAll(sorted)
                 _statusBanner.value = "${item.type.lowercase().replaceFirstChar { it.uppercase() }} reminder saved ⏰"
             } else if (!networkMonitor.isOnlineNow()) {
@@ -435,9 +796,10 @@ class LifeBuddyViewModel(
     fun deleteSchedule(scheduleId: String) {
         viewModelScope.launch {
             alarmScheduler.cancelSchedule(scheduleId)
-            if (isGuestMode) {
-                val updated = localStore.guestSchedulesFlow.first().filterNot { it.id == scheduleId }
-                localStore.saveGuestSchedules(updated)
+            val kidId = localStore.getActiveKidId()
+            if (isGuestMode || kidId != DEFAULT_KID_ID) {
+                val updated = localStore.kidSchedulesFlow(kidId, currentUserId).first().filterNot { it.id == scheduleId }
+                localStore.saveKidSchedules(kidId, updated)
                 _statusBanner.value = "Reminder removed"
             } else if (!networkMonitor.isOnlineNow()) {
                 val updated = localStore.getCachedSchedules().filterNot { it.id == scheduleId }
@@ -474,15 +836,99 @@ class LifeBuddyViewModel(
         }
     }
 
-    fun completeWaterCheckIn(missed: Boolean = false) {
+    fun setAllowMobileDataForAi(enabled: Boolean) {
         viewModelScope.launch {
+            localStore.setAllowMobileDataForAi(enabled)
+            _statusBanner.value = if (enabled) {
+                "Mobile data Cloud AI enabled by Guardian 📱📶"
+            } else {
+                "Cloud AI set to Wi-Fi only (saves mobile data!) 📶✨"
+            }
+        }
+    }
+
+    private suspend fun refreshHabitIntegrityForKid(kidId: String): Boolean {
+        val prev = localStore.getKidHabitIntegrity(kidId)
+        val eval = evaluateHabitClockIntegrity(
+            state = prev,
+            nowWallMillis = System.currentTimeMillis(),
+            nowElapsedMs = SystemClock.elapsedRealtime(),
+            isAutoTimeEnabled = AlarmScheduler.isDeviceAutoTimeEnabled(appContext),
+            todayKey = LifeBuddyRepository.todayDateKey()
+        )
+        localStore.saveKidHabitIntegrity(kidId, eval.updatedState)
+        if (eval.tamperDetectedNow) {
+            localStore.recordTamperEvent(
+                type = TamperEventType.CLOCK_JUMP,
+                message = eval.reason
+            )
+        }
+        return !eval.isPaused
+    }
+
+    fun quickLogWaterSip() {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val prev = localStore.getKidHabitIntegrity(kidId)
+            val claim = evaluateQuickHabitClaim(
+                state = prev,
+                kind = QuickHabitKind.WATER,
+                nowWallMillis = System.currentTimeMillis(),
+                nowElapsedMs = SystemClock.elapsedRealtime(),
+                isAutoTimeEnabled = AlarmScheduler.isDeviceAutoTimeEnabled(appContext),
+                todayKey = LifeBuddyRepository.todayDateKey()
+            )
+            localStore.saveKidHabitIntegrity(kidId, claim.updatedState)
+            if (claim.clockTamperDetected) {
+                localStore.recordTamperEvent(TamperEventType.CLOCK_JUMP, claim.reason)
+            }
+            if (!claim.allowed) {
+                _statusBanner.value = claim.reason
+                return@launch
+            }
+            completeWaterCheckIn(missed = false, bypassIntegrityCheck = true)
+        }
+    }
+
+    fun quickLogMovementBreak() {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val prev = localStore.getKidHabitIntegrity(kidId)
+            val claim = evaluateQuickHabitClaim(
+                state = prev,
+                kind = QuickHabitKind.MOVEMENT,
+                nowWallMillis = System.currentTimeMillis(),
+                nowElapsedMs = SystemClock.elapsedRealtime(),
+                isAutoTimeEnabled = AlarmScheduler.isDeviceAutoTimeEnabled(appContext),
+                todayKey = LifeBuddyRepository.todayDateKey()
+            )
+            localStore.saveKidHabitIntegrity(kidId, claim.updatedState)
+            if (claim.clockTamperDetected) {
+                localStore.recordTamperEvent(TamperEventType.CLOCK_JUMP, claim.reason)
+            }
+            if (!claim.allowed) {
+                _statusBanner.value = claim.reason
+                return@launch
+            }
+            completeMovementBreak(bypassIntegrityCheck = true)
+        }
+    }
+
+    fun completeWaterCheckIn(missed: Boolean = false, bypassIntegrityCheck: Boolean = false) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            if (!missed && !bypassIntegrityCheck && !refreshHabitIntegrityForKid(kidId)) {
+                _statusBanner.value = "Clock change detected—water rewards paused for 10 min ⏳"
+                return@launch
+            }
             val schedules = (schedulesState.value as? UiState.Success)?.data ?: emptyList()
             val bedtime = schedules.firstOrNull { it.resolvedType() == ScheduleType.BEDTIME }
             val alarm = schedules.firstOrNull { it.resolvedType() == ScheduleType.ALARM }
             val bedMin = (bedtime?.hourInt() ?: 23) * 60 + (bedtime?.minuteInt() ?: 0)
             val wakeMin = (alarm?.hourInt() ?: 6) * 60 + (alarm?.minuteInt() ?: 0)
+            val useLocalOnly = isGuestMode || kidId != DEFAULT_KID_ID
 
-            val ok = if (isGuestMode || !networkMonitor.isOnlineNow()) {
+            val ok = if (useLocalOnly || !networkMonitor.isOnlineNow()) {
                 updateLocalTodayLog(bedMin, wakeMin) { log ->
                     if (missed) {
                         log.copy(waterMissedCount = log.waterMissedCount + 1L)
@@ -490,7 +936,7 @@ class LifeBuddyViewModel(
                         log.copy(waterCompletedCount = log.waterCompletedCount + 1L)
                     }
                 }
-                if (!isGuestMode) {
+                if (!useLocalOnly) {
                     viewModelScope.launch { runCatching { repository.recordWaterCheckIn(missed, bedMin, wakeMin) } }
                 }
                 true
@@ -506,29 +952,47 @@ class LifeBuddyViewModel(
                 schedules.filter { it.resolvedType() == ScheduleType.HYDRATION }.forEach {
                     NotificationHelper.cancelNotification(appContext, it.id)
                 }
-                _statusBanner.value = if (missed) {
-                    "Logged gently — another water break will come later 💧"
+                if (!missed) {
+                    localStore.earnKidStars(
+                        kidId = kidId,
+                        title = StarEarnReason.WATER_CHECKIN.label,
+                        emoji = StarEarnReason.WATER_CHECKIN.emoji,
+                        stars = StarEarnReason.WATER_CHECKIN.stars
+                    )
+                    markStreakGoalMetForKid(kidId)
+                    refreshDailyQuestsForKid(kidId, waterDelta = 1)
+                    _statusBanner.value = "Awesome! Water check-in complete +${StarEarnReason.WATER_CHECKIN.stars}⭐ 💧✨"
+                    speakDaytimeCheer("Way to go ${currentProfileOrDefault().childName}! Awesome water check in!")
                 } else {
-                    "Awesome! Water check-in complete 💧✨"
+                    triggerMissedCheckInLockdownForKid(
+                        kidId = kidId,
+                        reason = "Skipped water check-in 💧"
+                    )
                 }
                 evaluateBadges()
             }
         }
     }
 
-    fun completeMovementBreak() {
+    fun completeMovementBreak(bypassIntegrityCheck: Boolean = false) {
         viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            if (!bypassIntegrityCheck && !refreshHabitIntegrityForKid(kidId)) {
+                _statusBanner.value = "Clock change detected—movement stars paused for 10 min ⏳"
+                return@launch
+            }
             val schedules = (schedulesState.value as? UiState.Success)?.data ?: emptyList()
             val bedtime = schedules.firstOrNull { it.resolvedType() == ScheduleType.BEDTIME }
             val alarm = schedules.firstOrNull { it.resolvedType() == ScheduleType.ALARM }
             val bedMin = (bedtime?.hourInt() ?: 23) * 60 + (bedtime?.minuteInt() ?: 0)
             val wakeMin = (alarm?.hourInt() ?: 6) * 60 + (alarm?.minuteInt() ?: 0)
+            val useLocalOnly = isGuestMode || kidId != DEFAULT_KID_ID
 
-            val ok = if (isGuestMode || !networkMonitor.isOnlineNow()) {
+            val ok = if (useLocalOnly || !networkMonitor.isOnlineNow()) {
                 updateLocalTodayLog(bedMin, wakeMin) { log ->
                     log.copy(movementCount = log.movementCount + 1L)
                 }
-                if (!isGuestMode) {
+                if (!useLocalOnly) {
                     viewModelScope.launch { runCatching { repository.recordMovementBreak(bedMin, wakeMin) } }
                 }
                 true
@@ -541,7 +1005,16 @@ class LifeBuddyViewModel(
             }
 
             if (ok) {
-                _statusBanner.value = "Great movement break! Your body thanks you 🏃✨"
+                localStore.earnKidStars(
+                    kidId = kidId,
+                    title = StarEarnReason.MOVEMENT_BREAK.label,
+                    emoji = StarEarnReason.MOVEMENT_BREAK.emoji,
+                    stars = StarEarnReason.MOVEMENT_BREAK.stars
+                )
+                markStreakGoalMetForKid(kidId)
+                refreshDailyQuestsForKid(kidId, movementDelta = 1)
+                _statusBanner.value = "Great movement break! +${StarEarnReason.MOVEMENT_BREAK.stars}⭐ 🏃✨"
+                speakDaytimeCheer("Awesome move break ${currentProfileOrDefault().childName}! High five!")
                 evaluateBadges()
             }
         }
@@ -552,18 +1025,21 @@ class LifeBuddyViewModel(
         val updatedCompletedDate = if (task.isCompletedOn(today)) "" else today
         val updatedTask = task.copy(completedDateKey = updatedCompletedDate)
         viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
             val refreshed = allRoutines.map { if (it.id == task.id) updatedTask else it }
             val morningTasks = refreshed.filter { it.enabled && it.resolvedCategory() == RoutineCategory.MORNING }
             val bedtimeTasks = refreshed.filter { it.enabled && it.resolvedCategory() == RoutineCategory.BEDTIME }
             val morningDone = morningTasks.isNotEmpty() && morningTasks.all { it.isCompletedOn(today) }
             val bedtimeDone = bedtimeTasks.isNotEmpty() && bedtimeTasks.all { it.isCompletedOn(today) }
+            val useLocalOnly = isGuestMode || kidId != DEFAULT_KID_ID
 
-            if (isGuestMode) {
-                localStore.saveGuestRoutines(refreshed)
+            val ok = if (useLocalOnly) {
+                localStore.saveKidRoutines(kidId, refreshed)
                 updateLocalTodayLog(23 * 60, 6 * 60) { log ->
                     log.copy(morningRoutineDone = morningDone, bedtimeRoutineDone = bedtimeDone)
                 }
                 evaluateBadges()
+                true
             } else if (!networkMonitor.isOnlineNow()) {
                 localStore.saveCachedRoutines(refreshed)
                 updateLocalTodayLog(23 * 60, 6 * 60) { log ->
@@ -576,25 +1052,40 @@ class LifeBuddyViewModel(
                         repository.updateTodayRoutineStatus(morningDone = morningDone, bedtimeDone = bedtimeDone)
                     }
                 }
+                true
             } else {
                 val res = repository.upsertRoutine(updatedTask)
                 if (res.isSuccess) {
                     repository.updateTodayRoutineStatus(morningDone = morningDone, bedtimeDone = bedtimeDone)
                     evaluateBadges()
+                    true
                 } else {
                     _statusBanner.value = res.exceptionOrNull()?.message ?: "Could not update task"
+                    false
                 }
+            }
+            if (ok && updatedCompletedDate.isNotEmpty()) {
+                localStore.earnKidStars(
+                    kidId = kidId,
+                    title = "${task.title} Done",
+                    emoji = task.emoji.ifBlank { StarEarnReason.ROUTINE_STEP.emoji },
+                    stars = StarEarnReason.ROUTINE_STEP.stars
+                )
+                markStreakGoalMetForKid(kidId)
+                val doneCount = refreshed.count { it.enabled && it.isCompletedOn(today) }
+                refreshDailyQuestsForKid(kidId, explicitRoutinesDone = doneCount)
             }
         }
     }
 
     fun saveRoutineTask(task: RoutineTask) {
         viewModelScope.launch {
-            if (isGuestMode) {
-                val current = localStore.guestRoutinesFlow.first().toMutableList()
+            val kidId = localStore.getActiveKidId()
+            if (isGuestMode || kidId != DEFAULT_KID_ID) {
+                val current = localStore.kidRoutinesFlow(kidId, currentUserId).first().toMutableList()
                 val idx = current.indexOfFirst { it.id == task.id }
                 if (idx >= 0) current[idx] = task else current.add(task)
-                localStore.saveGuestRoutines(current.sortedBy { it.sortOrder })
+                localStore.saveKidRoutines(kidId, current.sortedBy { it.sortOrder })
                 _statusBanner.value = "Routine task saved ✅"
             } else if (!networkMonitor.isOnlineNow()) {
                 val current = localStore.getCachedRoutines(currentUserId).toMutableList()
@@ -612,9 +1103,10 @@ class LifeBuddyViewModel(
 
     fun deleteRoutineTask(taskId: String) {
         viewModelScope.launch {
-            if (isGuestMode) {
-                val updated = localStore.guestRoutinesFlow.first().filterNot { it.id == taskId }
-                localStore.saveGuestRoutines(updated)
+            val kidId = localStore.getActiveKidId()
+            if (isGuestMode || kidId != DEFAULT_KID_ID) {
+                val updated = localStore.kidRoutinesFlow(kidId, currentUserId).first().filterNot { it.id == taskId }
+                localStore.saveKidRoutines(kidId, updated)
                 _statusBanner.value = "Routine task deleted"
             } else if (!networkMonitor.isOnlineNow()) {
                 val updated = localStore.getCachedRoutines(currentUserId).filterNot { it.id == taskId }
@@ -631,19 +1123,21 @@ class LifeBuddyViewModel(
     fun toggleSleepPrepItem(itemId: String, currentSelected: List<String>) {
         val updated = if (itemId in currentSelected) currentSelected - itemId else currentSelected + itemId
         viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
             val schedules = (schedulesState.value as? UiState.Success)?.data ?: emptyList()
             val bedtime = schedules.firstOrNull { it.resolvedType() == ScheduleType.BEDTIME }
             val alarm = schedules.firstOrNull { it.resolvedType() == ScheduleType.ALARM }
             val bedMin = (bedtime?.hourInt() ?: 23) * 60 + (bedtime?.minuteInt() ?: 0)
             val wakeMin = (alarm?.hourInt() ?: 6) * 60 + (alarm?.minuteInt() ?: 0)
-            if (isGuestMode || !networkMonitor.isOnlineNow()) {
+            val useLocalOnly = isGuestMode || kidId != DEFAULT_KID_ID
+            if (useLocalOnly || !networkMonitor.isOnlineNow()) {
                 updateLocalTodayLog(bedMin, wakeMin) { log ->
                     log.copy(
                         bedtimeRoutineDone = updated.size >= 3,
                         sleepChecklistIds = updated
                     )
                 }
-                if (!isGuestMode) {
+                if (!useLocalOnly) {
                     viewModelScope.launch {
                         runCatching {
                             repository.updateTodayRoutineStatus(
@@ -663,16 +1157,18 @@ class LifeBuddyViewModel(
                     wakeMinutes = wakeMin
                 )
             }
+            refreshDailyQuestsForKid(kidId, explicitSleepItems = updated.size)
         }
     }
 
     fun saveAchievement(badge: AchievementBadge) {
         viewModelScope.launch {
-            if (isGuestMode) {
-                val current = localStore.guestAchievementsFlow.first().toMutableList()
+            val kidId = localStore.getActiveKidId()
+            if (isGuestMode || kidId != DEFAULT_KID_ID) {
+                val current = localStore.kidAchievementsFlow(kidId, currentUserId).first().toMutableList()
                 val idx = current.indexOfFirst { it.id == badge.id }
                 if (idx >= 0) current[idx] = badge else current.add(badge)
-                localStore.saveGuestAchievements(current)
+                localStore.saveKidAchievements(kidId, current)
                 _statusBanner.value = "Achievement updated 🌟"
             } else if (!networkMonitor.isOnlineNow()) {
                 val current = localStore.getCachedAchievements(currentUserId).toMutableList()
@@ -690,9 +1186,10 @@ class LifeBuddyViewModel(
 
     fun deleteAchievement(badgeId: String) {
         viewModelScope.launch {
-            if (isGuestMode) {
-                val updated = localStore.guestAchievementsFlow.first().filterNot { it.id == badgeId }
-                localStore.saveGuestAchievements(updated)
+            val kidId = localStore.getActiveKidId()
+            if (isGuestMode || kidId != DEFAULT_KID_ID) {
+                val updated = localStore.kidAchievementsFlow(kidId, currentUserId).first().filterNot { it.id == badgeId }
+                localStore.saveKidAchievements(kidId, updated)
             } else if (!networkMonitor.isOnlineNow()) {
                 val updated = localStore.getCachedAchievements(currentUserId).filterNot { it.id == badgeId }
                 localStore.saveCachedAchievements(updated)
@@ -720,16 +1217,18 @@ class LifeBuddyViewModel(
 
     suspend fun issuePasscodeAfterFullGlass(): String {
         val code = localStore.issueWaterPasscode()
+        val kidId = localStore.getActiveKidId()
         val schedules = (schedulesState.value as? UiState.Success)?.data ?: emptyList()
         val bedtime = schedules.firstOrNull { it.resolvedType() == ScheduleType.BEDTIME }
         val alarm = schedules.firstOrNull { it.resolvedType() == ScheduleType.ALARM }
         val bedMin = (bedtime?.hourInt() ?: 23) * 60 + (bedtime?.minuteInt() ?: 0)
         val wakeMin = (alarm?.hourInt() ?: 6) * 60 + (alarm?.minuteInt() ?: 0)
-        val ok = if (isGuestMode || !networkMonitor.isOnlineNow()) {
+        val useLocalOnly = isGuestMode || kidId != DEFAULT_KID_ID
+        val ok = if (useLocalOnly || !networkMonitor.isOnlineNow()) {
             updateLocalTodayLog(bedMin, wakeMin) { log ->
                 log.copy(waterCompletedCount = log.waterCompletedCount + 1L)
             }
-            if (!isGuestMode) {
+            if (!useLocalOnly) {
                 viewModelScope.launch { runCatching { repository.recordWaterCheckIn(false, bedMin, wakeMin) } }
             }
             true
@@ -740,6 +1239,14 @@ class LifeBuddyViewModel(
             schedules.filter { it.resolvedType() == ScheduleType.HYDRATION }.forEach {
                 NotificationHelper.cancelNotification(appContext, it.id)
             }
+            localStore.earnKidStars(
+                kidId = kidId,
+                title = StarEarnReason.WATER_CHECKIN.label,
+                emoji = StarEarnReason.WATER_CHECKIN.emoji,
+                stars = StarEarnReason.WATER_CHECKIN.stars
+            )
+            markStreakGoalMetForKid(kidId)
+            refreshDailyQuestsForKid(kidId, waterDelta = 1)
             evaluateBadges()
         }
         return code
@@ -758,54 +1265,71 @@ class LifeBuddyViewModel(
 
     fun recordForegroundScreenMinute() {
         viewModelScope.launch {
-            localStore.addScreenTimeMinutes(1)
+            val kidId = localStore.getActiveKidId()
+            localStore.addKidScreenTimeMinutes(kidId, 1)
         }
     }
 
     fun logOutsideScreenMinutes(minutes: Int) {
         viewModelScope.launch {
-            localStore.addScreenTimeMinutes(minutes)
+            val kidId = localStore.getActiveKidId()
+            refreshHabitIntegrityForKid(kidId)
+            localStore.addKidScreenTimeMinutes(kidId, minutes)
             _statusBanner.value = "Added ${minutes}m to today's screen tracker ⏳"
         }
     }
 
     fun updateScreenTimeLimit(limitMinutes: Int) {
         viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
             val clamped = LocalPreferencesStore.clampScreenTimeLimit(limitMinutes)
-            localStore.setScreenTimeLimitMinutes(clamped)
+            localStore.setKidScreenTimeLimitMinutes(kidId, clamped)
             _statusBanner.value = "Daily screen limit set (max 5h) ⏳"
         }
     }
 
     fun completeTenMinuteActivityReset(activity: ScreenResetActivity) {
         viewModelScope.launch {
-            localStore.resetScreenTimeAfterActivity()
+            val kidId = localStore.getActiveKidId()
+            localStore.resetKidScreenTimeAfterActivity(kidId)
             val mascot = mascotConfig.value
-            localStore.updateMascotStatusMessage(
+            localStore.updateKidMascotStatusMessage(
+                kidId,
                 "Woohoo! Awesome 10-minute ${activity.title.lowercase()} break! Your screen time is freshly reset! ${activity.emoji}✨"
             )
+            localStore.earnKidStars(
+                kidId = kidId,
+                title = StarEarnReason.SCREEN_RESET.label,
+                emoji = activity.emoji,
+                stars = StarEarnReason.SCREEN_RESET.stars
+            )
+            refreshDailyQuestsForKid(kidId, movementDelta = 1)
             completeMovementBreak()
-            _statusBanner.value = "Screen time cleared after 10m ${activity.title}! 🎉"
+            _statusBanner.value = "Screen time cleared after 10m ${activity.title}! +${StarEarnReason.SCREEN_RESET.stars}⭐ 🎉"
             Log.d(TAG, "Screen time reset for mascot ${mascot.name}")
         }
     }
 
     fun saveMascotConfig(config: MascotConfig) {
         viewModelScope.launch {
-            localStore.saveMascotConfig(config)
+            val kidId = localStore.getActiveKidId()
+            localStore.saveKidMascotConfig(kidId, config)
         }
     }
 
     fun updateMascotStatusMessage(message: String) {
         viewModelScope.launch {
-            localStore.updateMascotStatusMessage(message)
+            val kidId = localStore.getActiveKidId()
+            localStore.updateKidMascotStatusMessage(kidId, message)
         }
     }
 
     fun applyGeneratedMascotImage(imagePath: String) {
         viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
             val current = mascotConfig.value
-            localStore.saveMascotConfig(
+            localStore.saveKidMascotConfig(
+                kidId,
                 current.copy(
                     customImagePath = imagePath,
                     useCustomImage = true,
@@ -829,8 +1353,425 @@ class LifeBuddyViewModel(
         if (stateChanged || elapsedSinceLastPersist >= 30_000L) {
             viewModelScope.launch {
                 localStore.saveSleepLockAnchor(nextAnchor)
+                if (!previousAnchor.tamperDetected && nextAnchor.tamperDetected) {
+                    val eventType = if (!AlarmScheduler.isDeviceAutoTimeEnabled(appContext)) {
+                        TamperEventType.REBOOT_MANUAL_TIME
+                    } else {
+                        TamperEventType.CLOCK_JUMP
+                    }
+                    localStore.recordTamperEvent(
+                        type = eventType,
+                        message = nextAnchor.tamperReason.ifBlank { "Device time changed unexpectedly." }
+                    )
+                }
+                if (previousAnchor.activeLockSaved && !nextAnchor.activeLockSaved && !nextAnchor.tamperDetected &&
+                    sleepLockConfig.value.overrideUntilMillis <= System.currentTimeMillis()
+                ) {
+                    val kidId = localStore.getActiveKidId()
+                    localStore.earnKidStars(
+                        kidId = kidId,
+                        title = StarEarnReason.SLEEP_NIGHT.label,
+                        emoji = StarEarnReason.SLEEP_NIGHT.emoji,
+                        stars = StarEarnReason.SLEEP_NIGHT.stars
+                    )
+                    localStore.recordNightSleepCelebration(
+                        kidId = kidId,
+                        sleepHoursLabel = "${sleepLockConfig.value.clampedDurationHours}h",
+                        starsEarned = StarEarnReason.SLEEP_NIGHT.stars
+                    )
+                }
             }
         }
+    }
+
+    fun selectAmbientTrack(track: SleepAmbientTrack) = sleepAudioEngine.selectAmbientTrack(track)
+    fun toggleAmbientAudio() = sleepAudioEngine.toggleAmbient()
+    fun selectBedtimeStory(story: BedtimeStory) = sleepAudioEngine.selectStory(story)
+    fun toggleBedtimeStory() = sleepAudioEngine.toggleStory()
+    fun selectStoryCadence(cadence: StoryVoiceCadence) = sleepAudioEngine.selectStoryCadence(cadence)
+    fun jumpToStoryParagraph(index: Int) = sleepAudioEngine.jumpToStoryParagraph(index)
+    fun selectSleepTimer(option: SleepTimerOption) = sleepAudioEngine.selectTimerOption(option)
+    fun stopSleepAudio() = sleepAudioEngine.stopAll()
+
+    fun setVoiceCheerEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            localStore.saveKidVoiceCheerEnabled(kidId, enabled)
+            _statusBanner.value = if (enabled) {
+                "Buddy Voice Cheer turned ON 🔊✨"
+            } else {
+                "Buddy Voice Cheer turned OFF 🔇"
+            }
+            if (enabled) {
+                speakDaytimeCheer("Hi ${currentProfileOrDefault().childName}! Buddy Voice Cheer is ready!")
+            }
+        }
+    }
+
+    fun speakDaytimeCheer(message: String) {
+        val profile = currentProfileOrDefault()
+        if (!voiceCheerEnabled.value || !profile.soundEffectsEnabled) return
+        val lockCfg = sleepLockConfig.value
+        val quietHours = evaluateBedtimeWarningWindow(lockCfg).isActive ||
+            evaluateSleepLockWindow(lockCfg).isLocked
+        sleepAudioEngine.speakBuddyCheer(message, quietHoursActive = quietHours)
+    }
+
+    private fun onBedtimeStoryCompleted() {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val current = localStore.kidMascotBondFlow(kidId).first()
+            val updated = current.copy(storiesReadCount = current.storiesReadCount + 1)
+            localStore.saveKidMascotBond(kidId, updated)
+            evaluateBadges()
+        }
+    }
+
+    fun petMascot(isRubGesture: Boolean = false) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val today = LifeBuddyRepository.todayDateKey()
+            val mascot = localStore.kidMascotConfigFlow(kidId).first()
+            val currentBond = localStore.kidMascotBondFlow(kidId).first()
+            val childName = currentProfileOrDefault().childName
+            val (nextBond, bonusStars) = applyMascotPet(
+                state = currentBond,
+                mascotName = mascot.name,
+                childName = childName,
+                petPal = mascot.petPal,
+                todayKey = today,
+                isRubGesture = isRubGesture
+            )
+            localStore.saveKidMascotBond(kidId, nextBond)
+            if (bonusStars > 0) {
+                localStore.earnKidStars(
+                    kidId = kidId,
+                    title = "Mascot Bond Level ${nextBond.bondLevel}",
+                    emoji = "💖",
+                    stars = bonusStars
+                )
+                _statusBanner.value = "💖 ${mascot.name} reached Bond Lv.${nextBond.bondLevel}! +$bonusStars ⭐"
+                speakDaytimeCheer("Yay $childName! You and ${mascot.name} reached Bond Level ${nextBond.bondLevel}!")
+            } else if (nextBond.totalPets % 4 == 1) {
+                speakDaytimeCheer("Hehe! ${mascot.name} loves gentle pets, $childName!")
+            }
+            evaluateBadges()
+        }
+    }
+
+    fun syncCozyRoomCatalog(userTriggered: Boolean = true) {
+        viewModelScope.launch {
+            if (isGuestMode) {
+                if (userTriggered) {
+                    _statusBanner.value = "🌿 Offline Starter Shop ready! Sign in with Google to sync Cloud furniture ☁️"
+                }
+                return@launch
+            }
+            if (!networkMonitor.isOnlineNow()) {
+                if (userTriggered) {
+                    _statusBanner.value = "✈️ Offline mode — Starter & cached Cozy Room items ready!"
+                }
+                return@launch
+            }
+            _isRoomCatalogSyncing.value = true
+            val result = repository.fetchOnlineRoomCatalog()
+            _isRoomCatalogSyncing.value = false
+            if (result.isSuccess) {
+                val items = result.getOrNull().orEmpty()
+                if (items.isNotEmpty()) {
+                    localStore.saveCachedOnlineRoomCatalog(items)
+                }
+                if (userTriggered) {
+                    _statusBanner.value = "☁️ Cloud Cozy Room catalog & layout synced! ✨"
+                }
+            } else if (userTriggered) {
+                _statusBanner.value = "Using offline & cached Cozy Room catalog 🌿"
+            }
+        }
+    }
+
+    fun buyOrPlaceRoomFurnitureItem(item: RoomFurnitureItem) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val room = localStore.kidCozyRoomStateFlow(kidId).first()
+            val rewards = localStore.kidStarRewardsFlow(kidId).first()
+            val wasOwned = room.owns(item.id)
+            val wasPlaced = room.isPlaced(item.id)
+            val (pair, ok) = buyOrPlaceRoomFurniture(item, room, rewards)
+            if (!ok) {
+                _statusBanner.value = "Need ${item.starCost - rewards.starBalance} more ⭐ for ${item.title}!"
+                return@launch
+            }
+            val (nextRoom, nextRewards) = pair
+            localStore.saveKidStarRewards(kidId, nextRewards)
+            persistCozyRoomState(kidId, nextRoom)
+            _statusBanner.value = when {
+                !wasOwned -> "🎉 Unlocked & placed ${item.emoji} ${item.title} (-${item.starCost}⭐)"
+                !wasPlaced -> "${item.emoji} ${item.title} placed in ${mascotConfig.value.name}'s room!"
+                else -> "${item.emoji} ${item.title} is already in your cozy room! ✨"
+            }
+        }
+    }
+
+    fun moveRoomFurniture(instanceId: String, xFraction: Float, yFraction: Float) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val current = localStore.kidCozyRoomStateFlow(kidId).first()
+            val updated = movePlacedRoomFurniture(current, instanceId, xFraction, yFraction)
+            persistCozyRoomState(kidId, updated)
+        }
+    }
+
+    fun bringRoomFurnitureFront(instanceId: String) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val current = localStore.kidCozyRoomStateFlow(kidId).first()
+            persistCozyRoomState(kidId, bringPlacedFurnitureToFront(current, instanceId))
+        }
+    }
+
+    fun flipRoomFurniture(instanceId: String) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val current = localStore.kidCozyRoomStateFlow(kidId).first()
+            persistCozyRoomState(kidId, togglePlacedFurnitureFlip(current, instanceId))
+        }
+    }
+
+    fun stowRoomFurniture(instanceId: String) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val current = localStore.kidCozyRoomStateFlow(kidId).first()
+            persistCozyRoomState(kidId, stowPlacedFurniture(current, instanceId))
+            _statusBanner.value = "📦 Item tucked away into inventory!"
+        }
+    }
+
+    fun changeRoomWallpaper(wallpaperId: String) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val current = localStore.kidCozyRoomStateFlow(kidId).first()
+            persistCozyRoomState(kidId, current.copy(wallpaperId = wallpaperId))
+        }
+    }
+
+    fun setRoomViewMode(mode: RoomViewMode) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val current = localStore.kidCozyRoomStateFlow(kidId).first()
+            persistCozyRoomState(kidId, current.copy(viewMode = mode))
+        }
+    }
+
+    fun tidyCozyRoom() {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val current = localStore.kidCozyRoomStateFlow(kidId).first()
+            val keptRug = current.placedItems.filter { it.itemId == DEFAULT_STARTER_RUG_ID }
+            persistCozyRoomState(kidId, current.copy(placedItems = keptRug))
+            _statusBanner.value = "🧹 Cozy Room tidied! Everything is safe in your bag."
+        }
+    }
+
+    private suspend fun persistCozyRoomState(kidId: String, state: CozyRoomState) {
+        localStore.saveKidCozyRoomState(kidId, state)
+        if (!isGuestMode && kidId == DEFAULT_KID_ID && networkMonitor.isOnlineNow()) {
+            runCatching { repository.saveCozyRoomState(state) }
+        }
+    }
+
+    fun upsertStorybookOffline(book: GeneratedStorybook) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val current = localStore.kidStorybooksFlow(kidId).first()
+            val updated = (listOf(book) + current.filterNot { it.id == book.id }).take(24)
+            localStore.saveKidStorybooks(kidId, updated)
+        }
+    }
+
+    fun deleteStorybookOffline(bookId: String) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val current = localStore.kidStorybooksFlow(kidId).first()
+            localStore.saveKidStorybooks(kidId, current.filterNot { it.id == bookId })
+            StorybookStorageAndPdf.deleteBookFiles(appContext, bookId)
+            _statusBanner.value = "Storybook removed from offline shelf 🗑️"
+        }
+    }
+
+    fun readStorybookAloud(book: GeneratedStorybook, startPageIndex: Int = 0) {
+        val story = book.toBedtimeStory()
+        sleepAudioEngine.selectStory(story)
+        if (!sleepAudioEngine.state.value.isStoryPlaying) {
+            sleepAudioEngine.startStory()
+        }
+        if (startPageIndex > 0) {
+            sleepAudioEngine.jumpToStoryParagraph(startPageIndex)
+        }
+    }
+
+    fun stopStorybookAloud() {
+        sleepAudioEngine.stopStory()
+    }
+
+    fun shareStorybookPdf(book: GeneratedStorybook) {
+        viewModelScope.launch {
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                StorybookStorageAndPdf.exportStorybookToPdf(appContext, book)
+            }
+            val file = result.getOrNull()
+            if (file == null) {
+                _statusBanner.value = result.exceptionOrNull()?.localizedMessage ?: "Couldn't create storybook PDF."
+                return@launch
+            }
+            runCatching {
+                val chooser = StorybookStorageAndPdf.buildSharePdfIntent(appContext, file, book.title).apply {
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                appContext.startActivity(chooser)
+                _statusBanner.value = "📄 PDF ready! Save to Files or share offline."
+            }.onFailure { err ->
+                _statusBanner.value = "PDF saved to ${file.name} (${err.localizedMessage ?: "no share app"})"
+            }
+        }
+    }
+
+    fun feedMascotTreat(treat: MascotTreat) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val today = LifeBuddyRepository.todayDateKey()
+            val mascot = localStore.kidMascotConfigFlow(kidId).first()
+            val currentBond = localStore.kidMascotBondFlow(kidId).first()
+            val rewards = localStore.kidStarRewardsFlow(kidId).first()
+            val childName = currentProfileOrDefault().childName
+            val (triple, ok) = applyMascotTreat(
+                treat = treat,
+                state = currentBond,
+                rewards = rewards,
+                mascotName = mascot.name,
+                childName = childName,
+                todayKey = today
+            )
+            if (!ok) {
+                _statusBanner.value = "Need ${treat.starCost - rewards.starBalance} more ⭐ (or wait for tomorrow's free treats)!"
+                return@launch
+            }
+            val (nextBond, nextRewardsRaw, levelBonusStars) = triple
+            val finalRewards = if (levelBonusStars > 0) {
+                applyStarEarn(
+                    state = nextRewardsRaw,
+                    title = "Mascot Bond Level ${nextBond.bondLevel}",
+                    emoji = "💖",
+                    stars = levelBonusStars
+                )
+            } else {
+                nextRewardsRaw
+            }
+            localStore.saveKidMascotBond(kidId, nextBond)
+            localStore.saveKidStarRewards(kidId, finalRewards)
+            _statusBanner.value = if (levelBonusStars > 0) {
+                "💖 ${treat.emoji} ${mascot.name} loved ${treat.title} & leveled up to Lv.${nextBond.bondLevel}! +$levelBonusStars ⭐"
+            } else {
+                "${treat.emoji} ${nextBond.lastReactionText}"
+            }
+            speakDaytimeCheer(
+                if (levelBonusStars > 0) {
+                    "Woohoo $childName! ${mascot.name} loved the ${treat.title} and reached Level ${nextBond.bondLevel}!"
+                } else {
+                    "Yum! ${mascot.name} loved the ${treat.title}!"
+                }
+            )
+            evaluateBadges()
+        }
+    }
+
+    fun claimTrophyReward(badge: AchievementBadge) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val currentBond = localStore.kidMascotBondFlow(kidId).first()
+            if (!badge.unlocked || badge.id in currentBond.claimedTrophyIds) return@launch
+            val updatedBond = currentBond.copy(claimedTrophyIds = currentBond.claimedTrophyIds + badge.id)
+            localStore.saveKidMascotBond(kidId, updatedBond)
+            localStore.earnKidStars(
+                kidId = kidId,
+                title = "Trophy Claimed: ${badge.title}",
+                emoji = badge.emoji,
+                stars = badge.rewardStars
+            )
+            _statusBanner.value = "🏆 Claimed ${badge.emoji} ${badge.title}! +${badge.rewardStars} ⭐"
+            speakDaytimeCheer("Woohoo ${currentProfileOrDefault().childName}! You claimed the ${badge.title} trophy!")
+        }
+    }
+
+    fun redeemRewardWithParentPin(item: BuddyRewardItem, pin: String): Boolean {
+        if (!verifyGuardianPin(pin)) return false
+        val current = starRewardsState.value
+        if (!item.enabled || current.starBalance < item.costStars) return false
+        viewModelScope.launch {
+            val (_, redeemed) = localStore.redeemRewardItem(item)
+            if (redeemed) {
+                _statusBanner.value = "🎉 Approved! Redeemed ${item.emoji} ${item.title} (-${item.costStars}⭐)"
+            }
+        }
+        return true
+    }
+
+    fun saveRewardItem(item: BuddyRewardItem) {
+        viewModelScope.launch {
+            val current = localStore.getStarRewardsState().catalog.toMutableList()
+            val idx = current.indexOfFirst { it.id == item.id }
+            if (idx >= 0) current[idx] = item else current.add(item)
+            localStore.saveRewardCatalog(current)
+            _statusBanner.value = "🎁 Reward saved: ${item.emoji} ${item.title}"
+        }
+    }
+
+    fun deleteRewardItem(rewardId: String) {
+        viewModelScope.launch {
+            val updated = localStore.getStarRewardsState().catalog.filterNot { it.id == rewardId }
+            localStore.saveRewardCatalog(updated)
+            _statusBanner.value = "Reward removed"
+        }
+    }
+
+    fun recordTamperAlert(type: TamperEventType, message: String) {
+        viewModelScope.launch {
+            localStore.recordTamperEvent(type, message)
+        }
+    }
+
+    fun clearTamperAlerts() {
+        viewModelScope.launch {
+            localStore.clearTamperEvents()
+            _statusBanner.value = "Security alerts log cleared 🛡️"
+        }
+    }
+
+    fun saveWidgetStyleConfig(config: WidgetStyleConfig) {
+        viewModelScope.launch {
+            localStore.saveWidgetStyleConfig(config)
+            LifeBuddyWidgetUpdater.refreshAll(appContext)
+            _statusBanner.value = "✨ Home Screen Widget updated!"
+        }
+    }
+
+    fun pinWidgetToHomeScreen(config: WidgetStyleConfig, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            localStore.saveWidgetStyleConfig(config)
+            LifeBuddyWidgetUpdater.refreshAll(appContext)
+            val pinned = LifeBuddyWidgetUpdater.requestPin(appContext)
+            _statusBanner.value = if (pinned) {
+                "📌 Check your Home Screen to place the LifeBuddy widget!"
+            } else {
+                "✨ Widget saved! Long-press your Home Screen → Widgets → LifeBuddy to place it."
+            }
+            onResult(pinned)
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        sleepAudioEngine.release()
     }
 
     fun updateSleepLockConfig(updated: SleepLockConfig) {
@@ -884,15 +1825,546 @@ class LifeBuddyViewModel(
         NotificationHelper.cancelSleepLockNotification(appContext)
     }
 
+    // =====================================================================
+    // Multi-Kid Profiles, Streaks & Shields, Mascot Boutique, Quests,
+    // Morning Summary & Dream Journal, Habit Lockdown & Email Passcode
+    // =====================================================================
+
+    fun switchActiveKidWithPin(kidId: String, enteredPin: String): Boolean {
+        if (!verifyGuardianPin(enteredPin)) return false
+        viewModelScope.launch {
+            localStore.switchActiveKid(kidId)
+            val name = familyRegistry.value.kids.firstOrNull { it.id == kidId }?.name ?: "Buddy"
+            _statusBanner.value = "Switched profile to $name ✨"
+        }
+        return true
+    }
+
+    fun switchActiveKidFromGuardian(kidId: String) {
+        viewModelScope.launch {
+            localStore.switchActiveKid(kidId)
+            val name = familyRegistry.value.kids.firstOrNull { it.id == kidId }?.name ?: "Buddy"
+            _statusBanner.value = "Switched profile to $name ✨"
+        }
+    }
+
+    fun addFamilyKidWithPin(name: String, avatarEmoji: String, enteredPin: String): Boolean {
+        if (!verifyGuardianPin(enteredPin)) return false
+        viewModelScope.launch {
+            val created = localStore.addFamilyKid(name, avatarEmoji)
+            _statusBanner.value = "Added ${created.avatarEmoji} ${created.name} to Family Profiles!"
+        }
+        return true
+    }
+
+    fun addFamilyKidFromGuardian(name: String, avatarEmoji: String) {
+        viewModelScope.launch {
+            val created = localStore.addFamilyKid(name, avatarEmoji)
+            _statusBanner.value = "Added ${created.avatarEmoji} ${created.name} to Family Profiles!"
+        }
+    }
+
+    fun deleteFamilyKid(kidId: String) {
+        viewModelScope.launch {
+            val ok = localStore.deleteFamilyKid(kidId)
+            _statusBanner.value = if (ok) {
+                "Family kid profile removed"
+            } else {
+                "Keep at least one kid profile active"
+            }
+        }
+    }
+
+    fun buyFreezeShield() {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val rewards = localStore.kidStarRewardsFlow(kidId).first()
+            val streak = localStore.kidStreakStateFlow(kidId).first()
+            val (updatedRewards, updatedStreak, ok) = purchaseFreezeShield(rewards, streak)
+            if (ok) {
+                localStore.saveKidStarRewards(kidId, updatedRewards)
+                localStore.saveKidStreakState(kidId, updatedStreak)
+                _statusBanner.value = "🛡️ Streak Freeze Shield unlocked! (${updatedStreak.freezeShieldCount}/3)"
+            } else {
+                _statusBanner.value = if (streak.freezeShieldCount >= 3) {
+                    "You already have the max 3 Freeze Shields! 🛡️"
+                } else {
+                    "Need 40 ⭐ to buy a Streak Freeze Shield"
+                }
+            }
+        }
+    }
+
+    fun buyOrEquipMascotAccessory(accessory: MascotAccessory) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val mascot = localStore.kidMascotConfigFlow(kidId).first()
+            val inventory = localStore.kidMascotInventoryFlow(kidId).first()
+            val rewards = localStore.kidStarRewardsFlow(kidId).first()
+            val wasOwned = inventory.ownsAccessory(accessory)
+            val cost = com.example.model.accessoryStarPrice(accessory)
+            val (triple, ok) = purchaseAndEquipAccessory(accessory, mascot, inventory, rewards)
+            if (ok) {
+                localStore.saveKidMascotConfig(kidId, triple.first.copy(useCustomImage = false))
+                localStore.saveKidMascotInventory(kidId, triple.second)
+                localStore.saveKidStarRewards(kidId, triple.third)
+                _statusBanner.value = if (wasOwned) {
+                    "${accessory.emoji} ${accessory.title} equipped!"
+                } else {
+                    "🎉 Unlocked ${accessory.emoji} ${accessory.title} (-${cost}⭐)"
+                }
+            } else {
+                _statusBanner.value = "Need ${cost - rewards.starBalance} more ⭐ for ${accessory.title}!"
+            }
+        }
+    }
+
+    fun buyOrEquipMascotDecor(decor: MascotRoomDecor) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val mascot = localStore.kidMascotConfigFlow(kidId).first()
+            val inventory = localStore.kidMascotInventoryFlow(kidId).first()
+            val rewards = localStore.kidStarRewardsFlow(kidId).first()
+            val wasOwned = inventory.ownsDecor(decor)
+            val (triple, ok) = purchaseAndEquipRoomDecor(decor, mascot, inventory, rewards)
+            if (ok) {
+                localStore.saveKidMascotConfig(kidId, triple.first.copy(useCustomImage = false))
+                localStore.saveKidMascotInventory(kidId, triple.second)
+                localStore.saveKidStarRewards(kidId, triple.third)
+                _statusBanner.value = if (wasOwned) {
+                    "${decor.emoji} ${decor.title} placed in Cozy Room!"
+                } else {
+                    "🎉 Unlocked ${decor.emoji} ${decor.title} (-${decor.starCost}⭐)"
+                }
+            } else {
+                _statusBanner.value = "Need ${decor.starCost - rewards.starBalance} more ⭐ for ${decor.title}!"
+            }
+        }
+    }
+
+    fun buyOrEquipMascotHabitat(habitat: MascotHabitat) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val mascot = localStore.kidMascotConfigFlow(kidId).first()
+            val inventory = localStore.kidMascotInventoryFlow(kidId).first()
+            val rewards = localStore.kidStarRewardsFlow(kidId).first()
+            val wasOwned = inventory.ownsHabitat(habitat)
+            val cost = com.example.model.habitatStarPrice(habitat)
+            val (triple, ok) = purchaseAndEquipHabitat(habitat, mascot, inventory, rewards)
+            if (ok) {
+                localStore.saveKidMascotConfig(kidId, triple.first.copy(useCustomImage = false))
+                localStore.saveKidMascotInventory(kidId, triple.second)
+                localStore.saveKidStarRewards(kidId, triple.third)
+                _statusBanner.value = if (wasOwned) {
+                    "${habitat.emoji} ${habitat.title} habitat equipped!"
+                } else {
+                    "🎉 Unlocked ${habitat.emoji} ${habitat.title} (-${cost}⭐)"
+                }
+            } else {
+                _statusBanner.value = "Need ${cost - rewards.starBalance} more ⭐ for ${habitat.title}!"
+            }
+        }
+    }
+
+    fun buyOrEquipMascotOutfit(outfit: MascotOutfit) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val mascot = localStore.kidMascotConfigFlow(kidId).first()
+            val inventory = localStore.kidMascotInventoryFlow(kidId).first()
+            val rewards = localStore.kidStarRewardsFlow(kidId).first()
+            val wasOwned = inventory.ownsOutfit(outfit)
+            val (triple, ok) = purchaseAndEquipOutfit(outfit, mascot, inventory, rewards)
+            if (ok) {
+                localStore.saveKidMascotConfig(kidId, triple.first.copy(useCustomImage = false))
+                localStore.saveKidMascotInventory(kidId, triple.second)
+                localStore.saveKidStarRewards(kidId, triple.third)
+                _statusBanner.value = if (wasOwned) {
+                    "${outfit.emoji} ${outfit.title} equipped!"
+                } else {
+                    "🎉 Unlocked & equipped ${outfit.emoji} ${outfit.title} (-${outfit.starCost}⭐)"
+                }
+            } else {
+                _statusBanner.value = "Need ${outfit.starCost - rewards.starBalance} more ⭐ for ${outfit.title}!"
+            }
+        }
+    }
+
+    fun buyOrEquipMascotPetPal(petPal: MascotPetPal) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val mascot = localStore.kidMascotConfigFlow(kidId).first()
+            val inventory = localStore.kidMascotInventoryFlow(kidId).first()
+            val rewards = localStore.kidStarRewardsFlow(kidId).first()
+            val wasOwned = inventory.ownsPetPal(petPal)
+            val (triple, ok) = purchaseAndEquipPetPal(petPal, mascot, inventory, rewards)
+            if (ok) {
+                localStore.saveKidMascotConfig(kidId, triple.first.copy(useCustomImage = false))
+                localStore.saveKidMascotInventory(kidId, triple.second)
+                localStore.saveKidStarRewards(kidId, triple.third)
+                _statusBanner.value = if (wasOwned) {
+                    "${petPal.emoji} ${petPal.title} joined your mascot!"
+                } else {
+                    "🎉 Adopted ${petPal.emoji} ${petPal.title} (-${petPal.starCost}⭐)"
+                }
+            } else {
+                _statusBanner.value = "Need ${petPal.starCost - rewards.starBalance} more ⭐ for ${petPal.title}!"
+            }
+        }
+    }
+
+    fun buyOrEquipMascotRoomEffect(effect: MascotRoomEffect) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val mascot = localStore.kidMascotConfigFlow(kidId).first()
+            val inventory = localStore.kidMascotInventoryFlow(kidId).first()
+            val rewards = localStore.kidStarRewardsFlow(kidId).first()
+            val wasOwned = inventory.ownsRoomEffect(effect)
+            val (triple, ok) = purchaseAndEquipRoomEffect(effect, mascot, inventory, rewards)
+            if (ok) {
+                localStore.saveKidMascotConfig(kidId, triple.first.copy(useCustomImage = false))
+                localStore.saveKidMascotInventory(kidId, triple.second)
+                localStore.saveKidStarRewards(kidId, triple.third)
+                _statusBanner.value = if (wasOwned) {
+                    "${effect.emoji} ${effect.title} turned on!"
+                } else {
+                    "🎉 Unlocked ${effect.emoji} ${effect.title} (-${effect.starCost}⭐)"
+                }
+            } else {
+                _statusBanner.value = "Need ${effect.starCost - rewards.starBalance} more ⭐ for ${effect.title}!"
+            }
+        }
+    }
+
+    fun claimDailyQuest(questId: String) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val quests = localStore.kidDailyQuestsFlow(kidId).first()
+            val rewards = localStore.kidStarRewardsFlow(kidId).first()
+            val (updatedQuests, updatedRewards, claimed) = claimDailyQuestReward(quests, questId, rewards)
+            if (claimed) {
+                val target = quests.firstOrNull { it.id == questId }
+                localStore.saveKidDailyQuests(kidId, updatedQuests)
+                localStore.saveKidStarRewards(kidId, updatedRewards)
+                _statusBanner.value = "🎯 Quest Complete! +${target?.rewardStars ?: 15} ⭐"
+            }
+        }
+    }
+
+    fun saveMorningDreamCheckIn(mood: MorningMood, note: String) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val today = LifeBuddyRepository.todayDateKey()
+            val summary = localStore.kidMorningSummaryFlow(kidId).first()
+            val entry = DreamCheckInEntry(
+                id = "dream_${System.currentTimeMillis()}",
+                dateKey = today,
+                mood = mood,
+                note = note.trim().take(160),
+                timestampMillis = System.currentTimeMillis()
+            )
+            localStore.addKidDreamEntry(kidId, entry)
+            localStore.saveKidMorningSummary(kidId, summary.copy(dateKey = today, checkInDone = true))
+            if (!summary.checkInDone) {
+                localStore.earnKidStars(kidId, "Morning Dream Check-In", mood.emoji, 5)
+                _statusBanner.value = "${mood.emoji} Morning check-in saved! +5 ⭐"
+            } else {
+                _statusBanner.value = "${mood.emoji} Morning check-in updated!"
+            }
+        }
+    }
+
+    fun dismissMorningSummary() {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val today = LifeBuddyRepository.todayDateKey()
+            val current = localStore.kidMorningSummaryFlow(kidId).first()
+            localStore.saveKidMorningSummary(kidId, current.copy(dateKey = today, dismissed = true))
+        }
+    }
+
+    fun saveHabitLockdownConfig(config: HabitLockdownConfig) {
+        viewModelScope.launch {
+            localStore.saveHabitLockdownConfig(config.copy(guardianEmail = config.guardianEmail.trim()))
+            _statusBanner.value = "🔐 Habit Lockdown rules saved!"
+        }
+    }
+
+    fun connectGmailAutoSend() {
+        viewModelScope.launch {
+            when (val res = GuardianEmailSender.requestGmailAuthorization(appContext)) {
+                is EmailSendResult.Sent -> {
+                    val cfg = localStore.getHabitLockdownConfig()
+                    localStore.saveHabitLockdownConfig(cfg.copy(gmailConnected = true))
+                    _statusBanner.value = "✅ Gmail auto-send connected for passcode emails!"
+                }
+                is EmailSendResult.NeedsConsent -> {
+                    _pendingEmailConsentIntent.value = res.pendingIntent
+                    _statusBanner.value = res.message
+                }
+                is EmailSendResult.Failed -> {
+                    _statusBanner.value = res.message
+                }
+            }
+        }
+    }
+
+    fun consumePendingEmailConsentIntent() {
+        _pendingEmailConsentIntent.value = null
+    }
+
+    fun handleGmailConsentCompleted(granted: Boolean) {
+        viewModelScope.launch {
+            if (granted) {
+                val cfg = localStore.getHabitLockdownConfig()
+                localStore.saveHabitLockdownConfig(cfg.copy(gmailConnected = true))
+                _statusBanner.value = "✅ Gmail auto-send ready!"
+                val kidId = localStore.getActiveKidId()
+                val lockState = localStore.getKidHabitLockdownState(kidId)
+                if (lockState.isLocked) {
+                    resendLockdownPasscodeEmail()
+                }
+            } else {
+                _statusBanner.value = "Gmail permission skipped — 4-Digit Parent PIN works offline anytime 🔐"
+            }
+        }
+    }
+
+    fun reportMissedHabitCheckIn(reason: String = "Missed a required habit check-in") {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            triggerMissedCheckInLockdownForKid(kidId, reason)
+        }
+    }
+
+    fun resendLockdownPasscodeEmail() {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val config = localStore.getHabitLockdownConfig()
+            val state = localStore.getKidHabitLockdownState(kidId)
+            if (!state.isLocked) return@launch
+            val freshCode = generateSixDigitLockdownCode()
+            val updatedState = state.copy(passcodeHash = sha256Hex(freshCode))
+            localStore.saveKidHabitLockdownState(kidId, updatedState)
+            sendLockdownCodeEmailAndRecordStatus(
+                kidId = kidId,
+                config = config,
+                state = updatedState,
+                code = freshCode
+            )
+        }
+    }
+
+    fun unlockHabitLockdownWithCode(enteredCode: String): Boolean {
+        val current = habitLockdownState.value
+        if (!verifyLockdownPasscode(enteredCode, current)) return false
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            clearHabitLockdownForKid(kidId, "🔓 LifeBuddy unlocked with guardian email passcode!")
+        }
+        return true
+    }
+
+    fun unlockHabitLockdownWithParentPin(enteredPin: String): Boolean {
+        if (!verifyGuardianPin(enteredPin)) return false
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            clearHabitLockdownForKid(kidId, "🔓 LifeBuddy unlocked with Parent 4-Digit PIN!")
+        }
+        return true
+    }
+
+    fun unlockHabitLockdownFromGuardian() {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            clearHabitLockdownForKid(kidId, "🔓 Habit Lockdown cleared by Guardian!")
+        }
+    }
+
+    private suspend fun clearHabitLockdownForKid(kidId: String, banner: String) {
+        val today = LifeBuddyRepository.todayDateKey()
+        localStore.saveKidHabitLockdownState(
+            kidId,
+            HabitLockdownState(
+                dateKey = today,
+                missedCountToday = 0,
+                isLocked = false
+            )
+        )
+        _statusBanner.value = banner
+    }
+
+    private suspend fun triggerMissedCheckInLockdownForKid(kidId: String, reason: String) {
+        val today = LifeBuddyRepository.todayDateKey()
+        val config = localStore.getHabitLockdownConfig()
+        val current = localStore.getKidHabitLockdownState(kidId)
+        val (nextState, generatedCode) = evaluateMissedCheckInLockdown(
+            config = config,
+            current = current,
+            todayKey = today,
+            reason = reason
+        )
+        localStore.saveKidHabitLockdownState(kidId, nextState)
+        if (generatedCode != null) {
+            localStore.recordTamperEvent(
+                type = TamperEventType.HABIT_LOCKDOWN,
+                message = nextState.lockReason
+            )
+            sendLockdownCodeEmailAndRecordStatus(
+                kidId = kidId,
+                config = config,
+                state = nextState,
+                code = generatedCode
+            )
+        } else {
+            _statusBanner.value = if (config.enabled) {
+                "⚠️ Missed check-in (${nextState.missedCountToday}/${config.clampedThreshold}) — next skip locks app until Parent unlocks!"
+            } else {
+                "Logged gently — another water break will come later 💧"
+            }
+        }
+    }
+
+    private suspend fun sendLockdownCodeEmailAndRecordStatus(
+        kidId: String,
+        config: HabitLockdownConfig,
+        state: HabitLockdownState,
+        code: String
+    ) {
+        if (!isValidEmailFormat(config.guardianEmail)) {
+            localStore.saveKidHabitLockdownState(
+                kidId,
+                state.copy(lastEmailStatus = "No guardian email saved — unlock offline with Parent 4-Digit PIN 🔐")
+            )
+            return
+        }
+        val childName = familyRegistry.value.kids.firstOrNull { it.id == kidId }?.name
+            ?: currentProfileOrDefault().childName
+        when (val res = GuardianEmailSender.sendLockdownPasscodeEmail(
+            context = appContext,
+            recipientEmail = config.guardianEmail,
+            childName = childName,
+            passcode = code,
+            reason = state.lockReason
+        )) {
+            is EmailSendResult.Sent -> {
+                val now = System.currentTimeMillis()
+                localStore.saveKidHabitLockdownState(
+                    kidId,
+                    state.copy(
+                        lastEmailSentTo = res.recipientEmail,
+                        lastEmailStatus = "✅ 6-digit unlock passcode sent to ${maskEmail(res.recipientEmail)}",
+                        lastCodeSentMillis = now
+                    )
+                )
+                localStore.recordTamperEvent(
+                    type = TamperEventType.EMAIL_PASSCODE_SENT,
+                    message = "Passcode emailed to ${maskEmail(res.recipientEmail)}"
+                )
+            }
+            is EmailSendResult.NeedsConsent -> {
+                _pendingEmailConsentIntent.value = res.pendingIntent
+                localStore.saveKidHabitLockdownState(
+                    kidId,
+                    state.copy(
+                        lastEmailSentTo = config.guardianEmail.trim(),
+                        lastEmailStatus = "📧 Gmail permission needed — use Parent 4-Digit PIN to unlock offline"
+                    )
+                )
+            }
+            is EmailSendResult.Failed -> {
+                localStore.saveKidHabitLockdownState(
+                    kidId,
+                    state.copy(
+                        lastEmailSentTo = config.guardianEmail.trim(),
+                        lastEmailStatus = res.message
+                    )
+                )
+            }
+        }
+    }
+
+    private suspend fun evaluateStreakRolloverForKid(kidId: String) {
+        val today = LifeBuddyRepository.todayDateKey()
+        val yesterday = yesterdayDateKey()
+        val logs = localStore.kidHabitLogsFlow(kidId, currentUserId).first()
+        val current = localStore.kidStreakStateFlow(kidId).first()
+        val rolled = evaluateDailyStreakRollover(current, logs, today, yesterday)
+        if (rolled != current) {
+            localStore.saveKidStreakState(kidId, rolled)
+            if (rolled.autoProtectedDateKey == yesterday && rolled.autoProtectedDateKey != current.autoProtectedDateKey) {
+                _statusBanner.value = "🛡️ Freeze Shield protected your ${rolled.currentStreakDays}-day streak!"
+            }
+        }
+    }
+
+    private suspend fun markStreakGoalMetForKid(kidId: String) {
+        val today = LifeBuddyRepository.todayDateKey()
+        val current = localStore.kidStreakStateFlow(kidId).first()
+        val updated = recordStreakGoalMet(current, today)
+        if (updated != current) {
+            localStore.saveKidStreakState(kidId, updated)
+        }
+    }
+
+    private suspend fun refreshDailyQuestsForKid(
+        kidId: String,
+        waterDelta: Int = 0,
+        movementDelta: Int = 0,
+        explicitRoutinesDone: Int? = null,
+        explicitSleepItems: Int? = null
+    ) {
+        val today = LifeBuddyRepository.todayDateKey()
+        val quests = localStore.kidDailyQuestsFlow(kidId).first()
+        val logs = localStore.kidHabitLogsFlow(kidId, currentUserId).first()
+        val todayLog = logs.firstOrNull { it.dateKey == today } ?: DailyHabitLog(dateKey = today)
+        val routinesDone = explicitRoutinesDone ?: localStore.kidRoutinesFlow(kidId, currentUserId).first()
+            .count { it.enabled && it.isCompletedOn(today) }
+        val screenResets = localStore.kidScreenTimeFlow(kidId).first().resetsEarnedToday
+        val mergedLog = todayLog.copy(
+            waterCompletedCount = maxOf(todayLog.waterCompletedCount, todayLog.waterCompletedCount + waterDelta.coerceAtLeast(0)),
+            movementCount = maxOf(todayLog.movementCount, todayLog.movementCount + movementDelta.coerceAtLeast(0)),
+            sleepChecklistIds = if (explicitSleepItems != null) {
+                List(explicitSleepItems) { "prep_$it" }
+            } else {
+                todayLog.sleepChecklistIds
+            }
+        )
+        val synced = syncDailyQuestsProgress(
+            quests = quests,
+            todayLog = mergedLog,
+            routinesDoneToday = routinesDone,
+            screenResetsToday = screenResets
+        )
+        if (synced != quests) {
+            localStore.saveKidDailyQuests(kidId, synced)
+        }
+    }
+
+    private fun yesterdayDateKey(): String {
+        val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+    }
+
+    private fun maskEmail(email: String): String {
+        val trimmed = email.trim()
+        val at = trimmed.indexOf('@')
+        if (at <= 1) return trimmed
+        val prefix = trimmed.substring(0, 2)
+        val domain = trimmed.substring(at)
+        return "$prefix***$domain"
+    }
+
     private suspend fun updateLocalTodayLog(
         bedMin: Int,
         wakeMin: Int,
         transform: (DailyHabitLog) -> DailyHabitLog
     ) {
         val today = LifeBuddyRepository.todayDateKey()
+        val kidId = localStore.getActiveKidId()
         val targetUid = if (isGuestMode) LocalPreferencesStore.GUEST_UID else currentUserId
-        val current = if (isGuestMode) {
-            localStore.guestHabitLogsFlow.first().toMutableList()
+        val useKidOnly = isGuestMode || kidId != DEFAULT_KID_ID
+        val current = if (useKidOnly) {
+            localStore.kidHabitLogsFlow(kidId, targetUid).first().toMutableList()
         } else {
             localStore.getCachedHabitLogs(targetUid).toMutableList()
         }
@@ -910,10 +2382,11 @@ class LifeBuddyViewModel(
         }
         val updated = transform(base)
         if (idx >= 0) current[idx] = updated else current.add(0, updated)
-        if (isGuestMode) {
-            localStore.saveGuestHabitLogs(current)
+        if (useKidOnly) {
+            localStore.saveKidHabitLogs(kidId, current)
         } else {
             localStore.saveCachedHabitLogs(current)
+            localStore.saveKidHabitLogs(DEFAULT_KID_ID, current)
         }
     }
 
@@ -1160,6 +2633,10 @@ class LifeBuddyViewModel(
             val existing = (schedulesState.value as? UiState.Success)?.data ?: emptyList()
             existing.forEach { alarmScheduler.cancelSchedule(it.id) }
             photoManager.deleteAllPhotos()
+            runCatching {
+                java.io.File(appContext.filesDir, "storybooks").deleteRecursively()
+                java.io.File(appContext.filesDir, "storybook_pdfs").deleteRecursively()
+            }
             localStore.clearAllLocalTelemetry()
             if (!isGuestMode) {
                 repository.deleteAllUserData()
@@ -1171,27 +2648,48 @@ class LifeBuddyViewModel(
 
     private fun evaluateBadges() {
         viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
             val logs = (habitLogsState.value as? UiState.Success)?.data ?: return@launch
             val badges = (achievementsState.value as? UiState.Success)?.data ?: return@launch
+            val bond = localStore.kidMascotBondFlow(kidId).first()
             val totalWater = logs.sumOf { it.waterCompletedCount }
             val totalMove = logs.sumOf { it.movementCount }
             val totalSleep = logs.count { it.bedtimeRoutineDone }.toLong()
             val activeDays = logs.count { it.waterCompletedCount > 0 || it.morningRoutineDone || it.bedtimeRoutineDone }.toLong()
+            val bondLevel = bond.bondLevel.toLong()
+            val storiesRead = bond.storiesReadCount.toLong()
 
             badges.forEach { badge ->
-                val metricValue = when (badge.resolvedMetric().name) {
-                    "WATER" -> totalWater
-                    "MOVEMENT" -> totalMove
-                    "SLEEP" -> totalSleep
-                    else -> activeDays
+                val metric = badge.resolvedMetric()
+                val metricValue = when (metric) {
+                    MetricType.WATER -> totalWater
+                    MetricType.MOVEMENT -> totalMove
+                    MetricType.SLEEP -> totalSleep
+                    MetricType.STREAK -> activeDays
+                    MetricType.BOND -> bondLevel
+                    MetricType.STORIES -> storiesRead
                 }
                 if (!badge.unlocked && metricValue >= badge.targetCount) {
                     val unlockedBadge = badge.copy(unlocked = true)
-                    if (isGuestMode) {
-                        val updated = localStore.guestAchievementsFlow.first().map {
+                    val isFirestoreAllowedMetric = metric == MetricType.WATER ||
+                        metric == MetricType.MOVEMENT ||
+                        metric == MetricType.SLEEP ||
+                        metric == MetricType.STREAK
+
+                    if (isGuestMode || kidId != DEFAULT_KID_ID || !isFirestoreAllowedMetric) {
+                        val currentList = if (isGuestMode || kidId != DEFAULT_KID_ID) {
+                            localStore.kidAchievementsFlow(kidId, currentUserId).first()
+                        } else {
+                            localStore.getCachedAchievements(currentUserId)
+                        }
+                        val updated = currentList.map {
                             if (it.id == badge.id) unlockedBadge else it
                         }
-                        localStore.saveGuestAchievements(updated)
+                        if (isGuestMode || kidId != DEFAULT_KID_ID) {
+                            localStore.saveKidAchievements(kidId, updated)
+                        } else {
+                            localStore.saveCachedAchievements(updated)
+                        }
                     } else if (!networkMonitor.isOnlineNow()) {
                         val updated = localStore.getCachedAchievements(currentUserId).map {
                             if (it.id == badge.id) unlockedBadge else it

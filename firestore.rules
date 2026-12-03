@@ -108,6 +108,34 @@ service cloud.firestore {
              data.unlocked is bool;
     }
 
+    function isValidPlacedRoomEntry(entry) {
+      return entry is map &&
+             entry.keys().hasAll(['instanceId', 'itemId', 'xFraction', 'yFraction', 'zOrder', 'flipped']) &&
+             entry.keys().hasOnly(['instanceId', 'itemId', 'xFraction', 'yFraction', 'zOrder', 'flipped']) &&
+             entry.instanceId is string && entry.instanceId.size() >= 1 && entry.instanceId.size() <= 80 &&
+             entry.itemId is string && entry.itemId.size() >= 1 && entry.itemId.size() <= 64 &&
+             entry.xFraction is number && entry.xFraction >= 0.0 && entry.xFraction <= 1.0 &&
+             entry.yFraction is number && entry.yFraction >= 0.0 && entry.yFraction <= 1.0 &&
+             entry.zOrder is int && entry.zOrder >= 0 && entry.zOrder <= 100 &&
+             entry.flipped is bool;
+    }
+
+    function isValidCozyRoomState(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidStringList(data.ownedItemIds, 40) &&
+             data.placedItems is list && data.placedItems.size() <= 30 &&
+             (data.placedItems.size() == 0 || isValidPlacedRoomEntry(data.placedItems[0])) &&
+             (data.placedItems.size() <= 1 || isValidPlacedRoomEntry(data.placedItems[data.placedItems.size() - 1])) &&
+             data.wallpaperId is string && data.wallpaperId.size() >= 1 && data.wallpaperId.size() <= 40 &&
+             (!('viewMode' in data) || (data.viewMode is string && data.viewMode in ['VIEW_2D', 'VIEW_3D']));
+    }
+
+    match /roomCatalog/{itemId} {
+      allow get: if isSignedIn() && isValidId(itemId);
+      allow list: if isSignedIn();
+      allow write: if false;
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if isOwner(userId);
@@ -285,6 +313,36 @@ service cloud.firestore {
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(badgeId);
+      }
+
+      match /cozyRoom/{roomId} {
+        allow get: if isOwner(userId) && isValidId(roomId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(roomId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'ownedItemIds', 'placedItems', 'wallpaperId', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'ownedItemIds', 'placedItems', 'wallpaperId', 'viewMode', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidCozyRoomState(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(roomId) &&
+                         isValidCozyRoomState(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'ownedItemIds', 'placedItems', 'wallpaperId', 'viewMode', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(roomId);
       }
     }
   }

@@ -11,6 +11,7 @@ import com.example.model.ScheduleItem
 import com.example.model.ScheduleType
 import com.example.model.SleepLockConfig
 import com.example.model.SleepLockStatus
+import com.example.model.computeNextBedtimeWarningMillis
 import com.example.model.computeNextSleepLockStartMillis
 import com.example.model.evaluateSleepLockWindow
 import java.util.Calendar
@@ -90,6 +91,21 @@ class AlarmScheduler(private val context: Context) {
         }
 
         val status = resolvedStatus ?: evaluateSleepLockWindow(config, nowMillis)
+        val nextWarningMillis = computeNextBedtimeWarningMillis(config, nowMillis)
+        if (nextWarningMillis != null && !status.isLocked) {
+            val warnIntent = Intent(context, ReminderAlarmReceiver::class.java).apply {
+                action = ReminderAlarmReceiver.ACTION_BEDTIME_WARNING
+                putExtra(ReminderAlarmReceiver.EXTRA_SCHEDULE_ID, SLEEP_LOCK_WARNING_ID)
+            }
+            val warnPending = PendingIntent.getBroadcast(
+                context,
+                stableRequestCode(SLEEP_LOCK_WARNING_ID),
+                warnIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            scheduleExactSimple(nextWarningMillis, warnPending)
+        }
+
         if (status.isLocked && status.remainingMillis > 1500L) {
             val endIntent = Intent(context, ReminderAlarmReceiver::class.java).apply {
                 action = ReminderAlarmReceiver.ACTION_SLEEP_LOCK_ENDED
@@ -108,6 +124,7 @@ class AlarmScheduler(private val context: Context) {
 
     fun cancelSleepLockAlarms() {
         listOf(
+            SLEEP_LOCK_WARNING_ID to ReminderAlarmReceiver.ACTION_BEDTIME_WARNING,
             SLEEP_LOCK_START_ID to ReminderAlarmReceiver.ACTION_TRIGGER_SLEEP_LOCK,
             SLEEP_LOCK_END_ID to ReminderAlarmReceiver.ACTION_SLEEP_LOCK_ENDED
         ).forEach { (id, act) ->
@@ -239,6 +256,7 @@ class AlarmScheduler(private val context: Context) {
 
     companion object {
         private const val TAG = "AlarmScheduler"
+        const val SLEEP_LOCK_WARNING_ID = "lifebuddy_bedtime_warning"
         const val SLEEP_LOCK_START_ID = "lifebuddy_sleep_lock_start"
         const val SLEEP_LOCK_END_ID = "lifebuddy_sleep_lock_end"
 

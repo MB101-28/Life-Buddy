@@ -6,4 +6,13 @@
     <files-path
         name="checkin_videos"
         path="checkin_videos/" />
+    <files-path
+        name="storybook_pdfs"
+        path="storybook_pdfs/" />
+    <files-path
+        name="storybooks"
+        path="storybooks/" />
+    <files-path
+        name="artwork"
+        path="artwork/" />
 </paths>

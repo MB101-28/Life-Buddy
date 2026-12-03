@@ -396,6 +396,8 @@ fun GuardianCustomizationTab(
 fun GuardianPrivacyPhotosTab(
     profile: UserProfile,
     photos: List<CheckInPhotoRecord>,
+    allowMobileDataForAi: Boolean = false,
+    onSetAllowMobileDataForAi: (Boolean) -> Unit = {},
     onSaveProfile: (UserProfile) -> Unit,
     onApprovePhoto: (CheckInPhotoRecord) -> Unit,
     onDeletePhoto: (CheckInPhotoRecord) -> Unit,
@@ -474,6 +476,25 @@ fun GuardianPrivacyPhotosTab(
                         Switch(
                             checked = profile.allowChildThemeChange,
                             onCheckedChange = { onSaveProfile(profile.copy(allowChildThemeChange = it)) }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Allow mobile data for Cloud AI 📶")
+                            Text(
+                                "Keep OFF to save data—AI stories, artwork & doc help will wait for Wi-Fi.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = allowMobileDataForAi,
+                            onCheckedChange = onSetAllowMobileDataForAi,
+                            modifier = Modifier.testTag("guardian_allow_mobile_data_ai_switch")
                         )
                     }
                 }

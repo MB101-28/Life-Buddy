@@ -79,13 +79,18 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.audio.SleepAudioPlaybackState
 import com.example.background.AlarmScheduler
 import com.example.data.LifeBuddyRepository
+import com.example.model.BedtimeStory
 import com.example.model.DailyHabitLog
 import com.example.model.ScheduleItem
 import com.example.model.ScheduleType
+import com.example.model.SleepAmbientTrack
 import com.example.model.SleepLockConfig
 import com.example.model.SleepLockStatus
+import com.example.model.SleepTimerOption
+import com.example.model.StoryVoiceCadence
 import com.example.model.UserProfile
 import com.example.model.calculateSleepWindow
 import com.example.model.formatCountdownHms
@@ -197,12 +202,22 @@ fun BedtimeScreen(
     schedules: List<ScheduleItem>,
     habitLogs: List<DailyHabitLog>,
     sleepLockConfig: SleepLockConfig = SleepLockConfig(),
+    sleepAudioState: SleepAudioPlaybackState = SleepAudioPlaybackState(),
+    onSelectAmbientTrack: (SleepAmbientTrack) -> Unit = {},
+    onToggleAmbientAudio: () -> Unit = {},
+    onSelectBedtimeStory: (BedtimeStory) -> Unit = {},
+    onToggleBedtimeStory: () -> Unit = {},
+    onSelectStoryCadence: (StoryVoiceCadence) -> Unit = {},
+    onJumpStoryParagraph: (Int) -> Unit = {},
+    onSelectSleepTimer: (SleepTimerOption) -> Unit = {},
+    onStopSleepAudio: () -> Unit = {},
     onToggleSleepItem: (String, List<String>) -> Unit,
     onOpenGuardianMode: () -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
     val palette = LocalWellnessPalette.current
+    var showStoryTheater by remember { mutableStateOf(false) }
     val todayKey = remember { LifeBuddyRepository.todayDateKey() }
     val todayLog = remember(habitLogs, todayKey) {
         habitLogs.firstOrNull { it.dateKey == todayKey } ?: DailyHabitLog(dateKey = todayKey)
@@ -374,6 +389,18 @@ fun BedtimeScreen(
                     }
                 }
 
+                SleepAudioPlayerCard(
+                    state = sleepAudioState,
+                    nightMode = false,
+                    onSelectTrack = onSelectAmbientTrack,
+                    onToggleAmbient = onToggleAmbientAudio,
+                    onSelectStory = onSelectBedtimeStory,
+                    onToggleStory = onToggleBedtimeStory,
+                    onSelectTimer = onSelectSleepTimer,
+                    onStopAll = onStopSleepAudio,
+                    onOpenStoryTheater = { showStoryTheater = true }
+                )
+
                 Card(
                     shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -442,6 +469,20 @@ fun BedtimeScreen(
             }
         }
     }
+
+    if (showStoryTheater) {
+        BedtimeStoryTheaterDialog(
+            state = sleepAudioState,
+            onSelectStory = onSelectBedtimeStory,
+            onToggleStory = onToggleBedtimeStory,
+            onJumpParagraph = onJumpStoryParagraph,
+            onSelectCadence = onSelectStoryCadence,
+            onSelectAmbientTrack = onSelectAmbientTrack,
+            onToggleAmbient = onToggleAmbientAudio,
+            onStopAll = onStopSleepAudio,
+            onDismiss = { showStoryTheater = false }
+        )
+    }
 }
 
 @Composable
@@ -449,10 +490,20 @@ fun SleepLockScreen(
     childName: String,
     status: SleepLockStatus,
     morningAlarms: List<ScheduleItem>,
+    sleepAudioState: SleepAudioPlaybackState = SleepAudioPlaybackState(),
+    onSelectAmbientTrack: (SleepAmbientTrack) -> Unit = {},
+    onToggleAmbientAudio: () -> Unit = {},
+    onSelectBedtimeStory: (BedtimeStory) -> Unit = {},
+    onToggleBedtimeStory: () -> Unit = {},
+    onSelectStoryCadence: (StoryVoiceCadence) -> Unit = {},
+    onJumpStoryParagraph: (Int) -> Unit = {},
+    onSelectSleepTimer: (SleepTimerOption) -> Unit = {},
+    onStopSleepAudio: () -> Unit = {},
     onUnlockWithParentPin: (String) -> Boolean
 ) {
     val palette = LocalWellnessPalette.current
     var showParentUnlockDialog by remember { mutableStateOf(false) }
+    var showStoryTheater by remember { mutableStateOf(false) }
     var showBackNotice by remember { mutableStateOf(false) }
     var breathingActive by remember { mutableStateOf(true) }
     var breathCycleSecond by remember { mutableIntStateOf(0) }
@@ -738,6 +789,18 @@ fun SleepLockScreen(
                 }
             }
 
+            SleepAudioPlayerCard(
+                state = sleepAudioState,
+                nightMode = true,
+                onSelectTrack = onSelectAmbientTrack,
+                onToggleAmbient = onToggleAmbientAudio,
+                onSelectStory = onSelectBedtimeStory,
+                onToggleStory = onToggleBedtimeStory,
+                onSelectTimer = onSelectSleepTimer,
+                onStopAll = onStopSleepAudio,
+                onOpenStoryTheater = { showStoryTheater = true }
+            )
+
             // Morning Alarm Info Card
             Card(
                 shape = RoundedCornerShape(22.dp),
@@ -864,6 +927,20 @@ fun SleepLockScreen(
                     Text("Keep Sleeping 🌙")
                 }
             }
+        )
+    }
+
+    if (showStoryTheater) {
+        BedtimeStoryTheaterDialog(
+            state = sleepAudioState,
+            onSelectStory = onSelectBedtimeStory,
+            onToggleStory = onToggleBedtimeStory,
+            onJumpParagraph = onJumpStoryParagraph,
+            onSelectCadence = onSelectStoryCadence,
+            onSelectAmbientTrack = onSelectAmbientTrack,
+            onToggleAmbient = onToggleAmbientAudio,
+            onStopAll = onStopSleepAudio,
+            onDismiss = { showStoryTheater = false }
         )
     }
 }

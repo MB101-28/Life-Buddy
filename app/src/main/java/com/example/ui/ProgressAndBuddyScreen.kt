@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -74,16 +75,42 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.data.ConnectivityStatus
 import com.example.model.AchievementBadge
+import com.example.model.BuddyRewardItem
+import com.example.model.CozyRoomState
 import com.example.model.DailyHabitLog
+import com.example.model.DreamCheckInEntry
+import com.example.model.FamilyLeaderboardEntry
+import com.example.model.GeneratedStorybook
+import com.example.model.MascotAccessory
+import com.example.model.MascotBondState
 import com.example.model.MascotConfig
+import com.example.model.MascotHabitat
+import com.example.model.MascotInventory
 import com.example.model.MascotMood
+import com.example.model.MascotOutfit
+import com.example.model.MascotPetPal
+import com.example.model.MascotRoomDecor
+import com.example.model.MascotRoomEffect
+import com.example.model.MascotTreat
+import com.example.model.RoomFurnitureItem
+import com.example.model.RoomViewMode
+import com.example.model.StarRewardsState
+import com.example.model.StorybookArtStyle
+import com.example.model.StreakState
 import com.example.model.UserProfile
+import com.example.model.offlineStarterRoomCatalog
 import com.example.ui.theme.LocalWellnessPalette
+import com.example.viewmodel.ArtworkStudioUiState
+import com.example.viewmodel.AudioTranscribeTarget
+import com.example.viewmodel.AudioTranscribeUiState
 import com.example.viewmodel.BuddyChatMessage
+import com.example.viewmodel.DocHelperUiState
 import com.example.viewmodel.LiveVoiceState
 import com.example.viewmodel.MascotImageGenState
 import com.example.viewmodel.MascotUpdateState
+import com.example.viewmodel.StorybookGenState
 
 @Composable
 fun ProgressAndBuddyScreen(
@@ -98,17 +125,71 @@ fun ProgressAndBuddyScreen(
     isChatSending: Boolean,
     chatError: String?,
     liveVoiceState: LiveVoiceState = LiveVoiceState.Idle,
+    starRewardsState: StarRewardsState = StarRewardsState(),
+    streakState: StreakState = StreakState(),
+    mascotInventory: MascotInventory = MascotInventory(),
+    mascotBondState: MascotBondState = MascotBondState(),
+    cozyRoomState: CozyRoomState = CozyRoomState(),
+    roomCatalogItems: List<RoomFurnitureItem> = offlineStarterRoomCatalog,
+    isRoomCatalogSyncing: Boolean = false,
+    storybooks: List<GeneratedStorybook> = emptyList(),
+    storybookGenState: StorybookGenState = StorybookGenState.Idle,
+    isStorybookAudioPlaying: Boolean = false,
+    familyLeaderboard: List<FamilyLeaderboardEntry> = emptyList(),
+    dreamEntries: List<DreamCheckInEntry> = emptyList(),
     initialTab: Int = 0,
     isOnline: Boolean = true,
+    connectivityStatus: ConnectivityStatus = ConnectivityStatus(),
+    audioTranscribeState: AudioTranscribeUiState = AudioTranscribeUiState.Idle,
+    artworkStudioState: ArtworkStudioUiState = ArtworkStudioUiState.Idle,
+    docHelperState: DocHelperUiState = DocHelperUiState.Idle,
     onSaveMascot: (MascotConfig) -> Unit,
     onRefreshMascotUpdate: () -> Unit,
+    onPetMascot: (Boolean) -> Unit = {},
+    onFeedTreat: (MascotTreat) -> Unit = {},
+    onBuyOrPlaceFurniture: (RoomFurnitureItem) -> Unit = {},
+    onMoveFurniture: (instanceId: String, xFraction: Float, yFraction: Float) -> Unit = { _, _, _ -> },
+    onBringFurnitureFront: (instanceId: String) -> Unit = {},
+    onFlipFurniture: (instanceId: String) -> Unit = {},
+    onStowFurniture: (instanceId: String) -> Unit = {},
+    onChangeWallpaper: (String) -> Unit = {},
+    onSetRoomViewMode: (RoomViewMode) -> Unit = {},
+    onTidyRoom: () -> Unit = {},
+    onSyncRoomCatalog: () -> Unit = {},
+    onCreateStorybook: (idea: String, pageCount: Int, artStyle: StorybookArtStyle) -> Unit = { _, _, _ -> },
+    onFinishRemainingStorybookPages: (GeneratedStorybook) -> Unit = {},
+    onRetryStorybookPage: (GeneratedStorybook, Int) -> Unit = { _, _ -> },
+    onCancelStorybookGen: () -> Unit = {},
+    onResetStorybookGen: () -> Unit = {},
+    onDeleteStorybook: (String) -> Unit = {},
+    onShareStorybookPdf: (GeneratedStorybook) -> Unit = {},
+    onReadStorybookAloud: (GeneratedStorybook, Int) -> Unit = { _, _ -> },
+    onStopStorybookAloud: () -> Unit = {},
+    onClaimTrophy: (AchievementBadge) -> Unit = {},
+    onBuyFreezeShield: () -> Unit = {},
+    onBuyOrEquipAccessory: (MascotAccessory) -> Unit = { onSaveMascot(mascot.copy(accessory = it)) },
+    onBuyOrEquipOutfit: (MascotOutfit) -> Unit = { onSaveMascot(mascot.copy(outfit = it)) },
+    onBuyOrEquipPetPal: (MascotPetPal) -> Unit = { onSaveMascot(mascot.copy(petPal = it)) },
+    onBuyOrEquipRoomEffect: (MascotRoomEffect) -> Unit = { onSaveMascot(mascot.copy(roomEffect = it)) },
+    onBuyOrEquipDecor: (MascotRoomDecor) -> Unit = { onSaveMascot(mascot.copy(roomDecor = it)) },
+    onBuyOrEquipHabitat: (MascotHabitat) -> Unit = { onSaveMascot(mascot.copy(habitat = it)) },
     onGenerateMascotFromImage: (Uri?, String) -> Unit = { _, _ -> },
     onResetMascotImageGen: () -> Unit = {},
     onSendChat: (String) -> Unit,
+    onSendChatWithSearch: (String, Boolean) -> Unit = { msg, _ -> onSendChat(msg) },
+    onTranscribeAudio: (String, AudioTranscribeTarget) -> Unit = { _, _ -> },
+    onResetAudioTranscribe: () -> Unit = {},
+    onGenerateOrEditArtwork: (Uri?, String, Boolean) -> Unit = { _, _, _ -> },
+    onResetArtworkStudio: () -> Unit = {},
+    onShareArtwork: (String) -> Unit = {},
+    onApplyArtworkAsMascot: (String) -> Unit = {},
+    onAnalyzeDocument: (Uri?, String, String, String, Boolean) -> Unit = { _, _, _, _, _ -> },
+    onResetDocHelper: () -> Unit = {},
     onSpeakReply: (String) -> Unit = {},
     onStartLiveVoice: () -> Unit = {},
     onStopLiveVoice: () -> Unit = {},
     onDismissLiveVoiceError: () -> Unit = {},
+    onRedeemRewardWithPin: (BuddyRewardItem, String) -> Boolean = { _, _ -> false },
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab) }
@@ -143,8 +224,48 @@ fun ProgressAndBuddyScreen(
                 FilterChip(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
+                    label = { Text("Cozy Room 🛋️") },
+                    modifier = Modifier.testTag("cozy_room_tab")
+                )
+            }
+            item {
+                FilterChip(
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
+                    label = { Text("Storybooks 📖") },
+                    modifier = Modifier.testTag("storybook_studio_tab")
+                )
+            }
+            item {
+                FilterChip(
+                    selected = selectedTab == 4,
+                    onClick = { selectedTab = 4 },
+                    label = { Text("Star Boutique 🛍️") },
+                    modifier = Modifier.testTag("mascot_boutique_tab")
+                )
+            }
+            item {
+                FilterChip(
+                    selected = selectedTab == 5,
+                    onClick = { selectedTab = 5 },
                     label = { Text("LifeBuddy Chat 💬") },
                     modifier = Modifier.testTag("buddy_chat_tab")
+                )
+            }
+            item {
+                FilterChip(
+                    selected = selectedTab == 6,
+                    onClick = { selectedTab = 6 },
+                    label = { Text("Rewards 🎁⭐") },
+                    modifier = Modifier.testTag("rewards_shop_tab")
+                )
+            }
+            item {
+                FilterChip(
+                    selected = selectedTab == 7,
+                    onClick = { selectedTab = 7 },
+                    label = { Text("Docs & Art 📄🎨") },
+                    modifier = Modifier.testTag("docs_art_tab")
                 )
             }
         }
@@ -154,6 +275,13 @@ fun ProgressAndBuddyScreen(
                 profile = profile,
                 habitLogs = habitLogs,
                 achievements = achievements,
+                streakState = streakState,
+                mascotBondState = mascotBondState,
+                starBalance = starRewardsState.starBalance,
+                familyLeaderboard = familyLeaderboard,
+                dreamEntries = dreamEntries,
+                onBuyFreezeShield = onBuyFreezeShield,
+                onClaimTrophy = onClaimTrophy,
                 modifier = Modifier
                     .widthIn(max = 640.dp)
                     .fillMaxSize()
@@ -163,26 +291,134 @@ fun ProgressAndBuddyScreen(
                 mood = mascotMood,
                 updateState = mascotUpdateState,
                 mascotImageGenState = mascotImageGenState,
+                starBalance = starRewardsState.starBalance,
+                inventory = mascotInventory,
+                bondState = mascotBondState,
+                onPetMascot = onPetMascot,
+                onFeedTreat = onFeedTreat,
                 onSaveMascot = onSaveMascot,
                 onRefreshUpdate = onRefreshMascotUpdate,
+                onSelectAccessory = onBuyOrEquipAccessory,
+                onSelectOutfit = onBuyOrEquipOutfit,
+                onSelectPetPal = onBuyOrEquipPetPal,
+                onSelectRoomEffect = onBuyOrEquipRoomEffect,
+                onSelectDecor = onBuyOrEquipDecor,
+                onSelectHabitat = onBuyOrEquipHabitat,
+                onOpenBoutique = { selectedTab = 4 },
+                onOpenCozyRoom = { selectedTab = 2 },
                 onGenerateMascotFromImage = onGenerateMascotFromImage,
                 onResetMascotImageGen = onResetMascotImageGen,
                 modifier = Modifier
                     .widthIn(max = 640.dp)
                     .fillMaxSize()
             )
-            else -> BuddyChatContent(
+            2 -> CozyRoomDecoratorSection(
+                mascot = mascot,
+                mood = mascotMood,
+                bondState = mascotBondState,
+                starBalance = starRewardsState.starBalance,
+                roomState = cozyRoomState,
+                catalogItems = roomCatalogItems,
+                isOnline = isOnline,
+                isSyncingCatalog = isRoomCatalogSyncing,
+                onPetMascot = onPetMascot,
+                onBuyOrPlaceFurniture = onBuyOrPlaceFurniture,
+                onMoveFurniture = onMoveFurniture,
+                onBringFurnitureFront = onBringFurnitureFront,
+                onFlipFurniture = onFlipFurniture,
+                onStowFurniture = onStowFurniture,
+                onChangeWallpaper = onChangeWallpaper,
+                onSetRoomViewMode = onSetRoomViewMode,
+                onTidyRoom = onTidyRoom,
+                onSyncCatalog = onSyncRoomCatalog,
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize()
+            )
+            3 -> StorybookStudioSection(
+                childName = profile.childName,
+                mascot = mascot,
+                storybooks = storybooks,
+                genState = storybookGenState,
+                isOnline = isOnline,
+                isStoryPlaying = isStorybookAudioPlaying,
+                onCreateStorybook = onCreateStorybook,
+                onFinishRemainingPages = onFinishRemainingStorybookPages,
+                onRetryPage = onRetryStorybookPage,
+                onCancelGeneration = onCancelStorybookGen,
+                onResetGenState = onResetStorybookGen,
+                onDeleteStorybook = onDeleteStorybook,
+                onShareStorybookPdf = onShareStorybookPdf,
+                onReadAloud = onReadStorybookAloud,
+                onStopAloud = onStopStorybookAloud,
+                connectivityStatus = connectivityStatus,
+                audioTranscribeState = audioTranscribeState,
+                onTranscribeAudio = onTranscribeAudio,
+                onResetAudioTranscribe = onResetAudioTranscribe,
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize()
+            )
+            4 -> MascotBoutiqueContent(
+                mascot = mascot,
+                mood = mascotMood,
+                starBalance = starRewardsState.starBalance,
+                inventory = mascotInventory,
+                onBuyOrEquipAccessory = onBuyOrEquipAccessory,
+                onBuyOrEquipOutfit = onBuyOrEquipOutfit,
+                onBuyOrEquipPetPal = onBuyOrEquipPetPal,
+                onBuyOrEquipRoomEffect = onBuyOrEquipRoomEffect,
+                onBuyOrEquipDecor = onBuyOrEquipDecor,
+                onBuyOrEquipHabitat = onBuyOrEquipHabitat,
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize()
+            )
+            5 -> BuddyChatContent(
                 childName = profile.childName,
                 messages = chatMessages,
                 isSending = isChatSending,
                 errorMessage = chatError,
                 liveVoiceState = liveVoiceState,
                 isOnline = isOnline,
-                onSend = onSendChat,
+                connectivityStatus = connectivityStatus,
+                audioTranscribeState = audioTranscribeState,
+                onSend = onSendChatWithSearch,
+                onTranscribeAudio = onTranscribeAudio,
+                onResetAudioTranscribe = onResetAudioTranscribe,
                 onSpeakReply = onSpeakReply,
                 onStartLiveVoice = onStartLiveVoice,
                 onStopLiveVoice = onStopLiveVoice,
                 onDismissLiveVoiceError = onDismissLiveVoiceError,
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize()
+            )
+            7 -> HomeworkAndArtStudioSection(
+                childName = profile.childName,
+                connectivityStatus = connectivityStatus,
+                artworkStudioState = artworkStudioState,
+                docHelperState = docHelperState,
+                audioTranscribeState = audioTranscribeState,
+                onGenerateOrEditArtwork = onGenerateOrEditArtwork,
+                onResetArtworkStudio = onResetArtworkStudio,
+                onShareArtwork = onShareArtwork,
+                onApplyArtworkAsMascot = onApplyArtworkAsMascot,
+                onAnalyzeDocument = onAnalyzeDocument,
+                onResetDocHelper = onResetDocHelper,
+                onSpeakReply = onSpeakReply,
+                onTranscribeAudio = onTranscribeAudio,
+                onResetAudioTranscribe = onResetAudioTranscribe,
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize()
+            )
+            else -> RewardsShopContent(
+                starState = starRewardsState,
+                streakState = streakState,
+                onBuyFreezeShield = onBuyFreezeShield,
+                onOpenBoutique = { selectedTab = 4 },
+                onRedeemWithPin = onRedeemRewardWithPin,
                 modifier = Modifier
                     .widthIn(max = 640.dp)
                     .fillMaxSize()
@@ -196,6 +432,13 @@ private fun ProgressOverviewContent(
     profile: UserProfile,
     habitLogs: List<DailyHabitLog>,
     achievements: List<AchievementBadge>,
+    streakState: StreakState,
+    mascotBondState: MascotBondState,
+    starBalance: Int,
+    familyLeaderboard: List<FamilyLeaderboardEntry>,
+    dreamEntries: List<DreamCheckInEntry>,
+    onBuyFreezeShield: () -> Unit,
+    onClaimTrophy: (AchievementBadge) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWellnessPalette.current
@@ -210,6 +453,16 @@ private fun ProgressOverviewContent(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        item {
+            StreakAndShieldBanner(
+                streakState = streakState,
+                starBalance = starBalance,
+                onBuyShieldClick = onBuyFreezeShield
+            )
+        }
+        item {
+            WeeklyStickerCalendarCard(habitLogs = habitLogs)
+        }
         item {
             Card(
                 shape = RoundedCornerShape(24.dp),
@@ -319,59 +572,23 @@ private fun ProgressOverviewContent(
             }
         }
 
-        item {
-            Text("Achievement Badges 🏆", style = MaterialTheme.typography.titleLarge)
+        if (familyLeaderboard.isNotEmpty()) {
+            item {
+                FamilyLeaderboardCard(entries = familyLeaderboard)
+            }
         }
 
-        items(achievements, key = { it.id }) { badge ->
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (badge.unlocked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.size(50.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(badge.emoji, style = MaterialTheme.typography.headlineSmall)
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = badge.title + if (badge.unlocked) " ✨" else "",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = badge.description,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (badge.rewardNote.isNotBlank()) {
-                            Text(
-                                text = "Reward: ${badge.rewardNote}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                    Text(
-                        text = if (badge.unlocked) "Unlocked" else "Goal: ${badge.targetCount}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (badge.unlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+        item {
+            DreamJournalHistoryCard(entries = dreamEntries)
+        }
+
+        item {
+            TrophyShelfGridCard(
+                achievements = achievements,
+                habitLogs = habitLogs,
+                bondState = mascotBondState,
+                onClaimTrophy = onClaimTrophy
+            )
         }
     }
 }
@@ -402,7 +619,11 @@ private fun BuddyChatContent(
     errorMessage: String?,
     liveVoiceState: LiveVoiceState,
     isOnline: Boolean,
-    onSend: (String) -> Unit,
+    connectivityStatus: ConnectivityStatus,
+    audioTranscribeState: AudioTranscribeUiState,
+    onSend: (String, Boolean) -> Unit,
+    onTranscribeAudio: (String, AudioTranscribeTarget) -> Unit,
+    onResetAudioTranscribe: () -> Unit,
     onSpeakReply: (String) -> Unit,
     onStartLiveVoice: () -> Unit,
     onStopLiveVoice: () -> Unit,
@@ -412,14 +633,28 @@ private fun BuddyChatContent(
     val context = LocalContext.current
     val palette = LocalWellnessPalette.current
     var draft by remember { mutableStateOf("") }
+    var useLiveFacts by remember { mutableStateOf(false) }
     var micPermissionNotice by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val starterPrompts = listOf(
         "Give me a 1-minute stretch! 🙆",
         "Tell me a calm bedtime story 🌙",
         "Why does drinking water help? 💧",
-        "Fun outdoor break idea 🌳"
+        "Fun fact about sea otters 🌐"
     )
+
+    LaunchedEffect(audioTranscribeState) {
+        if (audioTranscribeState is AudioTranscribeUiState.Success &&
+            audioTranscribeState.target == AudioTranscribeTarget.CHAT
+        ) {
+            draft = if (draft.isBlank()) {
+                audioTranscribeState.transcript
+            } else {
+                "${draft.trim()} ${audioTranscribeState.transcript}"
+            }
+            onResetAudioTranscribe()
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose { onStopLiveVoice() }
@@ -662,10 +897,42 @@ private fun BuddyChatContent(
 
         Spacer(Modifier.height(8.dp))
 
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = useLiveFacts,
+                onClick = { useLiveFacts = !useLiveFacts },
+                leadingIcon = {
+                    Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(16.dp))
+                },
+                label = { Text("🌐 Live Facts (Search)") },
+                modifier = Modifier.testTag("buddy_chat_live_facts_chip")
+            )
+            Text(
+                text = if (useLiveFacts && !connectivityStatus.isCloudAiAllowed) {
+                    "Wi-Fi needed 📶"
+                } else if (useLiveFacts) {
+                    "Google Search on ✨"
+                } else {
+                    "Fast Flash-Lite ⚡"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(starterPrompts) { prompt ->
                 SuggestionChip(
-                    onClick = { if (!isSending) onSend(prompt) },
+                    onClick = {
+                        if (!isSending) {
+                            val searchHint = useLiveFacts || prompt.contains("🌐")
+                            onSend(prompt, searchHint)
+                        }
+                    },
                     label = { Text(prompt) }
                 )
             }
@@ -692,9 +959,12 @@ private fun BuddyChatContent(
                             MaterialTheme.colorScheme.surface
                         },
                         tonalElevation = 1.dp,
-                        modifier = Modifier.widthIn(max = 300.dp)
+                        modifier = Modifier.widthIn(max = 310.dp)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             Text(
                                 text = msg.text.ifBlank { "..." },
                                 style = MaterialTheme.typography.bodyLarge,
@@ -704,8 +974,12 @@ private fun BuddyChatContent(
                                     MaterialTheme.colorScheme.onSurface
                                 }
                             )
+                            if (!msg.fromUser && !msg.isStreaming &&
+                                (msg.sources.isNotEmpty() || !msg.searchEntryHtml.isNullOrBlank())
+                            ) {
+                                GroundingSourcesRow(sources = msg.sources)
+                            }
                             if (!msg.fromUser && !msg.isStreaming && msg.text.isNotBlank()) {
-                                Spacer(Modifier.height(4.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.End
@@ -748,6 +1022,17 @@ private fun BuddyChatContent(
             }
         }
 
+        if (audioTranscribeState is AudioTranscribeUiState.Error &&
+            audioTranscribeState.target == AudioTranscribeTarget.CHAT
+        ) {
+            Text(
+                text = audioTranscribeState.message,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -758,17 +1043,29 @@ private fun BuddyChatContent(
             OutlinedTextField(
                 value = draft,
                 onValueChange = { draft = it },
-                placeholder = { Text("Ask LifeBuddy anything healthy...") },
+                placeholder = {
+                    Text(
+                        if (useLiveFacts) "Ask for a live kid-safe fact... 🌐"
+                        else "Ask LifeBuddy anything healthy..."
+                    )
+                },
                 singleLine = true,
                 modifier = Modifier
                     .weight(1f)
                     .testTag("buddy_chat_input")
             )
+            VoiceTranscribeMicButton(
+                target = AudioTranscribeTarget.CHAT,
+                isCloudAllowed = connectivityStatus.isCloudAiAllowed,
+                audioTranscribeState = audioTranscribeState,
+                onRecordedAudio = onTranscribeAudio,
+                modifier = Modifier.testTag("buddy_chat_voice_mic")
+            )
             FilledIconButton(
                 onClick = {
                     val toSend = draft
                     draft = ""
-                    onSend(toSend)
+                    onSend(toSend, useLiveFacts)
                 },
                 enabled = !isSending && draft.isNotBlank(),
                 modifier = Modifier

@@ -8,29 +8,105 @@ import com.example.ai.WaterClipFingerprint
 import com.example.ai.WaterVideoFingerprintEngine
 import com.example.background.AlarmScheduler
 import com.example.data.LocalPreferencesStore
+import com.example.gl3d.GlCozyModels
+import com.example.gl3d.GlMath
+import com.example.gl3d.GlMesh
+import com.example.gl3d.GlMeshLibrary
+import com.example.gl3d.GlPrimitive
 import com.example.model.ACTIVITY_RESET_REQUIRED_SECONDS
 import com.example.model.AgeGroup
+import com.example.model.BEDTIME_WARNING_MINUTES_BEFORE
+import com.example.model.BuddyRewardItem
+import com.example.model.CozyRoomState
+import com.example.model.DEFAULT_STARTER_RUG_ID
+import com.example.model.DailyHabitLog
 import com.example.model.DailyScreenTimeState
+import com.example.model.HABIT_CLOCK_TAMPER_COOLDOWN_MS
+import com.example.model.HabitIntegrityState
+import com.example.model.HabitLockdownConfig
+import com.example.model.HabitLockdownState
+import com.example.model.MAX_DAILY_QUICK_CLAIMS_PER_HABIT
 import com.example.model.MAX_DAILY_SCREEN_TIME_MINUTES
 import com.example.model.MascotAccessory
+import com.example.model.MascotBondState
 import com.example.model.MascotConfig
 import com.example.model.MascotExpression
 import com.example.model.MascotHabitat
+import com.example.model.MascotInventory
+import com.example.model.MascotMood
+import com.example.model.MascotOutfit
 import com.example.model.MascotPalette
+import com.example.model.MascotPetPal
+import com.example.model.MascotRoomDecor
+import com.example.model.MascotRoomEffect
 import com.example.model.MascotSpecies
+import com.example.model.MascotTreat
 import com.example.model.MuscleGroup
+import com.example.model.QUICK_WATER_COOLDOWN_MS
+import com.example.model.QuickHabitKind
+import com.example.model.RoomFurnitureCategory
+import com.example.model.RoomFurnitureItem
 import com.example.model.ScheduleItem
 import com.example.model.ScheduleType
 import com.example.model.ScreenResetActivity
+import com.example.model.SleepAmbientTrack
 import com.example.model.SleepLockAnchor
 import com.example.model.SleepLockConfig
+import com.example.model.SleepTimerOption
+import com.example.model.StarRewardsState
+import com.example.model.StoryVoiceCadence
+import com.example.model.StreakState
+import com.example.model.TamperEvent
+import com.example.model.TamperEventType
+import com.example.model.WidgetCornerStyle
+import com.example.model.WidgetSnapshotData
+import com.example.model.WidgetStyleConfig
+import com.example.model.WidgetThemePreset
+import com.example.model.applyMascotPet
+import com.example.model.applyMascotTreat
+import com.example.model.applyStarEarn
+import com.example.model.applyStarRedeem
 import com.example.model.beginnerMuscleCatalog
+import com.example.model.bringPlacedFurnitureToFront
+import com.example.model.buildWeeklyStickerDays
+import com.example.model.evaluateHabitClockIntegrity
+import com.example.model.evaluateQuickHabitClaim
+import com.example.model.formatShortCooldown
+import com.example.model.remainingQuickCooldownMillis
+import com.example.model.builtInBedtimeStories
+import com.example.model.buyOrPlaceRoomFurniture
 import com.example.model.calculateSleepWindow
+import com.example.model.claimDailyQuestReward
+import com.example.model.computeNextBedtimeWarningMillis
 import com.example.model.computeNextSleepLockStartMillis
+import com.example.model.computeWeeklyWellnessReport
+import com.example.model.evaluateBedtimeWarningWindow
+import com.example.model.evaluateDailyStreakRollover
+import com.example.model.evaluateMissedCheckInLockdown
 import com.example.model.evaluateSleepLockSecure
 import com.example.model.evaluateSleepLockWindow
 import com.example.model.formatCountdownHms
 import com.example.model.formatMinutesAsHoursAndMinutes
+import com.example.model.generateDailyQuests
+import com.example.model.isValidEmailFormat
+import com.example.model.mergeCozyRoomCatalog
+import com.example.model.movePlacedRoomFurniture
+import com.example.model.offlineStarterRoomCatalog
+import com.example.model.onlineCloudRoomCatalogDefaults
+import com.example.model.personalizeStoryText
+import com.example.model.purchaseAndEquipAccessory
+import com.example.model.purchaseAndEquipHabitat
+import com.example.model.purchaseAndEquipOutfit
+import com.example.model.purchaseAndEquipPetPal
+import com.example.model.purchaseAndEquipRoomDecor
+import com.example.model.purchaseAndEquipRoomEffect
+import com.example.model.purchaseFreezeShield
+import com.example.model.recordStreakGoalMet
+import com.example.model.refreshDailyTreatTokensIfNeeded
+import com.example.model.stowPlacedFurniture
+import com.example.model.syncDailyQuestsProgress
+import com.example.model.togglePlacedFurnitureFlip
+import com.example.model.verifyLockdownPasscode
 import com.example.viewmodel.BuddyAiViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -642,6 +718,712 @@ class LifeBuddyDomainTest {
         )
         assertFalse(genuineMorning.status.isLocked)
         assertFalse(genuineMorning.status.isTamperLocked)
+    }
+
+    @Test
+    fun `30-minute bedtime warning triggers dynamically before sleep lock and respects overrides`() {
+        assertEquals(30, BEDTIME_WARNING_MINUTES_BEFORE)
+        fun timeAt(day: Int, hour: Int, minute: Int): Long = Calendar.getInstance().apply {
+            set(2026, Calendar.NOVEMBER, day, hour, minute, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val defaultConfig = SleepLockConfig() // 11:00 PM lock -> warning 10:30 PM..11:00 PM
+
+        // 10:25 PM -> Not in warning window yet
+        assertFalse(evaluateBedtimeWarningWindow(defaultConfig, timeAt(10, 22, 25)).isActive)
+
+        // 10:35 PM -> Warning active with 25 minutes remaining!
+        val activeWarn = evaluateBedtimeWarningWindow(defaultConfig, timeAt(10, 22, 35))
+        assertTrue(activeWarn.isActive)
+        assertEquals(25, activeWarn.minutesRemaining)
+        assertEquals("11:00 PM", activeWarn.lockStartFormatted)
+
+        // 11:00 PM -> Already in Sleep Lock, warning window ends
+        assertFalse(evaluateBedtimeWarningWindow(defaultConfig, timeAt(10, 23, 0)).isActive)
+
+        // Next warning schedule moves dynamically with custom start time (10:15 PM -> 9:45 PM)
+        val customConfig = SleepLockConfig(enabled = true, startHour = 22, startMinute = 15)
+        val nextWarn = computeNextBedtimeWarningMillis(customConfig, timeAt(10, 20, 0))
+        assertNotNull(nextWarn)
+        val warnCal = Calendar.getInstance().apply { timeInMillis = nextWarn!! }
+        assertEquals(21, warnCal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(45, warnCal.get(Calendar.MINUTE))
+
+        // Disabled config produces inactive warning and null next trigger
+        val disabled = SleepLockConfig(enabled = false)
+        assertFalse(evaluateBedtimeWarningWindow(disabled, timeAt(10, 22, 40)).isActive)
+        assertNull(computeNextBedtimeWarningMillis(disabled, timeAt(10, 20, 0)))
+    }
+
+    @Test
+    fun `buddy star rewards earn redeem and parent weekly report work accurately`() {
+        val initial = StarRewardsState()
+        val afterWater = applyStarEarn(initial, "Water Check-In", "💧", 10, nowMillis = 1_000_000L)
+        val afterReset = applyStarEarn(afterWater, "Screen Break Reset", "🏃", 20, nowMillis = 1_001_000L)
+        assertEquals(30, afterReset.starBalance)
+        assertEquals(30, afterReset.totalStarsEarned)
+        assertEquals(2, afterReset.history.size)
+
+        val affordable = BuddyRewardItem(id = "r1", title = "Story Pick", emoji = "📖", costStars = 30)
+        val tooExpensive = BuddyRewardItem(id = "r2", title = "Park Trip", emoji = "🧺", costStars = 100)
+        val disabled = BuddyRewardItem(id = "r3", title = "Paused", emoji = "⏸️", costStars = 10, enabled = false)
+
+        val (unchanged1, okExpensive) = applyStarRedeem(afterReset, tooExpensive, nowMillis = 1_002_000L)
+        assertFalse(okExpensive)
+        assertEquals(30, unchanged1.starBalance)
+
+        val (unchanged2, okDisabled) = applyStarRedeem(afterReset, disabled, nowMillis = 1_002_000L)
+        assertFalse(okDisabled)
+        assertEquals(30, unchanged2.starBalance)
+
+        val (afterRedeem, okRedeem) = applyStarRedeem(afterReset, affordable, nowMillis = 1_003_000L)
+        assertTrue(okRedeem)
+        assertEquals(0, afterRedeem.starBalance)
+        assertEquals(30, afterRedeem.totalStarsEarned)
+        assertTrue(afterRedeem.history.first().deltaStars == -30)
+
+        val now = 2_000_000_000L
+        val report = computeWeeklyWellnessReport(
+            logs = listOf(
+                DailyHabitLog(dateKey = "2026-11-30", waterCompletedCount = 4, movementCount = 2, morningRoutineDone = true, bedtimeRoutineDone = true),
+                DailyHabitLog(dateKey = "2026-11-29", waterCompletedCount = 3, movementCount = 1, morningRoutineDone = false, bedtimeRoutineDone = true)
+            ),
+            routinesCompletedToday = 2,
+            starHistory = applyStarEarn(StarRewardsState(), "Water", "💧", 25, nowMillis = now - 60_000L).history,
+            tamperEvents = listOf(
+                TamperEvent("t1", TamperEventType.CLOCK_JUMP, "Clock jumped", now - 120_000L),
+                TamperEvent("t_old", TamperEventType.DUPLICATE_VIDEO, "Old alert", now - 10L * 86_400_000L)
+            ),
+            nowMillis = now
+        )
+        assertEquals(2, report.daysLogged)
+        assertEquals(7, report.totalWaterGlasses)
+        assertEquals(3, report.totalMovementBreaks)
+        assertEquals(5, report.totalRoutinesDone)
+        assertEquals(2, report.sleepNightsCompleted)
+        assertEquals(25, report.starsEarnedThisWeek)
+        assertEquals(1, report.tamperAlertCount)
+    }
+
+    @Test
+    fun `sleep audio catalog and home widget presets fall back safely`() {
+        assertEquals(SleepAmbientTrack.SOFT_RAIN, SleepAmbientTrack.fromRaw("UNKNOWN"))
+        assertTrue(SleepTimerOption.MIN_30.minutes == 30)
+        assertTrue(builtInBedtimeStories.size >= 4)
+        builtInBedtimeStories.forEach { story ->
+            assertTrue(story.title.isNotBlank())
+            assertTrue(story.paragraphs.size >= 3)
+        }
+
+        assertEquals(WidgetThemePreset.FOREST_GLADE, WidgetThemePreset.fromRaw("BAD"))
+        assertEquals(WidgetCornerStyle.PILL, WidgetCornerStyle.fromRaw("BAD"))
+        val defaults = WidgetStyleConfig()
+        assertTrue(defaults.showWater && defaults.showStars && defaults.showSleepStatus && defaults.showNextAlarm)
+    }
+
+    @Test
+    fun `streaks protect missed days with freeze shields and grant 7-day milestone shield`() {
+        val initial = StreakState(
+            currentStreakDays = 4,
+            longestStreakDays = 4,
+            lastCompletedDateKey = "2026-11-28",
+            lastEvaluatedDateKey = "2026-11-29",
+            freezeShieldCount = 1
+        )
+        // Child missed 2026-11-29, rolled over on 2026-11-30 -> Freeze shield consumes & keeps streak!
+        val protected = evaluateDailyStreakRollover(
+            state = initial,
+            logs = emptyList(),
+            todayKey = "2026-11-30",
+            yesterdayKey = "2026-11-29"
+        )
+        assertEquals(4, protected.currentStreakDays)
+        assertEquals(0, protected.freezeShieldCount)
+        assertEquals("2026-11-29", protected.autoProtectedDateKey)
+
+        // Miss another day with 0 shields -> streak resets gently to 0
+        val broken = evaluateDailyStreakRollover(
+            state = protected,
+            logs = emptyList(),
+            todayKey = "2026-12-02",
+            yesterdayKey = "2026-12-01"
+        )
+        assertEquals(0, broken.currentStreakDays)
+
+        // Reaching 7-day milestone grants a free bonus shield
+        val daySix = StreakState(currentStreakDays = 6, longestStreakDays = 6, freezeShieldCount = 0)
+        val daySeven = recordStreakGoalMet(daySix, "2026-12-09")
+        assertEquals(7, daySeven.currentStreakDays)
+        assertEquals(1, daySeven.freezeShieldCount)
+
+        // Purchasing a shield costs 40 stars
+        val rich = applyStarEarn(StarRewardsState(), "Bonus", "⭐", 50)
+        val (afterShieldRewards, afterShieldStreak, bought) = purchaseFreezeShield(rich, broken)
+        assertTrue(bought)
+        assertEquals(10, afterShieldRewards.starBalance)
+        assertEquals(1, afterShieldStreak.freezeShieldCount)
+    }
+
+    @Test
+    fun `mascot boutique unlocks accessories cozy room decor and habitats with stars`() {
+        val rewards = applyStarEarn(StarRewardsState(), "Quest", "🎯", 100)
+        val inv = MascotInventory()
+        val mascot = MascotConfig()
+
+        val (resAcc, okAcc) = purchaseAndEquipAccessory(MascotAccessory.COOL_SHADES, mascot, inv, rewards)
+        assertTrue(okAcc)
+        assertEquals(MascotAccessory.COOL_SHADES, resAcc.first.accessory)
+        assertTrue(resAcc.second.ownsAccessory(MascotAccessory.COOL_SHADES))
+        assertEquals(70, resAcc.third.starBalance)
+
+        val (resDecor, okDecor) = purchaseAndEquipRoomDecor(MascotRoomDecor.FAIRY_LIGHTS, resAcc.first, resAcc.second, resAcc.third)
+        assertTrue(okDecor)
+        assertEquals(MascotRoomDecor.FAIRY_LIGHTS, resDecor.first.roomDecor)
+        assertTrue(resDecor.second.ownsDecor(MascotRoomDecor.FAIRY_LIGHTS))
+        assertEquals(50, resDecor.third.starBalance)
+
+        val (resHab, okHab) = purchaseAndEquipHabitat(MascotHabitat.BLOSSOM_GARDEN, resDecor.first, resDecor.second, resDecor.third)
+        assertTrue(okHab)
+        assertEquals(MascotHabitat.BLOSSOM_GARDEN, resHab.first.habitat)
+        assertEquals(5, resHab.third.starBalance)
+
+        // Too expensive after spending down to 5 stars
+        val (_, failHat) = purchaseAndEquipAccessory(MascotAccessory.WIZARD_HAT, resHab.first, resHab.second, resHab.third)
+        assertFalse(failHat)
+    }
+
+    @Test
+    fun `daily quests sync live progress and award stars only once when claimed`() {
+        val quests = generateDailyQuests("kid_primary", "2026-12-01")
+        assertEquals(3, quests.size)
+
+        val synced = syncDailyQuestsProgress(
+            quests = quests,
+            todayLog = DailyHabitLog(dateKey = "2026-12-01", waterCompletedCount = 3, movementCount = 1),
+            routinesDoneToday = 2,
+            screenResetsToday = 0
+        )
+        assertTrue(synced.all { it.canClaim })
+
+        val firstQuest = synced.first()
+        val (afterClaim, rewards1, ok1) = claimDailyQuestReward(synced, firstQuest.id, StarRewardsState())
+        assertTrue(ok1)
+        assertEquals(firstQuest.rewardStars, rewards1.starBalance)
+
+        // Double-claim is blocked
+        val (_, rewards2, ok2) = claimDailyQuestReward(afterClaim, firstQuest.id, rewards1)
+        assertFalse(ok2)
+        assertEquals(firstQuest.rewardStars, rewards2.starBalance)
+    }
+
+    @Test
+    fun `habit lockdown triggers after threshold misses and verifies 6-digit email passcode`() {
+        assertTrue(isValidEmailFormat("parent@example.com"))
+        assertFalse(isValidEmailFormat("not-an-email"))
+
+        val config = HabitLockdownConfig(
+            enabled = true,
+            missedThreshold = 2,
+            guardianEmail = "parent@example.com"
+        )
+        // First miss -> warning only, not locked
+        val (miss1, code1) = evaluateMissedCheckInLockdown(
+            config = config,
+            current = HabitLockdownState(dateKey = "2026-12-01"),
+            todayKey = "2026-12-01",
+            reason = "Skipped afternoon water"
+        )
+        assertFalse(miss1.isLocked)
+        assertNull(code1)
+        assertEquals(1, miss1.missedCountToday)
+
+        // Second miss -> triggers Habit Lockdown and hashes 6-digit passcode
+        val (miss2, code2) = evaluateMissedCheckInLockdown(
+            config = config,
+            current = miss1,
+            todayKey = "2026-12-01",
+            reason = "Skipped second water check-in",
+            generatedCode = "482910"
+        )
+        assertTrue(miss2.isLocked)
+        assertEquals("482910", code2)
+        assertEquals(2, miss2.missedCountToday)
+
+        assertTrue(verifyLockdownPasscode("482910", miss2))
+        assertFalse(verifyLockdownPasscode("000000", miss2))
+        assertFalse(verifyLockdownPasscode("48291", miss2))
+
+        // Disabled config tracks miss count without locking
+        val (missDisabled, codeDisabled) = evaluateMissedCheckInLockdown(
+            config = config.copy(enabled = false),
+            current = HabitLockdownState(dateKey = "2026-12-01", missedCountToday = 1),
+            todayKey = "2026-12-01",
+            reason = "Skipped"
+        )
+        assertFalse(missDisabled.isLocked)
+        assertNull(codeDisabled)
+    }
+
+    @Test
+    fun `mascot outfits pet pals and room effects unlock equip free on re-equip and reject low stars`() {
+        assertEquals(MascotOutfit.NONE, MascotOutfit.fromRaw("UNKNOWN"))
+        assertEquals(MascotPetPal.NONE, MascotPetPal.fromRaw("UNKNOWN"))
+        assertEquals(MascotRoomEffect.NONE, MascotRoomEffect.fromRaw("UNKNOWN"))
+
+        val defaultInv = MascotInventory()
+        assertTrue(defaultInv.ownsOutfit(MascotOutfit.NONE))
+        assertFalse(defaultInv.ownsOutfit(MascotOutfit.COZY_HOODIE))
+        assertTrue(defaultInv.ownsPetPal(MascotPetPal.NONE))
+        assertFalse(defaultInv.ownsPetPal(MascotPetPal.BABY_DUCKLING))
+        assertTrue(defaultInv.ownsRoomEffect(MascotRoomEffect.NONE))
+        assertFalse(defaultInv.ownsRoomEffect(MascotRoomEffect.FLOATING_SPARKLES))
+
+        // Start with 90 stars: Cozy Hoodie (25) + Baby Duckling (25) + Floating Sparkles (20) = 70 -> 20 left
+        val startRewards = applyStarEarn(StarRewardsState(), "Quests", "⭐", 90)
+        val startMascot = MascotConfig()
+
+        val (afterOutfit, okOutfit) = purchaseAndEquipOutfit(
+            MascotOutfit.COZY_HOODIE,
+            startMascot,
+            defaultInv,
+            startRewards
+        )
+        assertTrue(okOutfit)
+        assertEquals(MascotOutfit.COZY_HOODIE, afterOutfit.first.outfit)
+        assertTrue(afterOutfit.second.ownsOutfit(MascotOutfit.COZY_HOODIE))
+        assertEquals(65, afterOutfit.third.starBalance)
+
+        // Switching away and back to an owned outfit costs 0 stars
+        val (unequippedOutfit, okUnequip) = purchaseAndEquipOutfit(
+            MascotOutfit.NONE,
+            afterOutfit.first,
+            afterOutfit.second,
+            afterOutfit.third
+        )
+        assertTrue(okUnequip)
+        assertEquals(65, unequippedOutfit.third.starBalance)
+        val (reEquippedOutfit, okReEquip) = purchaseAndEquipOutfit(
+            MascotOutfit.COZY_HOODIE,
+            unequippedOutfit.first,
+            unequippedOutfit.second,
+            unequippedOutfit.third
+        )
+        assertTrue(okReEquip)
+        assertEquals(MascotOutfit.COZY_HOODIE, reEquippedOutfit.first.outfit)
+        assertEquals(65, reEquippedOutfit.third.starBalance)
+
+        val (afterPet, okPet) = purchaseAndEquipPetPal(
+            MascotPetPal.BABY_DUCKLING,
+            reEquippedOutfit.first,
+            reEquippedOutfit.second,
+            reEquippedOutfit.third
+        )
+        assertTrue(okPet)
+        assertEquals(MascotPetPal.BABY_DUCKLING, afterPet.first.petPal)
+        assertTrue(afterPet.second.ownsPetPal(MascotPetPal.BABY_DUCKLING))
+        assertEquals(40, afterPet.third.starBalance)
+
+        val (afterEffect, okEffect) = purchaseAndEquipRoomEffect(
+            MascotRoomEffect.FLOATING_SPARKLES,
+            afterPet.first,
+            afterPet.second,
+            afterPet.third
+        )
+        assertTrue(okEffect)
+        assertEquals(MascotRoomEffect.FLOATING_SPARKLES, afterEffect.first.roomEffect)
+        assertTrue(afterEffect.second.ownsRoomEffect(MascotRoomEffect.FLOATING_SPARKLES))
+        assertEquals(20, afterEffect.third.starBalance)
+
+        // Hero Cape costs 35 stars; with 20 remaining it must be rejected cleanly
+        val (failedCape, okCape) = purchaseAndEquipOutfit(
+            MascotOutfit.HERO_CAPE,
+            afterEffect.first,
+            afterEffect.second,
+            afterEffect.third
+        )
+        assertFalse(okCape)
+        assertEquals(MascotOutfit.COZY_HOODIE, failedCape.first.outfit)
+        assertEquals(20, failedCape.third.starBalance)
+    }
+
+    @Test
+    fun `cozy widget presets and snapshot fields default cleanly`() {
+        assertEquals(WidgetThemePreset.PEACH_MALLOW, WidgetThemePreset.fromRaw("PEACH_MALLOW"))
+        assertEquals(WidgetThemePreset.PASTEL_BERRY, WidgetThemePreset.fromRaw("PASTEL_BERRY"))
+        assertEquals(WidgetThemePreset.WARM_TEAHOUSE, WidgetThemePreset.fromRaw("WARM_TEAHOUSE"))
+        assertFalse(WidgetThemePreset.PEACH_MALLOW.isDarkBackground)
+        assertFalse(WidgetThemePreset.PASTEL_BERRY.isDarkBackground)
+        assertFalse(WidgetThemePreset.WARM_TEAHOUSE.isDarkBackground)
+
+        val style = WidgetStyleConfig()
+        assertEquals(WidgetThemePreset.PEACH_MALLOW, style.preset)
+        assertTrue(style.cozyStickerEmoji.isNotBlank())
+        assertTrue(style.showPetCompanion)
+
+        val snapshot = WidgetSnapshotData(
+            childName = "Mia",
+            mascotName = "Sprout",
+            mascotEmoji = "🌱",
+            petPalEmoji = "🐥",
+            petPalTitle = "Baby Duckling",
+            streakDays = 5
+        )
+        assertEquals("Mia", snapshot.childName)
+        assertEquals("🐥", snapshot.petPalEmoji)
+        assertEquals(5, snapshot.streakDays)
+    }
+
+    @Test
+    fun `mascot petting treat pantry and bond level ups reward stars accurately`() {
+        val today = "2026-12-01"
+        val tomorrow = "2026-12-02"
+        val startBond = MascotBondState(lastTokenRefreshDateKey = today)
+        assertEquals(1, startBond.bondLevel)
+        assertEquals(2, startBond.freeTreatTokensRemaining)
+
+        // Petting grants +2 Bond XP and includes pet pal name when equipped
+        val (afterPet, petStars) = applyMascotPet(
+            state = startBond,
+            mascotName = "Sprout",
+            childName = "Mia",
+            petPal = MascotPetPal.BABY_DUCKLING,
+            todayKey = today
+        )
+        assertEquals(2, afterPet.bondXp)
+        assertEquals(1, afterPet.totalPets)
+        assertEquals(0, petStars)
+        assertTrue(afterPet.lastReactionText.contains("Sprout"))
+
+        // Feeding 2 treats uses free tokens (0 stars spent) and reaches Level 2 (>= 15 XP -> +10 bonus stars)
+        val rewards = applyStarEarn(StarRewardsState(), "Quests", "⭐", 4)
+        val (feed1Res, ok1) = applyMascotTreat(
+            treat = MascotTreat.COZY_COCOA, // +8 XP (total 10)
+            state = afterPet,
+            rewards = rewards,
+            mascotName = "Sprout",
+            childName = "Mia",
+            todayKey = today
+        )
+        assertTrue(ok1)
+        assertEquals(1, feed1Res.first.freeTreatTokensRemaining)
+        assertEquals(4, feed1Res.second.starBalance)
+        assertEquals(0, feed1Res.third)
+
+        val (feed2Res, ok2) = applyMascotTreat(
+            treat = MascotTreat.COZY_COCOA, // +8 XP (total 18 -> Level 2!)
+            state = feed1Res.first,
+            rewards = feed1Res.second,
+            mascotName = "Sprout",
+            childName = "Mia",
+            todayKey = today
+        )
+        assertTrue(ok2)
+        assertEquals(0, feed2Res.first.freeTreatTokensRemaining)
+        assertEquals(2, feed2Res.first.bondLevel)
+        assertEquals(10, feed2Res.third)
+        assertEquals(4, feed2Res.second.starBalance)
+
+        // With 0 free tokens and only 4 stars, Dewdrop Berry (cost 5) must be rejected
+        val (_, ok3) = applyMascotTreat(
+            treat = MascotTreat.DEWDROP_BERRY,
+            state = feed2Res.first,
+            rewards = feed2Res.second,
+            mascotName = "Sprout",
+            childName = "Mia",
+            todayKey = today
+        )
+        assertFalse(ok3)
+
+        // Next day refreshes the 2 daily free treat tokens
+        val nextDayBond = refreshDailyTreatTokensIfNeeded(feed2Res.first, tomorrow)
+        assertEquals(2, nextDayBond.freeTreatTokensRemaining)
+        assertEquals(tomorrow, nextDayBond.lastTokenRefreshDateKey)
+    }
+
+    @Test
+    fun `weekly sticker calendar and personalized bedtime story theater behave accurately`() {
+        val cal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 1, 18, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val logs = listOf(
+            DailyHabitLog(
+                dateKey = "2026-12-01",
+                waterCompletedCount = 3,
+                movementCount = 2,
+                morningRoutineDone = true,
+                bedtimeRoutineDone = true
+            ),
+            DailyHabitLog(
+                dateKey = "2026-11-30",
+                waterCompletedCount = 2,
+                movementCount = 0,
+                morningRoutineDone = true,
+                bedtimeRoutineDone = false
+            )
+        )
+        val stickerDays = buildWeeklyStickerDays(logs = logs, todayMillis = cal.timeInMillis)
+        assertEquals(7, stickerDays.size)
+        val todayStickers = stickerDays.last()
+        assertTrue(todayStickers.isToday)
+        assertTrue(todayStickers.isFullCozyDay)
+        assertEquals(4, todayStickers.cozyScore)
+        assertTrue("🌟" in todayStickers.stickers)
+
+        val yesterdayStickers = stickerDays[5]
+        assertFalse(yesterdayStickers.isFullCozyDay)
+        assertEquals(2, yesterdayStickers.cozyScore)
+        assertEquals(listOf("💧", "☀️"), yesterdayStickers.stickers)
+
+        assertEquals(8, builtInBedtimeStories.size)
+        val personalizedTitle = personalizeStoryText("{child}'s Starlight Treehouse with {mascot}", "Leo", "Bramble")
+        assertEquals("Leo's Starlight Treehouse with Bramble", personalizedTitle)
+        assertEquals(StoryVoiceCadence.SLEEPY_SLOW, StoryVoiceCadence.fromRaw("BAD"))
+        assertTrue(StoryVoiceCadence.SLEEPY_SLOW.speechRate < StoryVoiceCadence.WARM_STORYTELLER.speechRate)
+    }
+
+    @Test
+    fun `rub petting awards 3 bond xp vs 2 for tap bounce and cozy room furniture placement works offline and online`() {
+        val today = "2026-12-01"
+        val startBond = MascotBondState(bondXp = 12, lastTokenRefreshDateKey = today)
+
+        // Quick tap bounce = +2 XP (14 XP, still Level 1)
+        val (afterTap, tapStars) = applyMascotPet(
+            state = startBond,
+            mascotName = "Sprout",
+            childName = "Mia",
+            todayKey = today,
+            isRubGesture = false
+        )
+        assertEquals(14, afterTap.bondXp)
+        assertEquals(1, afterTap.bondLevel)
+        assertEquals(0, tapStars)
+
+        // Rub/drag petting = +3 XP (15 XP -> Level 2, +10 bonus stars!)
+        val (afterRub, rubStars) = applyMascotPet(
+            state = startBond,
+            mascotName = "Sprout",
+            childName = "Mia",
+            todayKey = today,
+            isRubGesture = true
+        )
+        assertEquals(15, afterRub.bondXp)
+        assertEquals(2, afterRub.bondLevel)
+        assertEquals(10, rubStars)
+
+        // Offline catalog starts with 8 offline starter items when un-cached, and retains owned cloud items offline
+        val offlineOnly = mergeCozyRoomCatalog(
+            isOnline = false,
+            cachedOnlineItems = emptyList(),
+            ownedItemIds = setOf(DEFAULT_STARTER_RUG_ID)
+        )
+        assertEquals(offlineStarterRoomCatalog.size, offlineOnly.size)
+        assertTrue(offlineOnly.all { it.isOfflineStarter })
+
+        val onlineMerged = mergeCozyRoomCatalog(
+            isOnline = true,
+            cachedOnlineItems = onlineCloudRoomCatalogDefaults,
+            ownedItemIds = setOf(DEFAULT_STARTER_RUG_ID)
+        )
+        assertEquals(offlineStarterRoomCatalog.size + onlineCloudRoomCatalogDefaults.size, onlineMerged.size)
+
+        val offlineWithOwnedCloud = mergeCozyRoomCatalog(
+            isOnline = false,
+            cachedOnlineItems = emptyList(),
+            ownedItemIds = setOf(DEFAULT_STARTER_RUG_ID, "cloud_starry_canopy")
+        )
+        assertTrue(offlineWithOwnedCloud.any { it.id == "cloud_starry_canopy" })
+
+        // Buying & placing furniture deducts Buddy Stars once, clamps free drag coordinates, flips, layers, and stows
+        val beanbag = offlineStarterRoomCatalog.first { it.id == "starter_beanbag" }
+        val startRewards = applyStarEarn(StarRewardsState(), "Water", "💧", 20)
+        val initialRoom = CozyRoomState()
+
+        val (boughtPair, okBuy) = buyOrPlaceRoomFurniture(beanbag, initialRoom, startRewards, nowMillis = 5000L)
+        assertTrue(okBuy)
+        assertEquals(5, boughtPair.second.starBalance)
+        assertTrue(boughtPair.first.owns("starter_beanbag"))
+        assertTrue(boughtPair.first.isPlaced("starter_beanbag"))
+
+        val placedId = boughtPair.first.placedItems.first { it.itemId == "starter_beanbag" }.instanceId
+        val moved = movePlacedRoomFurniture(boughtPair.first, placedId, xFraction = 1.5f, yFraction = -0.2f)
+        val movedItem = moved.placedItems.first { it.instanceId == placedId }
+        assertEquals(0.92f, movedItem.xFraction, 0.001f)
+        assertEquals(0.14f, movedItem.yFraction, 0.001f)
+
+        val flipped = togglePlacedFurnitureFlip(moved, placedId)
+        assertTrue(flipped.placedItems.first { it.instanceId == placedId }.flipped)
+
+        val front = bringPlacedFurnitureToFront(flipped, placedId)
+        assertTrue(front.placedItems.first { it.instanceId == placedId }.zOrder >= 2)
+
+        val stowed = stowPlacedFurniture(front, placedId)
+        assertFalse(stowed.isPlaced("starter_beanbag"))
+        assertTrue(stowed.owns("starter_beanbag"))
+
+        // Re-placing an owned item costs 0 stars
+        val (replacedPair, okReplace) = buyOrPlaceRoomFurniture(beanbag, stowed, boughtPair.second, nowMillis = 6000L)
+        assertTrue(okReplace)
+        assertEquals(5, replacedPair.second.starBalance)
+        assertTrue(replacedPair.first.isPlaced("starter_beanbag"))
+    }
+
+    @Test
+    fun `balanced anti-cheat enforces quick habit cooldown daily cap clock jump pause and day rollover`() {
+        val today = "2026-12-02"
+        val tomorrow = "2026-12-03"
+        val baseWall = 1_764_640_000_000L
+        val baseElapsed = 100_000L
+
+        // 1. First quick water claim succeeds
+        val firstClaim = evaluateQuickHabitClaim(
+            state = HabitIntegrityState(),
+            kind = QuickHabitKind.WATER,
+            nowWallMillis = baseWall,
+            nowElapsedMs = baseElapsed,
+            isAutoTimeEnabled = true,
+            todayKey = today
+        )
+        assertTrue(firstClaim.allowed)
+        assertEquals(1, firstClaim.updatedState.quickWaterTodayCount)
+
+        // 2. Immediate second claim 10 seconds later is blocked by 20-minute cooldown
+        val blockedCooldown = evaluateQuickHabitClaim(
+            state = firstClaim.updatedState,
+            kind = QuickHabitKind.WATER,
+            nowWallMillis = baseWall + 10_000L,
+            nowElapsedMs = baseElapsed + 10_000L,
+            isAutoTimeEnabled = true,
+            todayKey = today
+        )
+        assertFalse(blockedCooldown.allowed)
+        assertFalse(blockedCooldown.dailyCapReached)
+        assertFalse(blockedCooldown.clockTamperDetected)
+        assertTrue(blockedCooldown.cooldownRemainingMillis > 19L * 60_000L)
+        assertEquals(
+            blockedCooldown.cooldownRemainingMillis,
+            remainingQuickCooldownMillis(blockedCooldown.updatedState, QuickHabitKind.WATER, baseElapsed + 10_000L, today)
+        )
+        assertEquals("20m", formatShortCooldown(QUICK_WATER_COOLDOWN_MS))
+        assertEquals("45s", formatShortCooldown(45_000L))
+
+        // 3. Sudden 2-hour wall clock jump forward while elapsed only moved 30s triggers 10-min tamper lock
+        val tamperJump = evaluateHabitClockIntegrity(
+            state = blockedCooldown.updatedState,
+            nowWallMillis = baseWall + 2L * 3_600_000L,
+            nowElapsedMs = baseElapsed + 30_000L,
+            isAutoTimeEnabled = true,
+            todayKey = today
+        )
+        assertTrue(tamperJump.tamperDetectedNow)
+        assertTrue(tamperJump.isPaused)
+        assertEquals(HABIT_CLOCK_TAMPER_COOLDOWN_MS, tamperJump.remainingPauseMillis)
+
+        // Movement is also paused while tamper lock is active
+        val moveWhilePaused = evaluateQuickHabitClaim(
+            state = tamperJump.updatedState,
+            kind = QuickHabitKind.MOVEMENT,
+            nowWallMillis = baseWall + 2L * 3_600_000L + 5_000L,
+            nowElapsedMs = baseElapsed + 35_000L,
+            isAutoTimeEnabled = true,
+            todayKey = today
+        )
+        assertFalse(moveWhilePaused.allowed)
+        assertTrue(moveWhilePaused.cooldownRemainingMillis > 0L)
+
+        // 4. Daily cap of 8 claims/day is enforced even after cooldown expires
+        var cappedState = HabitIntegrityState(lastDateKey = today, lastWallMillis = baseWall, lastElapsedMs = baseElapsed)
+        var tWall = baseWall
+        var tElapsed = baseElapsed
+        for (i in 1..MAX_DAILY_QUICK_CLAIMS_PER_HABIT) {
+            tWall += QUICK_WATER_COOLDOWN_MS + 1_000L
+            tElapsed += QUICK_WATER_COOLDOWN_MS + 1_000L
+            val res = evaluateQuickHabitClaim(
+                state = cappedState,
+                kind = QuickHabitKind.WATER,
+                nowWallMillis = tWall,
+                nowElapsedMs = tElapsed,
+                isAutoTimeEnabled = true,
+                todayKey = today
+            )
+            assertTrue("Expected claim $i to succeed", res.allowed)
+            cappedState = res.updatedState
+        }
+        val ninthClaim = evaluateQuickHabitClaim(
+            state = cappedState,
+            kind = QuickHabitKind.WATER,
+            nowWallMillis = tWall + QUICK_WATER_COOLDOWN_MS + 1_000L,
+            nowElapsedMs = tElapsed + QUICK_WATER_COOLDOWN_MS + 1_000L,
+            isAutoTimeEnabled = true,
+            todayKey = today
+        )
+        assertFalse(ninthClaim.allowed)
+        assertTrue(ninthClaim.dailyCapReached)
+
+        // 5. Rolling to tomorrow resets the daily quick count
+        val tomorrowClaim = evaluateQuickHabitClaim(
+            state = ninthClaim.updatedState,
+            kind = QuickHabitKind.WATER,
+            nowWallMillis = tWall + 2L * QUICK_WATER_COOLDOWN_MS,
+            nowElapsedMs = tElapsed + 2L * QUICK_WATER_COOLDOWN_MS,
+            isAutoTimeEnabled = true,
+            todayKey = tomorrow
+        )
+        assertTrue(tomorrowClaim.allowed)
+        assertEquals(1, tomorrowClaim.updatedState.quickWaterTodayCount)
+    }
+
+    @Test
+    fun `native opengl 3d math raycast mesh primitives and all mascot models generate valid geometry`() {
+        // Coordinate round-trip
+        val (wx, wz) = GlMath.fractionToWorldXZ(0.65f, 0.42f)
+        val (xf, yf) = GlMath.worldXZToFraction(wx, wz)
+        assertEquals(0.65f, xf, 0.001f)
+        assertEquals(0.42f, yf, 0.001f)
+
+        // Build VP matrix and verify floor raycast hits center & misses sky
+        val proj = FloatArray(16)
+        val view = FloatArray(16)
+        val vp = FloatArray(16)
+        val invVp = FloatArray(16)
+        GlMath.perspectiveM(proj, 45f, 1.2f, 0.1f, 30f)
+        GlMath.lookAtM(view, 4.5f, 4.0f, 4.5f, 0f, 0.6f, 0f, 0f, 1f, 0f)
+        GlMath.multiplyMM(vp, proj, view)
+        assertTrue(GlMath.invertM(invVp, vp))
+
+        val centerHit = GlMath.raycastFloorFraction(0f, -0.25f, invVp)
+        assertNotNull(centerHit)
+        assertTrue(centerHit!!.first in 0.08f..0.92f)
+        assertTrue(centerHit.second in 0.14f..0.88f)
+
+        // All 6 procedural primitives produce valid 6-float vertex strides & indices
+        for (primitive in GlPrimitive.entries) {
+            val (verts, inds) = GlMeshLibrary.buildUnitMeshArrays(primitive)
+            assertTrue(verts.isNotEmpty())
+            assertTrue(verts.size % GlMesh.FLOATS_PER_VERTEX == 0)
+            assertTrue(inds.isNotEmpty())
+            val maxVertIdx = verts.size / GlMesh.FLOATS_PER_VERTEX - 1
+            assertTrue(inds.all { it.toInt() in 0..maxVertIdx })
+        }
+
+        // Every MascotSpecies + every Palette + Outfit/Accessory/PetPal renders cleanly in 3D
+        for (species in MascotSpecies.entries) {
+            val cfg = MascotConfig(
+                species = species,
+                palette = MascotPalette.entries[species.ordinal % MascotPalette.entries.size],
+                outfit = MascotOutfit.COZY_HOODIE,
+                accessory = MascotAccessory.LEAF_CROWN,
+                petPal = MascotPetPal.BABY_DUCKLING
+            )
+            val parts = GlCozyModels.buildMascotParts(cfg, MascotMood.THRIVING, petBounce01 = 0.5f, timeSec = 1.2f)
+            assertTrue("Expected 3D parts for $species", parts.size >= 10)
+        }
+
+        // Cozy Room shell & furniture parts build cleanly
+        assertTrue(GlCozyModels.buildRoomShellParts("STARRY_LILAC").size >= 8)
+        assertTrue(GlCozyModels.buildFurnitureParts("cloud_cozy_fireplace", flipped = false, timeSec = 2f).size >= 4)
+        assertTrue(GlCozyModels.buildFurnitureParts("starter_cozy_rug", flipped = true, timeSec = 0f).size >= 2)
     }
 }
 

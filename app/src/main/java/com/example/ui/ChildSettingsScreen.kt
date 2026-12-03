@@ -51,6 +51,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.data.ConnectivityStatus
+import com.example.data.ConnectivityTier
 import com.example.model.FontScaleLevel
 import com.example.model.SystemHealthSnapshot
 import com.example.model.ThemeId
@@ -65,9 +67,13 @@ fun ChildSettingsScreen(
     profile: UserProfile,
     isGuestMode: Boolean,
     systemHealth: SystemHealthSnapshot,
+    connectivityStatus: ConnectivityStatus = ConnectivityStatus(),
+    voiceCheerEnabled: Boolean = true,
+    onToggleVoiceCheer: (Boolean) -> Unit = {},
     onUpdateProfile: (UserProfile) -> Unit,
     onGoogleSyncSuccess: () -> Unit,
     onOpenBedtime: () -> Unit,
+    onOpenWidgetStudio: () -> Unit = {},
     onOpenGuardianMode: () -> Unit,
     onRefreshHealth: () -> Unit,
     modifier: Modifier = Modifier
@@ -172,6 +178,44 @@ fun ChildSettingsScreen(
                                 onAuthError = { syncError = it }
                             )
                         }
+                    }
+                }
+            }
+
+            item {
+                val aiReady = connectivityStatus.isCloudAiAllowed
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (aiReady) palette.waterSoft else palette.creamSurface
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("connectivity_ai_mode_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "${connectivityStatus.pillEmoji} ${connectivityStatus.pillLabel}",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        val bodyMsg = when {
+                            connectivityStatus.isWifiConnected ->
+                                "Wi-Fi is connected! Storybooks, Artwork Studio, Homework Doc Helper, Live Facts, and AI Voice are unlocked. All daily habits & 3D Cozy Room also work offline!"
+                            connectivityStatus.tier == ConnectivityTier.CELLULAR_DATA && !connectivityStatus.allowMobileDataForAi ->
+                                "On mobile data right now 📱. Core habits, timers, 3D Cozy Room, and saved books work offline, while heavy Cloud AI waits for Wi-Fi (a parent can enable cellular AI in Guardian Mode 🔒)."
+                            connectivityStatus.tier == ConnectivityTier.CELLULAR_DATA ->
+                                "Mobile data AI is allowed by Guardian Mode 📱. Connect to Wi-Fi anytime for fastest story & artwork generation."
+                            else ->
+                                "You are offline ✈️. Daily habits, 3D Cozy Room, saved storybooks, and buddy chat still work smoothly!"
+                        }
+                        Text(
+                            text = bodyMsg,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -302,6 +346,35 @@ fun ChildSettingsScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = palette.waterSoft),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Home Screen Widget Studio 🎨", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "Pick a colorful gradient theme, mascot badge, greeting, and stats for your Android home screen widget!",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = onOpenWidgetStudio,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("settings_open_widget_studio_button")
+                        ) {
+                            Text("Customize & Pin Widget ✨")
+                        }
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    shape = RoundedCornerShape(22.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -318,6 +391,32 @@ fun ChildSettingsScreen(
                             iconOk = systemHealth.exactAlarmAllowed,
                             label = if (systemHealth.exactAlarmAllowed) "Exact morning alarms ready" else "Exact alarms need approval"
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null)
+                                Column {
+                                    Text("Buddy Voice Cheer 🔊", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        text = "Offline spoken cheers on water & move breaks (pauses at bedtime 🌙)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = voiceCheerEnabled,
+                                onCheckedChange = onToggleVoiceCheer,
+                                modifier = Modifier.testTag("voice_cheer_switch")
+                            )
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             FilledTonalButton(
                                 onClick = onOpenBedtime,

@@ -2,6 +2,7 @@ package com.example.ai
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -340,6 +341,75 @@ object WaterVideoFingerprintEngine {
             matchType = DuplicateMatchType.NONE,
             similarityScore = bestSimilarity
         )
+    }
+
+    fun computePhotoFingerprint(filePath: String): WaterClipFingerprint? {
+        val file = File(filePath)
+        if (!file.exists() || !file.isFile) return null
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        if (bytes.isEmpty()) return null
+        val sha256 = sha256Hex(bytes)
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(filePath, bounds)
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+        var sampleSize = 1
+        while (maxDim / sampleSize > 512) {
+            sampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val decoded = BitmapFactory.decodeFile(filePath, opts) ?: return WaterClipFingerprint(
+            sha256 = sha256,
+            frameHashes = emptyList(),
+            durationMs = 0L
+        )
+        var scaledHash: Bitmap? = null
+        return try {
+            scaledHash = Bitmap.createScaledBitmap(decoded, 9, 8, true)
+            val dHashHex = longToHex(computeDHashFrom9x8Luma(extract9x8Luma(scaledHash)))
+            WaterClipFingerprint(
+                sha256 = sha256,
+                frameHashes = listOf(dHashHex),
+                durationMs = 0L
+            )
+        } finally {
+            runCatching {
+                if (scaledHash != null && scaledHash !== decoded && !scaledHash.isRecycled) {
+                    scaledHash.recycle()
+                }
+            }
+            runCatching { if (!decoded.isRecycled) decoded.recycle() }
+        }
+    }
+
+    fun findDuplicatePhoto(
+        candidate: WaterClipFingerprint,
+        history: List<WaterClipFingerprint>
+    ): DuplicateClipMatchResult {
+        if (history.isEmpty()) {
+            return DuplicateClipMatchResult(false, DuplicateMatchType.NONE, 0f)
+        }
+        if (candidate.sha256.isNotBlank() &&
+            history.any { it.sha256.equals(candidate.sha256, ignoreCase = true) }
+        ) {
+            return DuplicateClipMatchResult(true, DuplicateMatchType.EXACT_FILE, 1.0f)
+        }
+        val candHash = candidate.frameHashes.firstOrNull()?.let(::hexToLong)
+            ?: return DuplicateClipMatchResult(false, DuplicateMatchType.NONE, 0f)
+        if (candHash == 0L) return DuplicateClipMatchResult(false, DuplicateMatchType.NONE, 0f)
+
+        var bestSim = 0f
+        for (entry in history) {
+            val entryHash = entry.frameHashes.firstOrNull()?.let(::hexToLong) ?: continue
+            if (entryHash == 0L) continue
+            val dist = hammingDistance(candHash, entryHash)
+            val sim = (1f - dist / 64f).coerceIn(0f, 1f)
+            if (sim > bestSim) bestSim = sim
+            if (dist <= 7) {
+                return DuplicateClipMatchResult(true, DuplicateMatchType.VISUAL_SIMILARITY, sim)
+            }
+        }
+        return DuplicateClipMatchResult(false, DuplicateMatchType.NONE, bestSim)
     }
 
     fun encodeHistory(fingerprints: List<WaterClipFingerprint>): String {

@@ -107,7 +107,9 @@ enum class MetricType(val label: String) {
     WATER("Hydration"),
     MOVEMENT("Movement"),
     SLEEP("Sleep Routine"),
-    STREAK("Weekly Streak");
+    STREAK("Weekly Streak"),
+    BOND("Mascot Bond"),
+    STORIES("Bedtime Stories");
 
     companion object {
         fun fromRaw(raw: String?): MetricType =
@@ -154,6 +156,7 @@ data class UserProfile(
     val autoDeleteApprovedPhotos: Boolean = true,
     val weeklyGoalDays: Long = 5L,
     val soundEffectsEnabled: Boolean = true,
+    val voiceCheerEnabled: Boolean = true,
     val positiveMessage: String = "Every sip, stretch, and restful night helps you grow strong! ✨",
     val familyRewardText: String = "Choose Friday family movie or park picnic 🧺",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -329,6 +332,7 @@ data class AchievementBadge(
     val targetCount: Long = 3L,
     val metricType: String = MetricType.WATER.name,
     val rewardNote: String = "",
+    val rewardStars: Int = 15,
     val unlocked: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -695,6 +699,93 @@ enum class MascotMood(val label: String) {
     NEEDS_BREAK("Needs Water or Screen Break 💧")
 }
 
+enum class MascotRoomDecor(
+    val title: String,
+    val emoji: String,
+    val starCost: Int
+) {
+    NONE("Empty Floor", "✨", 0),
+    FAIRY_LIGHTS("Fairy Lights", "💡", 20),
+    READING_RUG("Cozy Rug", "🧶", 25),
+    POTTED_FERN("Potted Fern", "🪴", 30),
+    MINI_BOOKSHELF("Bookshelf", "📚", 40),
+    STAR_TELESCOPE("Telescope", "🔭", 55);
+
+    companion object {
+        fun fromRaw(raw: String?): MascotRoomDecor =
+            entries.firstOrNull { it.name == raw } ?: NONE
+    }
+}
+
+enum class MascotOutfit(
+    val title: String,
+    val emoji: String,
+    val starCost: Int,
+    val tagline: String
+) {
+    NONE("Natural Look", "🌱", 0, "Fresh and comfy everyday look"),
+    COZY_HOODIE("Cozy Hoodie", "🧥", 25, "Warm pastel fleece with tiny pocket"),
+    STARRY_PAJAMAS("Starry PJs", "🌙", 30, "Dreamy night-sky outfit with stars"),
+    HERO_CAPE("Hero Cape", "🦸", 35, "Bright flowing cape with star clasp"),
+    EXPLORER_VEST("Explorer Vest", "🦺", 40, "Adventure vest for outdoor quests");
+
+    companion object {
+        fun fromRaw(raw: String?): MascotOutfit =
+            entries.firstOrNull { it.name == raw } ?: NONE
+    }
+}
+
+enum class MascotPetPal(
+    val title: String,
+    val emoji: String,
+    val starCost: Int,
+    val tagline: String
+) {
+    NONE("Solo Buddy", "🐾", 0, "Just your main wellness mascot"),
+    BABY_DUCKLING("Baby Duckling", "🐥", 25, "Paddles happily beside your buddy"),
+    GLOW_FIREFLY("Glow Firefly", "✨", 30, "Hovers softly with a warm lantern glow"),
+    BOUNCY_FROG("Bouncy Frog", "🐸", 35, "Cheers you on during water breaks"),
+    SLEEPY_KITTEN("Sleepy Kitten", "🐱", 45, "Purrs cozily in your mascot's room");
+
+    companion object {
+        fun fromRaw(raw: String?): MascotPetPal =
+            entries.firstOrNull { it.name == raw } ?: NONE
+    }
+}
+
+enum class MascotRoomEffect(
+    val title: String,
+    val emoji: String,
+    val starCost: Int,
+    val tagline: String
+) {
+    NONE("Calm Breeze", "🍃", 0, "Clean quiet backdrop"),
+    FLOATING_SPARKLES("Floating Sparkles", "✨", 20, "Golden & pastel stardust twinkle"),
+    BUBBLE_FLOAT("Soap Bubbles", "🫧", 25, "Dreamy iridescent bubbles floating up"),
+    CHERRY_BLOSSOMS("Cherry Blossoms", "🌸", 30, "Soft pink petals drifting gently"),
+    FIREFLY_GLOW("Firefly Glow", "🌟", 35, "Warm twinkling firefly lanterns");
+
+    companion object {
+        fun fromRaw(raw: String?): MascotRoomEffect =
+            entries.firstOrNull { it.name == raw } ?: NONE
+    }
+}
+
+fun accessoryStarPrice(accessory: MascotAccessory): Int = when (accessory) {
+    MascotAccessory.NONE, MascotAccessory.LEAF_CROWN -> 0
+    MascotAccessory.BASEBALL_CAP -> 20
+    MascotAccessory.COOL_SHADES -> 30
+    MascotAccessory.COZY_SCARF -> 35
+    MascotAccessory.WIZARD_HAT -> 50
+}
+
+fun habitatStarPrice(habitat: MascotHabitat): Int = when (habitat) {
+    MascotHabitat.SUNNY_MEADOW, MascotHabitat.COZY_TREEHOUSE -> 0
+    MascotHabitat.STARRY_CAMP -> 30
+    MascotHabitat.CORAL_COVE -> 35
+    MascotHabitat.BLOSSOM_GARDEN -> 45
+}
+
 data class MascotConfig(
     val name: String = "Sprout",
     val species: MascotSpecies = MascotSpecies.SPROUT_TREE,
@@ -702,6 +793,10 @@ data class MascotConfig(
     val expression: MascotExpression = MascotExpression.HAPPY_GRIN,
     val accessory: MascotAccessory = MascotAccessory.LEAF_CROWN,
     val habitat: MascotHabitat = MascotHabitat.SUNNY_MEADOW,
+    val roomDecor: MascotRoomDecor = MascotRoomDecor.NONE,
+    val outfit: MascotOutfit = MascotOutfit.NONE,
+    val petPal: MascotPetPal = MascotPetPal.NONE,
+    val roomEffect: MascotRoomEffect = MascotRoomEffect.NONE,
     val latestUpdate: String = "Hi friend! Tap Refresh Update anytime and let's balance water, stretches, and screen time today! 🌱💧",
     val customImagePath: String = "",
     val useCustomImage: Boolean = true
@@ -1028,6 +1123,1858 @@ fun computeNextSleepLockStartMillis(
     }
     return cal.timeInMillis
 }
+
+const val BEDTIME_WARNING_MINUTES_BEFORE = 30
+
+data class BedtimeWarningStatus(
+    val isActive: Boolean,
+    val minutesRemaining: Int,
+    val lockStartFormatted: String,
+    val warningStartMillis: Long,
+    val lockStartMillis: Long
+)
+
+fun evaluateBedtimeWarningWindow(
+    config: SleepLockConfig,
+    nowMillis: Long = System.currentTimeMillis()
+): BedtimeWarningStatus {
+    val startFormatted = config.formattedStartTime()
+    val nextLockStart = computeNextSleepLockStartMillis(config, nowMillis)
+    if (!config.enabled || nextLockStart == null) {
+        return BedtimeWarningStatus(
+            isActive = false,
+            minutesRemaining = 0,
+            lockStartFormatted = startFormatted,
+            warningStartMillis = 0L,
+            lockStartMillis = 0L
+        )
+    }
+    val warningOffsetMillis = BEDTIME_WARNING_MINUTES_BEFORE * 60_000L
+    val warningStart = nextLockStart - warningOffsetMillis
+    val lockStatusNow = evaluateSleepLockWindow(config, nowMillis)
+    val inWarningWindow = !lockStatusNow.isLocked &&
+        !lockStatusNow.isOverriddenTonight &&
+        nowMillis in warningStart until nextLockStart
+    val minsLeft = if (inWarningWindow) {
+        (((nextLockStart - nowMillis) + 59_999L) / 60_000L).toInt().coerceIn(1, BEDTIME_WARNING_MINUTES_BEFORE)
+    } else {
+        0
+    }
+    return BedtimeWarningStatus(
+        isActive = inWarningWindow,
+        minutesRemaining = minsLeft,
+        lockStartFormatted = startFormatted,
+        warningStartMillis = warningStart,
+        lockStartMillis = nextLockStart
+    )
+}
+
+fun computeNextBedtimeWarningMillis(
+    config: SleepLockConfig,
+    nowMillis: Long = System.currentTimeMillis()
+): Long? {
+    if (!config.enabled) return null
+    val warningOffsetMillis = BEDTIME_WARNING_MINUTES_BEFORE * 60_000L
+    val nextStart = computeNextSleepLockStartMillis(config, nowMillis) ?: return null
+    val candidate = nextStart - warningOffsetMillis
+    return if (candidate > nowMillis + 1500L) {
+        candidate
+    } else {
+        val nextDayStart = computeNextSleepLockStartMillis(config, nextStart + 5_000L) ?: return null
+        nextDayStart - warningOffsetMillis
+    }
+}
+
+enum class SleepAmbientTrack(
+    val title: String,
+    val emoji: String,
+    val subtitle: String
+) {
+    SOFT_RAIN("Soft Rain", "🌧️", "Gentle raindrops on leaves"),
+    OCEAN_WAVES("Ocean Waves", "🌊", "Slow rolling coastal tide"),
+    FOREST_NIGHT("Cozy Night", "🌲", "Warm evening breeze & crickets"),
+    WARM_FAN("Warm Pink Noise", "🌬️", "Smooth hush for deep sleep");
+
+    companion object {
+        fun fromRaw(raw: String?): SleepAmbientTrack =
+            entries.firstOrNull { it.name == raw } ?: SOFT_RAIN
+    }
+}
+
+enum class SleepTimerOption(val minutes: Int, val label: String) {
+    MIN_15(15, "15 min"),
+    MIN_30(30, "30 min"),
+    MIN_60(60, "60 min")
+}
+
+enum class StoryVoiceCadence(
+    val label: String,
+    val emoji: String,
+    val speechRate: Float,
+    val pitch: Float
+) {
+    SLEEPY_SLOW("Sleepy Slow", "🌙", 0.78f, 0.90f),
+    WARM_STORYTELLER("Warm Reader", "📖", 0.88f, 0.98f);
+
+    companion object {
+        fun fromRaw(raw: String?): StoryVoiceCadence =
+            entries.firstOrNull { it.name == raw } ?: SLEEPY_SLOW
+    }
+}
+
+fun personalizeStoryText(raw: String, childName: String, mascotName: String): String {
+    val cleanChild = childName.trim().ifBlank { "Buddy" }
+    val cleanMascot = mascotName.trim().ifBlank { "Sprout" }
+    return raw
+        .replace("{child}", cleanChild)
+        .replace("{mascot}", cleanMascot)
+}
+
+data class BedtimeStory(
+    val id: String,
+    val emoji: String,
+    val title: String,
+    val durationHint: String,
+    val paragraphs: List<String>
+)
+
+val builtInBedtimeStories: List<BedtimeStory> = listOf(
+    BedtimeStory(
+        id = "story_sprout_stars",
+        emoji = "🌳",
+        title = "Sprout Tree's Starry Nap",
+        durationHint = "~3 min calm read",
+        paragraphs = listOf(
+            "High on a gentle green hill, {mascot} tucked its cozy branches in as the sky turned deep velvet blue.",
+            "Fireflies blinked hello to {child} like tiny floating lanterns, drifting softly past mossy roots and clover.",
+            "With each slow breath of evening breeze, {mascot} let go of every busy game from today, feeling warm and safe.",
+            "Up above, the silver moon smiled softly, whispering that morning sunlight would wait patiently until eight o'clock.",
+            "Soon, {mascot} and {child} rested peacefully beneath a blanket of quiet stars."
+        )
+    ),
+    BedtimeStory(
+        id = "story_cloud_yawn",
+        emoji = "☁️",
+        title = "The Little Cloud Who Yawned",
+        durationHint = "~3 min calm read",
+        paragraphs = listOf(
+            "All afternoon, Pip the Cloud floated over sunny meadows, shaping into fluffy bunnies and sailing ships.",
+            "When sunset painted the horizon peach and lavender, Pip stretched wide and let out a big, cozy yawn.",
+            "One by one, distant hills dimmed their lights, and cool evening air wrapped around the sleepy valleys below.",
+            "Pip curled up beside the crescent moon like a soft feather pillow, drifting slower and slower with every breath.",
+            "Nothing needed to be hurried anymore—only calm dreams drifting gently across the quiet night."
+        )
+    ),
+    BedtimeStory(
+        id = "story_moonlit_brook",
+        emoji = "🌊",
+        title = "The Whispering Moonlit Brook",
+        durationHint = "~3 min calm read",
+        paragraphs = listOf(
+            "Deep inside Whispering Woods, a silver brook glided over smooth pebbles, singing a soft lullaby.",
+            "Tiny paper boats made of autumn leaves rocked gently along the water, carrying away worries from the day.",
+            "Owls blinked slowly from tall pine branches while deer rested quietly in beds of soft fern.",
+            "The water kept a steady, peaceful rhythm—breathe in calm, breathe out softness, over and over again.",
+            "Everything in the forest settled deep into stillness, safe and sound until sunrise."
+        )
+    ),
+    BedtimeStory(
+        id = "story_sleepy_turtle",
+        emoji = "🐢",
+        title = "Sleepy Turtle's Cozy Shell",
+        durationHint = "~3 min calm read",
+        paragraphs = listOf(
+            "By a calm pond ringed with cattails, Toby the Turtle climbed onto his favorite warm river stone.",
+            "He pulled in his dusty toes, relaxed his shoulders, and tucked comfortably inside his speckled shell.",
+            "Gentle ripples tapped against the shore in a slow, predictable beat like a soft bedtime drum.",
+            "Toby remembered his favorite happy moment from today, smiled gently, and closed his eyes.",
+            "Wrapped in quiet warmth, he drifted straight into deep, restful sleep."
+        )
+    ),
+    BedtimeStory(
+        id = "story_starlight_treehouse",
+        emoji = "🏡",
+        title = "{child}'s Starlight Treehouse",
+        durationHint = "~3 min personalized",
+        paragraphs = listOf(
+            "Up a winding wooden ladder sat a cozy treehouse glowing with amber fairy lights just for {child} and {mascot}.",
+            "Through the round window, soft silver clouds drifted past like sleepy sheep floating over pine treetops.",
+            "{mascot} fluffed two warm marshmallow pillows while crickets played a gentle lullaby down below.",
+            "Together, they took three slow belly breaths—breathing in cozy starlight, breathing out every busy thought.",
+            "With blankets pulled up high, {child} and {mascot} drifted off toward sweet dreams."
+        )
+    ),
+    BedtimeStory(
+        id = "story_firefly_lanterns",
+        emoji = "🏮",
+        title = "The Firefly Lantern Walk",
+        durationHint = "~3 min personalized",
+        paragraphs = listOf(
+            "When twilight turned the garden soft lavender, tiny fireflies lit golden paper lanterns along the mossy path.",
+            "{mascot} tipped its cozy hat to each sleepy flower as petals folded shut for the night.",
+            "{child} walked quietly beside the glowing lanterns, listening to soft wind chimes ring once, twice, then pause.",
+            "At the end of the path waited a warm hammock woven from moonbeams and dandelion fluff.",
+            "All the lanterns dimmed to a gentle twinkle as the quiet night tucked everyone safely into sleep."
+        )
+    ),
+    BedtimeStory(
+        id = "story_cloud_pillow_express",
+        emoji = "🚂",
+        title = "{mascot}'s Cloud-Pillow Express",
+        durationHint = "~3 min personalized",
+        paragraphs = listOf(
+            "Every night at bedtime, a silent train made of puffy white clouds glided softly across the starry sky.",
+            "Tonight's conductor handed golden dream tickets to {child} and {mascot} inside the coziest velvet carriage.",
+            "There were no loud whistles—only the gentle hush of starlight sliding past frosted windows.",
+            "Past the Strawberry Moon and over Sleepy Mountain, every passenger grew lighter and warmer.",
+            "By the time the train reached Dreamland Station, {child} was already sound asleep."
+        )
+    ),
+    BedtimeStory(
+        id = "story_pajama_parade",
+        emoji = "🧸",
+        title = "The Moonbeam Pajama Parade",
+        durationHint = "~3 min personalized",
+        paragraphs = listOf(
+            "After brushing teeth and sipping a tiny evening sip of water, {child} joined the quiet Moonbeam Pajama Parade.",
+            "Little foxes in fuzzy socks and ducklings in nightcaps tiptoed softly across a cloud-soft carpet.",
+            "{mascot} carried a glowing star wand that dusted each bedroom corner with calm and quiet.",
+            "Every toy settled neatly on its shelf for the night, ready for new adventures tomorrow.",
+            "Then the moon dimmed the sky to soft midnight blue, wishing {child} the sweetest dreams."
+        )
+    )
+)
+
+enum class StarEarnReason(val label: String, val emoji: String, val stars: Int) {
+    WATER_CHECKIN("Full Water Check-In", "💧", 10),
+    MOVEMENT_BREAK("Movement / Stretch Break", "🏃", 10),
+    ROUTINE_STEP("Daily Habit Completed", "✅", 5),
+    SCREEN_RESET("10m Healthy Screen Reset", "🎬", 20),
+    SLEEP_NIGHT("Completed 9h Sleep Night", "🌙", 25)
+}
+
+data class BuddyRewardItem(
+    val id: String,
+    val title: String,
+    val emoji: String,
+    val costStars: Int,
+    val description: String = "",
+    val enabled: Boolean = true
+)
+
+data class StarHistoryEntry(
+    val id: String,
+    val title: String,
+    val emoji: String,
+    val deltaStars: Int,
+    val timestampMillis: Long
+)
+
+data class StarRewardsState(
+    val starBalance: Int = 0,
+    val totalStarsEarned: Int = 0,
+    val catalog: List<BuddyRewardItem> = defaultRewardsCatalog(),
+    val history: List<StarHistoryEntry> = emptyList()
+)
+
+fun defaultRewardsCatalog(): List<BuddyRewardItem> = listOf(
+    BuddyRewardItem(
+        id = "rew_story_pick",
+        title = "Pick Tonight's Family Story",
+        emoji = "📖",
+        costStars = 30,
+        description = "Choose the bedtime book or audio adventure tonight"
+    ),
+    BuddyRewardItem(
+        id = "rew_weekend_play",
+        title = "Extra 15m Weekend Play",
+        emoji = "🎮",
+        costStars = 50,
+        description = "Bonus weekend playtime approved by a parent"
+    ),
+    BuddyRewardItem(
+        id = "rew_dinner_chef",
+        title = "Choose Family Dinner",
+        emoji = "🍕",
+        costStars = 80,
+        description = "Pick the favorite family meal or dessert treat"
+    ),
+    BuddyRewardItem(
+        id = "rew_park_trip",
+        title = "Weekend Park Adventure",
+        emoji = "🧺",
+        costStars = 120,
+        description = "Special outdoor picnic or family outing!"
+    )
+)
+
+fun applyStarEarn(
+    state: StarRewardsState,
+    title: String,
+    emoji: String,
+    stars: Int,
+    nowMillis: Long = System.currentTimeMillis()
+): StarRewardsState {
+    if (stars <= 0) return state
+    val entry = StarHistoryEntry(
+        id = "earn_${nowMillis}_${(100..999).random()}",
+        title = title.take(60),
+        emoji = emoji.ifBlank { "⭐" },
+        deltaStars = stars,
+        timestampMillis = nowMillis
+    )
+    return state.copy(
+        starBalance = state.starBalance + stars,
+        totalStarsEarned = state.totalStarsEarned + stars,
+        history = (listOf(entry) + state.history).take(40)
+    )
+}
+
+fun applyStarRedeem(
+    state: StarRewardsState,
+    item: BuddyRewardItem,
+    nowMillis: Long = System.currentTimeMillis()
+): Pair<StarRewardsState, Boolean> {
+    if (!item.enabled || item.costStars <= 0 || state.starBalance < item.costStars) {
+        return state to false
+    }
+    val entry = StarHistoryEntry(
+        id = "redeem_${nowMillis}_${(100..999).random()}",
+        title = "Redeemed: ${item.title}".take(60),
+        emoji = item.emoji.ifBlank { "🎁" },
+        deltaStars = -item.costStars,
+        timestampMillis = nowMillis
+    )
+    val updated = state.copy(
+        starBalance = (state.starBalance - item.costStars).coerceAtLeast(0),
+        history = (listOf(entry) + state.history).take(40)
+    )
+    return updated to true
+}
+
+enum class TamperEventType(val label: String, val emoji: String) {
+    CLOCK_JUMP("Phone Clock Changed", "🕒"),
+    REBOOT_MANUAL_TIME("Restarted With Manual Time", "🔄"),
+    DUPLICATE_VIDEO("Reused Water Clip Blocked", "🎬"),
+    DUPLICATE_PHOTO("Reused Cup Photo Blocked", "📸"),
+    QUICK_COOLDOWN("Quick Habit Cooldown", "⏳"),
+    HABIT_LOCKDOWN("Habit Lockdown Triggered", "🔐"),
+    EMAIL_PASSCODE_SENT("Unlock Code Emailed", "📧");
+
+    companion object {
+        fun fromRaw(raw: String?): TamperEventType =
+            entries.firstOrNull { it.name == raw } ?: CLOCK_JUMP
+    }
+}
+
+data class TamperEvent(
+    val id: String,
+    val type: TamperEventType,
+    val message: String,
+    val timestampMillis: Long
+)
+
+data class WeeklyWellnessReport(
+    val daysLogged: Int,
+    val totalWaterGlasses: Int,
+    val totalMovementBreaks: Int,
+    val totalRoutinesDone: Int,
+    val sleepNightsCompleted: Int,
+    val starsEarnedThisWeek: Int,
+    val tamperAlertCount: Int,
+    val consistencyPercent: Int
+)
+
+fun computeWeeklyWellnessReport(
+    logs: List<DailyHabitLog>,
+    routinesCompletedToday: Int,
+    starHistory: List<StarHistoryEntry>,
+    tamperEvents: List<TamperEvent>,
+    nowMillis: Long = System.currentTimeMillis()
+): WeeklyWellnessReport {
+    val weekAgoMillis = nowMillis - 7L * 86_400_000L
+    val recentLogs = logs.take(7)
+    val activeDays = recentLogs.count {
+        it.waterCompletedCount > 0L || it.movementCount > 0L || it.morningRoutineDone || it.bedtimeRoutineDone
+    }
+    val water = recentLogs.sumOf { it.waterCompletedCount.toInt() }
+    val movement = recentLogs.sumOf { it.movementCount.toInt() }
+    val routinesScore = recentLogs.sumOf {
+        (if (it.morningRoutineDone) 1 else 0) + (if (it.bedtimeRoutineDone) 1 else 0)
+    } + routinesCompletedToday
+    val sleepNights = recentLogs.count { it.bedtimeRoutineDone }
+    val weeklyStars = starHistory
+        .filter { it.deltaStars > 0 && it.timestampMillis >= weekAgoMillis }
+        .sumOf { it.deltaStars }
+    val weeklyTampers = tamperEvents.count { it.timestampMillis >= weekAgoMillis }
+    val consistency = ((activeDays / 7f) * 100f).toInt().coerceIn(0, 100)
+
+    return WeeklyWellnessReport(
+        daysLogged = activeDays,
+        totalWaterGlasses = water,
+        totalMovementBreaks = movement,
+        totalRoutinesDone = routinesScore,
+        sleepNightsCompleted = sleepNights,
+        starsEarnedThisWeek = weeklyStars,
+        tamperAlertCount = weeklyTampers,
+        consistencyPercent = consistency
+    )
+}
+
+enum class WidgetThemePreset(
+    val title: String,
+    val emoji: String,
+    val startHex: Long,
+    val endHex: Long,
+    val accentHex: Long,
+    val isDarkBackground: Boolean
+) {
+    PEACH_MALLOW("Peach Mallow", "🍑", 0xFFFFB5A7, 0xFFFCD5CE, 0xFF7D2E46, false),
+    PASTEL_BERRY("Berry Milk", "🍓", 0xFFFFC2D1, 0xFFFFE5EC, 0xFF7A1D4B, false),
+    WARM_TEAHOUSE("Cozy Matcha", "🍵", 0xFFD8E2DC, 0xFFFFE5D9, 0xFF2F5241, false),
+    FOREST_GLADE("Forest Glade", "🌿", 0xFF154D30, 0xFF3DA672, 0xFFD8F3E3, true),
+    STARRY_NIGHT("Starry Night", "🌙", 0xFF0E1538, 0xFF314188, 0xFFFDE68A, true),
+    SUNSHINE_POP("Sunshine Pop", "☀️", 0xFFFF9666, 0xFFFFE5B4, 0xFF5A2A0C, false),
+    OCEAN_BREEZE("Ocean Breeze", "🌊", 0xFF0D5D9D, 0xFF2BC2C6, 0xFFE0F7FA, true),
+    LAVENDER_CLOUD("Lavender Cloud", "💜", 0xFF634BBF, 0xFFC695EE, 0xFFF5EEFF, true);
+
+    companion object {
+        fun fromRaw(raw: String?): WidgetThemePreset =
+            entries.firstOrNull { it.name == raw } ?: FOREST_GLADE
+    }
+}
+
+enum class WidgetCornerStyle(val label: String, val radiusDp: Int) {
+    CRISP("Classic", 14),
+    SOFT("Soft", 22),
+    PILL("Bubbly", 28);
+
+    companion object {
+        fun fromRaw(raw: String?): WidgetCornerStyle =
+            entries.firstOrNull { it.name == raw } ?: PILL
+    }
+}
+
+data class WidgetStyleConfig(
+    val preset: WidgetThemePreset = WidgetThemePreset.PEACH_MALLOW,
+    val cornerStyle: WidgetCornerStyle = WidgetCornerStyle.PILL,
+    val mascotBadgeEmoji: String = "🌳",
+    val cozyStickerEmoji: String = "🌸",
+    val customGreeting: String = "Sip water & stay cozy! 🌸",
+    val showWater: Boolean = true,
+    val showStars: Boolean = true,
+    val showSleepStatus: Boolean = true,
+    val showNextAlarm: Boolean = true,
+    val showPetCompanion: Boolean = true
+)
+
+data class WidgetSnapshotData(
+    val childName: String = "Buddy",
+    val mascotName: String = "Sprout",
+    val mascotEmoji: String = "🌳",
+    val petPalEmoji: String = "",
+    val petPalTitle: String = "",
+    val streakDays: Int = 0,
+    val waterCount: Int = 0,
+    val waterTarget: Int = 2,
+    val starBalance: Int = 0,
+    val nextAlarmText: String = "6:00 AM",
+    val sleepStatusText: String = "Lock 11:00 PM",
+    val isSleepLocked: Boolean = false,
+    val styleConfig: WidgetStyleConfig = WidgetStyleConfig()
+)
+
+// =====================================================================
+// 1. Habit Streaks & Freeze Shields
+// =====================================================================
+
+const val FREEZE_SHIELD_COST_STARS = 40
+const val MAX_FREEZE_SHIELDS = 3
+
+data class StreakState(
+    val currentStreakDays: Int = 0,
+    val longestStreakDays: Int = 0,
+    val lastCompletedDateKey: String = "",
+    val lastEvaluatedDateKey: String = "",
+    val freezeShieldCount: Int = 1,
+    val autoProtectedDateKey: String = ""
+)
+
+fun evaluateDailyStreakRollover(
+    state: StreakState,
+    logs: List<DailyHabitLog>,
+    todayKey: String,
+    yesterdayKey: String
+): StreakState {
+    if (state.lastEvaluatedDateKey == todayKey || state.currentStreakDays <= 0) {
+        return if (state.lastEvaluatedDateKey == todayKey) state else state.copy(lastEvaluatedDateKey = todayKey)
+    }
+    if (state.lastCompletedDateKey == todayKey || state.lastCompletedDateKey == yesterdayKey) {
+        return state.copy(lastEvaluatedDateKey = todayKey)
+    }
+    val yesterdayLog = logs.firstOrNull { it.dateKey == yesterdayKey }
+    val yesterdayMetGoal = yesterdayLog != null && (
+        yesterdayLog.waterCompletedCount > 0L ||
+            yesterdayLog.movementCount > 0L ||
+            yesterdayLog.morningRoutineDone ||
+            yesterdayLog.bedtimeRoutineDone
+        )
+    if (yesterdayMetGoal) {
+        return state.copy(
+            lastCompletedDateKey = yesterdayKey,
+            lastEvaluatedDateKey = todayKey
+        )
+    }
+    return if (state.freezeShieldCount > 0) {
+        state.copy(
+            freezeShieldCount = (state.freezeShieldCount - 1).coerceAtLeast(0),
+            lastCompletedDateKey = yesterdayKey,
+            lastEvaluatedDateKey = todayKey,
+            autoProtectedDateKey = yesterdayKey
+        )
+    } else {
+        state.copy(
+            currentStreakDays = 0,
+            lastEvaluatedDateKey = todayKey
+        )
+    }
+}
+
+fun recordStreakGoalMet(state: StreakState, todayKey: String): StreakState {
+    if (state.lastCompletedDateKey == todayKey && state.currentStreakDays > 0) {
+        return state
+    }
+    val nextStreak = state.currentStreakDays + 1
+    val nextLongest = maxOf(state.longestStreakDays, nextStreak)
+    val earnedMilestoneShield = nextStreak % 7 == 0 && state.freezeShieldCount < MAX_FREEZE_SHIELDS
+    return state.copy(
+        currentStreakDays = nextStreak,
+        longestStreakDays = nextLongest,
+        lastCompletedDateKey = todayKey,
+        lastEvaluatedDateKey = todayKey,
+        freezeShieldCount = if (earnedMilestoneShield) {
+            (state.freezeShieldCount + 1).coerceAtMost(MAX_FREEZE_SHIELDS)
+        } else {
+            state.freezeShieldCount
+        }
+    )
+}
+
+fun purchaseFreezeShield(
+    rewards: StarRewardsState,
+    streak: StreakState,
+    nowMillis: Long = System.currentTimeMillis()
+): Triple<StarRewardsState, StreakState, Boolean> {
+    if (streak.freezeShieldCount >= MAX_FREEZE_SHIELDS || rewards.starBalance < FREEZE_SHIELD_COST_STARS) {
+        return Triple(rewards, streak, false)
+    }
+    val entry = StarHistoryEntry(
+        id = "shield_${nowMillis}_${(100..999).random()}",
+        title = "Bought Streak Freeze Shield",
+        emoji = "🛡️",
+        deltaStars = -FREEZE_SHIELD_COST_STARS,
+        timestampMillis = nowMillis
+    )
+    val updatedRewards = rewards.copy(
+        starBalance = (rewards.starBalance - FREEZE_SHIELD_COST_STARS).coerceAtLeast(0),
+        history = (listOf(entry) + rewards.history).take(40)
+    )
+    val updatedStreak = streak.copy(
+        freezeShieldCount = (streak.freezeShieldCount + 1).coerceAtMost(MAX_FREEZE_SHIELDS)
+    )
+    return Triple(updatedRewards, updatedStreak, true)
+}
+
+// =====================================================================
+// 3. Unlockable Mascot Boutique & Cozy Room
+// =====================================================================
+
+data class MascotInventory(
+    val unlockedAccessories: Set<String> = setOf(MascotAccessory.NONE.name, MascotAccessory.LEAF_CROWN.name),
+    val unlockedDecor: Set<String> = setOf(MascotRoomDecor.NONE.name),
+    val unlockedHabitats: Set<String> = setOf(MascotHabitat.SUNNY_MEADOW.name, MascotHabitat.COZY_TREEHOUSE.name),
+    val unlockedOutfits: Set<String> = setOf(MascotOutfit.NONE.name),
+    val unlockedPetPals: Set<String> = setOf(MascotPetPal.NONE.name),
+    val unlockedRoomEffects: Set<String> = setOf(MascotRoomEffect.NONE.name)
+) {
+    fun ownsAccessory(acc: MascotAccessory): Boolean =
+        accessoryStarPrice(acc) == 0 || acc.name in unlockedAccessories
+
+    fun ownsDecor(decor: MascotRoomDecor): Boolean =
+        decor.starCost == 0 || decor.name in unlockedDecor
+
+    fun ownsHabitat(hab: MascotHabitat): Boolean =
+        habitatStarPrice(hab) == 0 || hab.name in unlockedHabitats
+
+    fun ownsOutfit(outfit: MascotOutfit): Boolean =
+        outfit.starCost == 0 || outfit.name in unlockedOutfits
+
+    fun ownsPetPal(petPal: MascotPetPal): Boolean =
+        petPal.starCost == 0 || petPal.name in unlockedPetPals
+
+    fun ownsRoomEffect(effect: MascotRoomEffect): Boolean =
+        effect.starCost == 0 || effect.name in unlockedRoomEffects
+}
+
+fun purchaseAndEquipAccessory(
+    accessory: MascotAccessory,
+    mascot: MascotConfig,
+    inventory: MascotInventory,
+    rewards: StarRewardsState,
+    nowMillis: Long = System.currentTimeMillis()
+): Pair<Triple<MascotConfig, MascotInventory, StarRewardsState>, Boolean> {
+    if (inventory.ownsAccessory(accessory)) {
+        return Triple(mascot.copy(accessory = accessory), inventory, rewards) to true
+    }
+    val cost = accessoryStarPrice(accessory)
+    if (rewards.starBalance < cost) {
+        return Triple(mascot, inventory, rewards) to false
+    }
+    val entry = StarHistoryEntry(
+        id = "boutique_acc_${nowMillis}_${(100..999).random()}",
+        title = "Mascot Gear: ${accessory.title}",
+        emoji = accessory.emoji,
+        deltaStars = -cost,
+        timestampMillis = nowMillis
+    )
+    return Triple(
+        mascot.copy(accessory = accessory),
+        inventory.copy(unlockedAccessories = inventory.unlockedAccessories + accessory.name),
+        rewards.copy(
+            starBalance = (rewards.starBalance - cost).coerceAtLeast(0),
+            history = (listOf(entry) + rewards.history).take(40)
+        )
+    ) to true
+}
+
+fun purchaseAndEquipRoomDecor(
+    decor: MascotRoomDecor,
+    mascot: MascotConfig,
+    inventory: MascotInventory,
+    rewards: StarRewardsState,
+    nowMillis: Long = System.currentTimeMillis()
+): Pair<Triple<MascotConfig, MascotInventory, StarRewardsState>, Boolean> {
+    if (inventory.ownsDecor(decor)) {
+        return Triple(mascot.copy(roomDecor = decor), inventory, rewards) to true
+    }
+    val cost = decor.starCost
+    if (rewards.starBalance < cost) {
+        return Triple(mascot, inventory, rewards) to false
+    }
+    val entry = StarHistoryEntry(
+        id = "boutique_dec_${nowMillis}_${(100..999).random()}",
+        title = "Cozy Room: ${decor.title}",
+        emoji = decor.emoji,
+        deltaStars = -cost,
+        timestampMillis = nowMillis
+    )
+    return Triple(
+        mascot.copy(roomDecor = decor),
+        inventory.copy(unlockedDecor = inventory.unlockedDecor + decor.name),
+        rewards.copy(
+            starBalance = (rewards.starBalance - cost).coerceAtLeast(0),
+            history = (listOf(entry) + rewards.history).take(40)
+        )
+    ) to true
+}
+
+fun purchaseAndEquipHabitat(
+    habitat: MascotHabitat,
+    mascot: MascotConfig,
+    inventory: MascotInventory,
+    rewards: StarRewardsState,
+    nowMillis: Long = System.currentTimeMillis()
+): Pair<Triple<MascotConfig, MascotInventory, StarRewardsState>, Boolean> {
+    if (inventory.ownsHabitat(habitat)) {
+        return Triple(mascot.copy(habitat = habitat), inventory, rewards) to true
+    }
+    val cost = habitatStarPrice(habitat)
+    if (rewards.starBalance < cost) {
+        return Triple(mascot, inventory, rewards) to false
+    }
+    val entry = StarHistoryEntry(
+        id = "boutique_hab_${nowMillis}_${(100..999).random()}",
+        title = "Habitat: ${habitat.title}",
+        emoji = habitat.emoji,
+        deltaStars = -cost,
+        timestampMillis = nowMillis
+    )
+    return Triple(
+        mascot.copy(habitat = habitat),
+        inventory.copy(unlockedHabitats = inventory.unlockedHabitats + habitat.name),
+        rewards.copy(
+            starBalance = (rewards.starBalance - cost).coerceAtLeast(0),
+            history = (listOf(entry) + rewards.history).take(40)
+        )
+    ) to true
+}
+
+fun purchaseAndEquipOutfit(
+    outfit: MascotOutfit,
+    mascot: MascotConfig,
+    inventory: MascotInventory,
+    rewards: StarRewardsState,
+    nowMillis: Long = System.currentTimeMillis()
+): Pair<Triple<MascotConfig, MascotInventory, StarRewardsState>, Boolean> {
+    if (inventory.ownsOutfit(outfit)) {
+        return Triple(mascot.copy(outfit = outfit), inventory, rewards) to true
+    }
+    val cost = outfit.starCost
+    if (rewards.starBalance < cost) {
+        return Triple(mascot, inventory, rewards) to false
+    }
+    val entry = StarHistoryEntry(
+        id = "boutique_out_${nowMillis}_${(100..999).random()}",
+        title = "Mascot Outfit: ${outfit.title}",
+        emoji = outfit.emoji,
+        deltaStars = -cost,
+        timestampMillis = nowMillis
+    )
+    return Triple(
+        mascot.copy(outfit = outfit),
+        inventory.copy(unlockedOutfits = inventory.unlockedOutfits + outfit.name),
+        rewards.copy(
+            starBalance = (rewards.starBalance - cost).coerceAtLeast(0),
+            history = (listOf(entry) + rewards.history).take(40)
+        )
+    ) to true
+}
+
+fun purchaseAndEquipPetPal(
+    petPal: MascotPetPal,
+    mascot: MascotConfig,
+    inventory: MascotInventory,
+    rewards: StarRewardsState,
+    nowMillis: Long = System.currentTimeMillis()
+): Pair<Triple<MascotConfig, MascotInventory, StarRewardsState>, Boolean> {
+    if (inventory.ownsPetPal(petPal)) {
+        return Triple(mascot.copy(petPal = petPal), inventory, rewards) to true
+    }
+    val cost = petPal.starCost
+    if (rewards.starBalance < cost) {
+        return Triple(mascot, inventory, rewards) to false
+    }
+    val entry = StarHistoryEntry(
+        id = "boutique_pet_${nowMillis}_${(100..999).random()}",
+        title = "Pet Pal: ${petPal.title}",
+        emoji = petPal.emoji,
+        deltaStars = -cost,
+        timestampMillis = nowMillis
+    )
+    return Triple(
+        mascot.copy(petPal = petPal),
+        inventory.copy(unlockedPetPals = inventory.unlockedPetPals + petPal.name),
+        rewards.copy(
+            starBalance = (rewards.starBalance - cost).coerceAtLeast(0),
+            history = (listOf(entry) + rewards.history).take(40)
+        )
+    ) to true
+}
+
+fun purchaseAndEquipRoomEffect(
+    effect: MascotRoomEffect,
+    mascot: MascotConfig,
+    inventory: MascotInventory,
+    rewards: StarRewardsState,
+    nowMillis: Long = System.currentTimeMillis()
+): Pair<Triple<MascotConfig, MascotInventory, StarRewardsState>, Boolean> {
+    if (inventory.ownsRoomEffect(effect)) {
+        return Triple(mascot.copy(roomEffect = effect), inventory, rewards) to true
+    }
+    val cost = effect.starCost
+    if (rewards.starBalance < cost) {
+        return Triple(mascot, inventory, rewards) to false
+    }
+    val entry = StarHistoryEntry(
+        id = "boutique_fx_${nowMillis}_${(100..999).random()}",
+        title = "Room Effect: ${effect.title}",
+        emoji = effect.emoji,
+        deltaStars = -cost,
+        timestampMillis = nowMillis
+    )
+    return Triple(
+        mascot.copy(roomEffect = effect),
+        inventory.copy(unlockedRoomEffects = inventory.unlockedRoomEffects + effect.name),
+        rewards.copy(
+            starBalance = (rewards.starBalance - cost).coerceAtLeast(0),
+            history = (listOf(entry) + rewards.history).take(40)
+        )
+    ) to true
+}
+
+// =====================================================================
+// 4. Daily Quests & Bonus Challenges
+// =====================================================================
+
+enum class QuestType {
+    WATER_GLASSES,
+    ROUTINE_STEPS,
+    MOVEMENT_OR_RESET,
+    BEDTIME_PREP;
+
+    companion object {
+        fun fromRaw(raw: String?): QuestType =
+            entries.firstOrNull { it.name == raw } ?: WATER_GLASSES
+    }
+}
+
+data class DailyQuest(
+    val id: String,
+    val dateKey: String,
+    val title: String,
+    val emoji: String,
+    val type: QuestType,
+    val targetCount: Int,
+    val currentCount: Int = 0,
+    val rewardStars: Int = 15,
+    val claimed: Boolean = false
+) {
+    val isCompleted: Boolean get() = currentCount >= targetCount
+    val canClaim: Boolean get() = isCompleted && !claimed
+}
+
+fun generateDailyQuests(kidId: String, dateKey: String): List<DailyQuest> {
+    val seed = (kidId.hashCode() * 31 + dateKey.hashCode()).let { if (it == Int.MIN_VALUE) 0 else kotlin.math.abs(it) }
+    val waterQuest = if (seed % 2 == 0) {
+        DailyQuest(
+            id = "${dateKey}_water",
+            dateKey = dateKey,
+            title = "Hydration Hero: Drink 2 cups of water",
+            emoji = "💧",
+            type = QuestType.WATER_GLASSES,
+            targetCount = 2,
+            rewardStars = 15
+        )
+    } else {
+        DailyQuest(
+            id = "${dateKey}_water",
+            dateKey = dateKey,
+            title = "Splash Squad: Drink 3 cups of water",
+            emoji = "🚰",
+            type = QuestType.WATER_GLASSES,
+            targetCount = 3,
+            rewardStars = 20
+        )
+    }
+
+    val routineQuest = DailyQuest(
+        id = "${dateKey}_routines",
+        dateKey = dateKey,
+        title = "Routine Champion: Finish 2 daily habits",
+        emoji = "✅",
+        type = QuestType.ROUTINE_STEPS,
+        targetCount = 2,
+        rewardStars = 15
+    )
+
+    val thirdQuest = if (seed % 3 == 0) {
+        DailyQuest(
+            id = "${dateKey}_bedtime",
+            dateKey = dateKey,
+            title = "Cozy Prep: Check off 2 bedtime items",
+            emoji = "🌙",
+            type = QuestType.BEDTIME_PREP,
+            targetCount = 2,
+            rewardStars = 15
+        )
+    } else {
+        DailyQuest(
+            id = "${dateKey}_move",
+            dateKey = dateKey,
+            title = "Active Spark: Log 1 stretch or screen break",
+            emoji = "🏃",
+            type = QuestType.MOVEMENT_OR_RESET,
+            targetCount = 1,
+            rewardStars = 20
+        )
+    }
+
+    return listOf(waterQuest, routineQuest, thirdQuest)
+}
+
+fun syncDailyQuestsProgress(
+    quests: List<DailyQuest>,
+    todayLog: DailyHabitLog,
+    routinesDoneToday: Int,
+    screenResetsToday: Int
+): List<DailyQuest> = quests.map { q ->
+    val liveCount = when (q.type) {
+        QuestType.WATER_GLASSES -> todayLog.waterCompletedCount.toInt()
+        QuestType.ROUTINE_STEPS -> routinesDoneToday
+        QuestType.MOVEMENT_OR_RESET -> todayLog.movementCount.toInt() + screenResetsToday
+        QuestType.BEDTIME_PREP -> todayLog.sleepChecklistIds.size
+    }
+    q.copy(currentCount = maxOf(q.currentCount, liveCount).coerceAtLeast(0))
+}
+
+fun claimDailyQuestReward(
+    quests: List<DailyQuest>,
+    questId: String,
+    rewards: StarRewardsState,
+    nowMillis: Long = System.currentTimeMillis()
+): Triple<List<DailyQuest>, StarRewardsState, Boolean> {
+    val target = quests.firstOrNull { it.id == questId } ?: return Triple(quests, rewards, false)
+    if (!target.canClaim) return Triple(quests, rewards, false)
+    val updatedQuests = quests.map { if (it.id == questId) it.copy(claimed = true) else it }
+    val updatedRewards = applyStarEarn(
+        state = rewards,
+        title = "Quest: ${target.title}",
+        emoji = target.emoji,
+        stars = target.rewardStars,
+        nowMillis = nowMillis
+    )
+    return Triple(updatedQuests, updatedRewards, true)
+}
+
+// =====================================================================
+// 5. Morning Summary & Dream Check-In
+// =====================================================================
+
+enum class MorningMood(val emoji: String, val label: String) {
+    ENERGIZED("😄", "Energized"),
+    COZY("😊", "Cozy"),
+    SLEEPY("😴", "Sleepy"),
+    EXCITED("🤩", "Excited");
+
+    companion object {
+        fun fromRaw(raw: String?): MorningMood =
+            entries.firstOrNull { it.name == raw } ?: ENERGIZED
+    }
+}
+
+data class DreamCheckInEntry(
+    val id: String,
+    val dateKey: String,
+    val mood: MorningMood,
+    val note: String,
+    val timestampMillis: Long
+)
+
+data class MorningSummaryState(
+    val dateKey: String = "",
+    val sleepHoursLabel: String = "9h",
+    val sleepStarsEarnedToday: Int = 0,
+    val dismissed: Boolean = false,
+    val checkInDone: Boolean = false
+)
+
+// =====================================================================
+// 6. Multi-Kid Family Profiles
+// =====================================================================
+
+const val DEFAULT_KID_ID = "kid_primary"
+
+data class FamilyKidProfile(
+    val id: String,
+    val name: String,
+    val avatarEmoji: String = "🌿",
+    val createdAtMillis: Long = 0L
+)
+
+data class FamilyRegistry(
+    val activeKidId: String = DEFAULT_KID_ID,
+    val kids: List<FamilyKidProfile> = listOf(
+        FamilyKidProfile(id = DEFAULT_KID_ID, name = "Buddy", avatarEmoji = "🌿", createdAtMillis = 0L)
+    )
+)
+
+data class FamilyLeaderboardEntry(
+    val kidId: String,
+    val name: String,
+    val avatarEmoji: String,
+    val weeklyStars: Int,
+    val totalStars: Int,
+    val currentStreakDays: Int,
+    val waterToday: Int,
+    val isCurrentKid: Boolean
+)
+
+// =====================================================================
+// 7. Habit Lockdown & Guardian Email Passcode
+// =====================================================================
+
+const val DEFAULT_MISSED_LOCKDOWN_THRESHOLD = 2
+
+data class HabitLockdownConfig(
+    val enabled: Boolean = true,
+    val missedThreshold: Int = DEFAULT_MISSED_LOCKDOWN_THRESHOLD,
+    val guardianEmail: String = "",
+    val gmailConnected: Boolean = false
+) {
+    val clampedThreshold: Int get() = missedThreshold.coerceIn(1, 5)
+}
+
+data class HabitLockdownState(
+    val dateKey: String = "",
+    val missedCountToday: Int = 0,
+    val isLocked: Boolean = false,
+    val lockReason: String = "",
+    val passcodeHash: String = "",
+    val lastEmailSentTo: String = "",
+    val lastEmailStatus: String = "",
+    val lockedAtMillis: Long = 0L,
+    val lastCodeSentMillis: Long = 0L
+)
+
+fun sha256Hex(raw: String): String {
+    val bytes = java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
+    return bytes.joinToString("") { "%02x".format(it) }
+}
+
+fun generateSixDigitLockdownCode(): String {
+    val code = 100000 + java.security.SecureRandom().nextInt(900000)
+    return code.toString()
+}
+
+fun isValidEmailFormat(email: String): Boolean {
+    val trimmed = email.trim()
+    return trimmed.contains('@') &&
+        trimmed.indexOf('@') > 0 &&
+        trimmed.substringAfter('@').contains('.') &&
+        !trimmed.contains(' ') &&
+        trimmed.length in 5..120
+}
+
+fun evaluateMissedCheckInLockdown(
+    config: HabitLockdownConfig,
+    current: HabitLockdownState,
+    todayKey: String,
+    reason: String,
+    nowMillis: Long = System.currentTimeMillis(),
+    generatedCode: String = generateSixDigitLockdownCode()
+): Pair<HabitLockdownState, String?> {
+    val normalized = if (current.dateKey == todayKey) {
+        current
+    } else {
+        HabitLockdownState(dateKey = todayKey)
+    }
+    val nextMissed = normalized.missedCountToday + 1
+    if (!config.enabled) {
+        return normalized.copy(missedCountToday = nextMissed) to null
+    }
+    val shouldLock = nextMissed >= config.clampedThreshold
+    return if (shouldLock && !normalized.isLocked) {
+        normalized.copy(
+            dateKey = todayKey,
+            missedCountToday = nextMissed,
+            isLocked = true,
+            lockReason = reason.ifBlank { "Missed $nextMissed healthy check-ins today" },
+            passcodeHash = sha256Hex(generatedCode),
+            lockedAtMillis = nowMillis,
+            lastEmailStatus = if (isValidEmailFormat(config.guardianEmail)) {
+                "Preparing passcode email to ${config.guardianEmail.trim()}..."
+            } else {
+                "No guardian email set — use Parent 4-Digit PIN to unlock"
+            }
+        ) to generatedCode
+    } else {
+        normalized.copy(
+            dateKey = todayKey,
+            missedCountToday = nextMissed
+        ) to null
+    }
+}
+
+fun verifyLockdownPasscode(enteredCode: String, state: HabitLockdownState): Boolean {
+    val trimmed = enteredCode.trim()
+    if (trimmed.length != 6 || trimmed.any { !it.isDigit() }) return false
+    if (state.passcodeHash.isBlank()) return false
+    return sha256Hex(trimmed) == state.passcodeHash
+}
+
+// =====================================================================
+// 8. Interactive Mascot Care, Weekly Sticker Calendar & Trophy Claims
+// =====================================================================
+
+const val DAILY_FREE_TREAT_TOKENS = 2
+const val BOND_XP_PER_LEVEL = 15
+const val MAX_BOND_LEVEL = 10
+const val BOND_LEVEL_UP_BONUS_STARS = 10
+
+enum class MascotTreat(
+    val title: String,
+    val emoji: String,
+    val starCost: Int,
+    val bondXp: Int,
+    val reactionLine: String
+) {
+    DEWDROP_BERRY("Dewdrop Berry", "🫐", 5, 4, "Juicy & refreshing! {mascot} did a happy wiggle! 🫐✨"),
+    CRISP_APPLE("Crisp Apple", "🍎", 6, 5, "Crunch-crunch! {mascot} feels super energized! 🍎💪"),
+    PET_BISCUIT("Pet Pal Biscuit", "🦴", 8, 6, "Yum! {mascot} & your pet pal shared happy hearts! 🐾💕"),
+    COZY_COCOA("Moonlight Cocoa", "☕", 10, 8, "So warm and cozy! Best snack ever, {child}! ☕🌟");
+
+    companion object {
+        fun fromRaw(raw: String?): MascotTreat =
+            entries.firstOrNull { it.name == raw } ?: DEWDROP_BERRY
+    }
+}
+
+data class MascotBondState(
+    val bondXp: Int = 0,
+    val freeTreatTokensRemaining: Int = DAILY_FREE_TREAT_TOKENS,
+    val lastTokenRefreshDateKey: String = "",
+    val totalPets: Int = 0,
+    val totalTreatsFed: Int = 0,
+    val storiesReadCount: Int = 0,
+    val claimedTrophyIds: Set<String> = emptySet(),
+    val lastReactionText: String = "",
+    val lastInteractionAtMillis: Long = 0L
+) {
+    val bondLevel: Int
+        get() = (1 + (bondXp.coerceAtLeast(0) / BOND_XP_PER_LEVEL)).coerceIn(1, MAX_BOND_LEVEL)
+
+    val xpIntoLevel: Int
+        get() = if (bondLevel >= MAX_BOND_LEVEL) BOND_XP_PER_LEVEL else bondXp.coerceAtLeast(0) % BOND_XP_PER_LEVEL
+
+    val xpPerLevel: Int
+        get() = BOND_XP_PER_LEVEL
+
+    val bondTitle: String
+        get() = when {
+            bondLevel >= 9 -> "Cozy Soulmates 💖"
+            bondLevel >= 6 -> "Super Besties 🌟"
+            bondLevel >= 3 -> "Happy Sidekicks 🐾"
+            else -> "Sprouting Pals 🌱"
+        }
+}
+
+fun refreshDailyTreatTokensIfNeeded(state: MascotBondState, todayKey: String): MascotBondState {
+    if (state.lastTokenRefreshDateKey == todayKey) return state
+    return state.copy(
+        freeTreatTokensRemaining = maxOf(state.freeTreatTokensRemaining, DAILY_FREE_TREAT_TOKENS),
+        lastTokenRefreshDateKey = todayKey
+    )
+}
+
+fun applyMascotPet(
+    state: MascotBondState,
+    mascotName: String,
+    childName: String,
+    petPal: MascotPetPal = MascotPetPal.NONE,
+    todayKey: String = "",
+    nowMillis: Long = System.currentTimeMillis(),
+    isRubGesture: Boolean = false
+): Pair<MascotBondState, Int> {
+    val refreshed = if (todayKey.isNotBlank()) refreshDailyTreatTokensIfNeeded(state, todayKey) else state
+    val cleanMascot = mascotName.trim().ifBlank { "Sprout" }
+    val cleanChild = childName.trim().ifBlank { "Buddy" }
+    val prevLevel = refreshed.bondLevel
+    val petNote = if (petPal != MascotPetPal.NONE) {
+        " and ${petPal.title} ${petPal.emoji}"
+    } else {
+        ""
+    }
+    val reactionPool = if (isRubGesture) {
+        listOf(
+            "Purr-fect cozy rubs, $cleanChild! $cleanMascot$petNote melted into happy squishies! 🥰💕",
+            "Warm scritches! $cleanMascot$petNote is glowing with friendship hearts! ✨💖",
+            "Ahhh, best belly rubs ever, $cleanChild! $cleanMascot$petNote feels super safe! 🐾💛",
+            "So soft & cozy! $cleanMascot$petNote wiggled with pure joy! 🌟💕"
+        )
+    } else {
+        listOf(
+            "Hehe! That tickles, $cleanChild! $cleanMascot$petNote loves quick tap bounces! 💕",
+            "$cleanMascot$petNote did a springy boing-boing hop for $cleanChild! 🌟",
+            "Boop! Cozy friendship hearts popping everywhere! ✨💖",
+            "Yay $cleanChild! $cleanMascot$petNote loves your cheerful high-fives! 🐾💛"
+        )
+    }
+    val xpGain = if (isRubGesture) 3 else 2
+    val reaction = reactionPool[(refreshed.totalPets) % reactionPool.size]
+    val nextXp = refreshed.bondXp + xpGain
+    val nextState = refreshed.copy(
+        bondXp = nextXp,
+        totalPets = refreshed.totalPets + 1,
+        lastReactionText = reaction,
+        lastInteractionAtMillis = nowMillis
+    )
+    val levelsGained = (nextState.bondLevel - prevLevel).coerceAtLeast(0)
+    return nextState to (levelsGained * BOND_LEVEL_UP_BONUS_STARS)
+}
+
+fun applyMascotTreat(
+    treat: MascotTreat,
+    state: MascotBondState,
+    rewards: StarRewardsState,
+    mascotName: String,
+    childName: String,
+    todayKey: String,
+    nowMillis: Long = System.currentTimeMillis()
+): Pair<Triple<MascotBondState, StarRewardsState, Int>, Boolean> {
+    val refreshed = refreshDailyTreatTokensIfNeeded(state, todayKey)
+    val usedFreeToken = refreshed.freeTreatTokensRemaining > 0
+    if (!usedFreeToken && rewards.starBalance < treat.starCost) {
+        return Triple(refreshed, rewards, 0) to false
+    }
+
+    val prevLevel = refreshed.bondLevel
+    val cleanMascot = mascotName.trim().ifBlank { "Sprout" }
+    val cleanChild = childName.trim().ifBlank { "Buddy" }
+    val reaction = treat.reactionLine
+        .replace("{mascot}", cleanMascot)
+        .replace("{child}", cleanChild)
+
+    val updatedRewards = if (usedFreeToken) {
+        rewards
+    } else {
+        val entry = StarHistoryEntry(
+            id = "treat_${nowMillis}_${(100..999).random()}",
+            title = "Mascot Treat: ${treat.title}",
+            emoji = treat.emoji,
+            deltaStars = -treat.starCost,
+            timestampMillis = nowMillis
+        )
+        rewards.copy(
+            starBalance = (rewards.starBalance - treat.starCost).coerceAtLeast(0),
+            history = (listOf(entry) + rewards.history).take(40)
+        )
+    }
+
+    val nextState = refreshed.copy(
+        bondXp = refreshed.bondXp + treat.bondXp,
+        freeTreatTokensRemaining = if (usedFreeToken) (refreshed.freeTreatTokensRemaining - 1).coerceAtLeast(0) else refreshed.freeTreatTokensRemaining,
+        totalTreatsFed = refreshed.totalTreatsFed + 1,
+        lastReactionText = reaction,
+        lastInteractionAtMillis = nowMillis
+    )
+    val levelsGained = (nextState.bondLevel - prevLevel).coerceAtLeast(0)
+    return Triple(nextState, updatedRewards, levelsGained * BOND_LEVEL_UP_BONUS_STARS) to true
+}
+
+data class WeeklyStickerDay(
+    val dateKey: String,
+    val dayShortLabel: String,
+    val isToday: Boolean,
+    val waterCount: Int,
+    val movementCount: Int,
+    val morningDone: Boolean,
+    val bedtimeDone: Boolean,
+    val stickers: List<String>,
+    val cozyScore: Int
+) {
+    val isFullCozyDay: Boolean get() = cozyScore >= 4
+}
+
+fun buildWeeklyStickerDays(
+    logs: List<DailyHabitLog>,
+    todayMillis: Long = System.currentTimeMillis()
+): List<WeeklyStickerDay> {
+    val keyFmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+    val dayFmt = java.text.SimpleDateFormat("EEE", java.util.Locale.US)
+    val logMap = logs.associateBy { it.dateKey }
+    val todayKey = keyFmt.format(java.util.Date(todayMillis))
+
+    return (6 downTo 0).map { daysAgo ->
+        val cal = java.util.Calendar.getInstance().apply {
+            timeInMillis = todayMillis
+            add(java.util.Calendar.DAY_OF_YEAR, -daysAgo)
+        }
+        val key = keyFmt.format(cal.time)
+        val label = dayFmt.format(cal.time)
+        val log = logMap[key]
+        val water = (log?.waterCompletedCount ?: 0L).toInt().coerceAtLeast(0)
+        val move = (log?.movementCount ?: 0L).toInt().coerceAtLeast(0)
+        val morning = log?.morningRoutineDone == true
+        val bedtime = log?.bedtimeRoutineDone == true
+        val stickers = buildList {
+            if (water > 0) add("💧")
+            if (morning) add("☀️")
+            if (move > 0) add("🏃")
+            if (bedtime) add("🌙")
+        }
+        val score = stickers.size
+        val displayStickers = if (score >= 4) stickers + "🌟" else stickers
+        WeeklyStickerDay(
+            dateKey = key,
+            dayShortLabel = label,
+            isToday = key == todayKey,
+            waterCount = water,
+            movementCount = move,
+            morningDone = morning,
+            bedtimeDone = bedtime,
+            stickers = displayStickers,
+            cozyScore = score
+        )
+    }
+}
+
+// =====================================================================
+// 9. Cozy Room Decorator Game (Offline Starter + Online Firestore Sync)
+// =====================================================================
+
+enum class RoomFurnitureCategory(val label: String, val emoji: String) {
+    SEATING("Seating", "🛋️"),
+    LIGHTING("Lights", "💡"),
+    PLANTS("Plants", "🪴"),
+    WALL_ART("Wall & Windows", "🪟"),
+    COZY_EXTRAS("Cozy Toys", "🧸");
+
+    companion object {
+        fun fromRaw(raw: String?): RoomFurnitureCategory =
+            entries.firstOrNull { it.name == raw } ?: COZY_EXTRAS
+    }
+}
+
+data class RoomFurnitureItem(
+    val id: String = "",
+    val title: String = "Cozy Item",
+    val emoji: String = "🛋️",
+    val category: RoomFurnitureCategory = RoomFurnitureCategory.COZY_EXTRAS,
+    val starCost: Int = 15,
+    val tagline: String = "Makes your buddy's room extra cozy!",
+    val accentHex: Long = 0xFFFFE0B2,
+    val isOfflineStarter: Boolean = true,
+    val recommendedXFraction: Float = 0.24f,
+    val recommendedYFraction: Float = 0.72f
+)
+
+data class PlacedRoomItem(
+    val instanceId: String = "",
+    val itemId: String = "",
+    val xFraction: Float = 0.5f,
+    val yFraction: Float = 0.7f,
+    val zOrder: Int = 1,
+    val flipped: Boolean = false
+) {
+    fun clamped(): PlacedRoomItem = copy(
+        xFraction = xFraction.coerceIn(0.08f, 0.92f),
+        yFraction = yFraction.coerceIn(0.14f, 0.88f),
+        zOrder = zOrder.coerceIn(0, 100)
+    )
+}
+
+const val DEFAULT_STARTER_RUG_ID = "starter_cozy_rug"
+
+enum class RoomViewMode(val label: String, val emoji: String) {
+    VIEW_2D("2D Cozy", "📐"),
+    VIEW_3D("3D Diorama", "🧊");
+
+    companion object {
+        fun fromRaw(raw: String?): RoomViewMode =
+            entries.firstOrNull { it.name == raw } ?: VIEW_3D
+    }
+}
+
+data class CozyRoomState(
+    val ownedItemIds: Set<String> = setOf(DEFAULT_STARTER_RUG_ID),
+    val placedItems: List<PlacedRoomItem> = listOf(
+        PlacedRoomItem(
+            instanceId = "placed_starter_rug",
+            itemId = DEFAULT_STARTER_RUG_ID,
+            xFraction = 0.50f,
+            yFraction = 0.80f,
+            zOrder = 0,
+            flipped = false
+        )
+    ),
+    val wallpaperId: String = "CREAM_PASTEL",
+    val viewMode: RoomViewMode = RoomViewMode.VIEW_3D,
+    val lastSyncedAtMillis: Long = 0L
+) {
+    fun owns(itemId: String): Boolean = itemId in ownedItemIds || itemId == DEFAULT_STARTER_RUG_ID
+    fun isPlaced(itemId: String): Boolean = placedItems.any { it.itemId == itemId }
+}
+
+val offlineStarterRoomCatalog: List<RoomFurnitureItem> = listOf(
+    RoomFurnitureItem(
+        id = DEFAULT_STARTER_RUG_ID,
+        title = "Pastel Heart Rug",
+        emoji = "🧶",
+        category = RoomFurnitureCategory.SEATING,
+        starCost = 0,
+        tagline = "Soft woven starter rug — free for every cozy room!",
+        accentHex = 0xFFFFD8CC,
+        isOfflineStarter = true,
+        recommendedXFraction = 0.50f,
+        recommendedYFraction = 0.80f
+    ),
+    RoomFurnitureItem(
+        id = "starter_beanbag",
+        title = "Cloud Beanbag",
+        emoji = "🛋️",
+        category = RoomFurnitureCategory.SEATING,
+        starCost = 15,
+        tagline = "Fluffy marshmallow chair for reading & naps",
+        accentHex = 0xFFD9ECFF,
+        isOfflineStarter = true,
+        recommendedXFraction = 0.20f,
+        recommendedYFraction = 0.74f
+    ),
+    RoomFurnitureItem(
+        id = "starter_potted_sprout",
+        title = "Sunny Fern Pot",
+        emoji = "🪴",
+        category = RoomFurnitureCategory.PLANTS,
+        starCost = 12,
+        tagline = "Cheerful leafy buddy plant for fresh air",
+        accentHex = 0xFFD4F5DD,
+        isOfflineStarter = true,
+        recommendedXFraction = 0.82f,
+        recommendedYFraction = 0.72f
+    ),
+    RoomFurnitureItem(
+        id = "starter_paper_lantern",
+        title = "Paper Glow Lamp",
+        emoji = "🏮",
+        category = RoomFurnitureCategory.LIGHTING,
+        starCost = 15,
+        tagline = "Warm honey-amber glow for cozy evenings",
+        accentHex = 0xFFFFEAC2,
+        isOfflineStarter = true,
+        recommendedXFraction = 0.80f,
+        recommendedYFraction = 0.24f
+    ),
+    RoomFurnitureItem(
+        id = "starter_rainbow_window",
+        title = "Sunny Window",
+        emoji = "🪟",
+        category = RoomFurnitureCategory.WALL_ART,
+        starCost = 18,
+        tagline = "Bright view of clouds & blue skies",
+        accentHex = 0xFFCBEFFF,
+        isOfflineStarter = true,
+        recommendedXFraction = 0.24f,
+        recommendedYFraction = 0.24f
+    ),
+    RoomFurnitureItem(
+        id = "starter_teddy_plush",
+        title = "Cuddle Bear Plush",
+        emoji = "🧸",
+        category = RoomFurnitureCategory.COZY_EXTRAS,
+        starCost = 14,
+        tagline = "Extra-huggable plushie friend",
+        accentHex = 0xFFFFE0E8,
+        isOfflineStarter = true,
+        recommendedXFraction = 0.26f,
+        recommendedYFraction = 0.80f
+    ),
+    RoomFurnitureItem(
+        id = "starter_storybook_stack",
+        title = "Storybook Stack",
+        emoji = "📚",
+        category = RoomFurnitureCategory.COZY_EXTRAS,
+        starCost = 16,
+        tagline = "Tower of bedtime adventures & sticker books",
+        accentHex = 0xFFE8DDFF,
+        isOfflineStarter = true,
+        recommendedXFraction = 0.76f,
+        recommendedYFraction = 0.80f
+    ),
+    RoomFurnitureItem(
+        id = "starter_pet_pillow",
+        title = "Pet Nap Cushion",
+        emoji = "🛏️",
+        category = RoomFurnitureCategory.SEATING,
+        starCost = 10,
+        tagline = "Comfy floor pillow for tiny pet pals",
+        accentHex = 0xFFFFF1C9,
+        isOfflineStarter = true,
+        recommendedXFraction = 0.74f,
+        recommendedYFraction = 0.76f
+    )
+)
+
+val onlineCloudRoomCatalogDefaults: List<RoomFurnitureItem> = listOf(
+    RoomFurnitureItem(
+        id = "cloud_starry_canopy",
+        title = "Starry Dream Tent",
+        emoji = "⛺",
+        category = RoomFurnitureCategory.SEATING,
+        starCost = 30,
+        tagline = "Cloud-exclusive cozy reading fort with tiny stars",
+        accentHex = 0xFFDDD4FF,
+        isOfflineStarter = false,
+        recommendedXFraction = 0.20f,
+        recommendedYFraction = 0.64f
+    ),
+    RoomFurnitureItem(
+        id = "cloud_fairy_lights",
+        title = "Twinkle Fairy Lights",
+        emoji = "✨",
+        category = RoomFurnitureCategory.LIGHTING,
+        starCost = 22,
+        tagline = "Sparkling garland synced from the Cloud Shop",
+        accentHex = 0xFFFFF4B8,
+        isOfflineStarter = false,
+        recommendedXFraction = 0.50f,
+        recommendedYFraction = 0.16f
+    ),
+    RoomFurnitureItem(
+        id = "cloud_aquarium_bowl",
+        title = "Bubble Fish Bowl",
+        emoji = "🐠",
+        category = RoomFurnitureCategory.COZY_EXTRAS,
+        starCost = 28,
+        tagline = "Playful pastel tank with tiny bubble friends",
+        accentHex = 0xFFC5F2FF,
+        isOfflineStarter = false,
+        recommendedXFraction = 0.82f,
+        recommendedYFraction = 0.56f
+    ),
+    RoomFurnitureItem(
+        id = "cloud_blossom_bonsai",
+        title = "Blossom Bonsai",
+        emoji = "🌸",
+        category = RoomFurnitureCategory.PLANTS,
+        starCost = 25,
+        tagline = "Pink cherry-blossom mini tree in a ceramic pot",
+        accentHex = 0xFFFFDCE8,
+        isOfflineStarter = false,
+        recommendedXFraction = 0.16f,
+        recommendedYFraction = 0.54f
+    ),
+    RoomFurnitureItem(
+        id = "cloud_cozy_fireplace",
+        title = "Warm Hearth Stove",
+        emoji = "🪵",
+        category = RoomFurnitureCategory.LIGHTING,
+        starCost = 35,
+        tagline = "Gentle glowing hearth for rainy story nights",
+        accentHex = 0xFFFFD8BF,
+        isOfflineStarter = false,
+        recommendedXFraction = 0.82f,
+        recommendedYFraction = 0.68f
+    ),
+    RoomFurnitureItem(
+        id = "cloud_music_gramophone",
+        title = "Lullaby Music Box",
+        emoji = "🎵",
+        category = RoomFurnitureCategory.WALL_ART,
+        starCost = 24,
+        tagline = "Plays dreamy notes beside your mascot's shelf",
+        accentHex = 0xFFD9F7E8,
+        isOfflineStarter = false,
+        recommendedXFraction = 0.78f,
+        recommendedYFraction = 0.28f
+    )
+)
+
+fun mergeCozyRoomCatalog(
+    isOnline: Boolean,
+    cachedOnlineItems: List<RoomFurnitureItem>,
+    ownedItemIds: Set<String>
+): List<RoomFurnitureItem> {
+    val onlinePool = if (cachedOnlineItems.isNotEmpty()) cachedOnlineItems else onlineCloudRoomCatalogDefaults
+    val visibleOnline = if (isOnline) {
+        onlinePool
+    } else {
+        onlinePool.filter { it.id in ownedItemIds || it in cachedOnlineItems }
+    }
+    return (offlineStarterRoomCatalog + visibleOnline).distinctBy { it.id }
+}
+
+fun buyOrPlaceRoomFurniture(
+    item: RoomFurnitureItem,
+    roomState: CozyRoomState,
+    rewards: StarRewardsState,
+    nowMillis: Long = System.currentTimeMillis()
+): Pair<Pair<CozyRoomState, StarRewardsState>, Boolean> {
+    val alreadyOwned = roomState.owns(item.id)
+    val updatedRewards = if (alreadyOwned) {
+        rewards
+    } else {
+        if (rewards.starBalance < item.starCost) {
+            return (roomState to rewards) to false
+        }
+        val entry = StarHistoryEntry(
+            id = "room_${item.id}_$nowMillis",
+            title = "Cozy Room: ${item.title}",
+            emoji = item.emoji,
+            deltaStars = -item.starCost,
+            timestampMillis = nowMillis
+        )
+        rewards.copy(
+            starBalance = (rewards.starBalance - item.starCost).coerceAtLeast(0),
+            history = (listOf(entry) + rewards.history).take(40)
+        )
+    }
+
+    val nextOwned = roomState.ownedItemIds + item.id
+    val nextPlaced = if (roomState.isPlaced(item.id)) {
+        roomState.placedItems
+    } else {
+        val nextZ = (roomState.placedItems.maxOfOrNull { it.zOrder } ?: 0) + 1
+        val newPlacement = PlacedRoomItem(
+            instanceId = "placed_${item.id}_$nowMillis",
+            itemId = item.id,
+            xFraction = item.recommendedXFraction,
+            yFraction = item.recommendedYFraction,
+            zOrder = nextZ,
+            flipped = false
+        ).clamped()
+        (roomState.placedItems + newPlacement).take(28)
+    }
+
+    return (roomState.copy(ownedItemIds = nextOwned, placedItems = nextPlaced) to updatedRewards) to true
+}
+
+fun movePlacedRoomFurniture(
+    roomState: CozyRoomState,
+    instanceId: String,
+    xFraction: Float,
+    yFraction: Float
+): CozyRoomState {
+    val updated = roomState.placedItems.map { item ->
+        if (item.instanceId == instanceId) {
+            item.copy(xFraction = xFraction, yFraction = yFraction).clamped()
+        } else {
+            item
+        }
+    }
+    return roomState.copy(placedItems = updated)
+}
+
+fun bringPlacedFurnitureToFront(roomState: CozyRoomState, instanceId: String): CozyRoomState {
+    val maxZ = roomState.placedItems.maxOfOrNull { it.zOrder } ?: 0
+    val updated = roomState.placedItems.map { item ->
+        if (item.instanceId == instanceId) item.copy(zOrder = (maxZ + 1).coerceAtMost(100)) else item
+    }
+    return roomState.copy(placedItems = updated)
+}
+
+fun togglePlacedFurnitureFlip(roomState: CozyRoomState, instanceId: String): CozyRoomState {
+    val updated = roomState.placedItems.map { item ->
+        if (item.instanceId == instanceId) item.copy(flipped = !item.flipped) else item
+    }
+    return roomState.copy(placedItems = updated)
+}
+
+fun stowPlacedFurniture(roomState: CozyRoomState, instanceId: String): CozyRoomState {
+    return roomState.copy(
+        placedItems = roomState.placedItems.filterNot { it.instanceId == instanceId }
+    )
+}
+
+// =====================================================================
+// 10. Balanced Anti-Cheat Engine (Monotonic Clock + Cooldown + Daily Cap)
+// =====================================================================
+
+const val QUICK_WATER_COOLDOWN_MS = 20L * 60_000L
+const val QUICK_MOVE_COOLDOWN_MS = 20L * 60_000L
+const val MAX_DAILY_QUICK_CLAIMS_PER_HABIT = 8
+const val HABIT_CLOCK_TAMPER_COOLDOWN_MS = 10L * 60_000L
+
+enum class QuickHabitKind(val label: String, val emoji: String, val cooldownMs: Long) {
+    WATER("Quick Sip", "💧", QUICK_WATER_COOLDOWN_MS),
+    MOVEMENT("Move Break", "🏃", QUICK_MOVE_COOLDOWN_MS)
+}
+
+data class HabitIntegrityState(
+    val lastDateKey: String = "",
+    val lastWallMillis: Long = 0L,
+    val lastElapsedMs: Long = 0L,
+    val clockTamperPauseUntilElapsedMs: Long = 0L,
+    val clockTamperReason: String = "",
+    val quickWaterLastElapsedMs: Long = -QUICK_WATER_COOLDOWN_MS,
+    val quickWaterTodayCount: Int = 0,
+    val quickMoveLastElapsedMs: Long = -QUICK_MOVE_COOLDOWN_MS,
+    val quickMoveTodayCount: Int = 0
+)
+
+data class HabitClockIntegrityEval(
+    val tamperDetectedNow: Boolean,
+    val isPaused: Boolean,
+    val remainingPauseMillis: Long,
+    val reason: String,
+    val updatedState: HabitIntegrityState
+)
+
+data class QuickHabitClaimResult(
+    val allowed: Boolean,
+    val cooldownRemainingMillis: Long,
+    val dailyCapReached: Boolean,
+    val clockTamperDetected: Boolean,
+    val reason: String,
+    val updatedState: HabitIntegrityState
+)
+
+private fun normalizeIntegrityDay(
+    state: HabitIntegrityState,
+    todayKey: String,
+    nowElapsedMs: Long
+): HabitIntegrityState {
+    val resetReboots = if (nowElapsedMs < state.lastElapsedMs) {
+        state.copy(
+            clockTamperPauseUntilElapsedMs = 0L,
+            quickWaterLastElapsedMs = -QUICK_WATER_COOLDOWN_MS,
+            quickMoveLastElapsedMs = -QUICK_MOVE_COOLDOWN_MS
+        )
+    } else {
+        state
+    }
+    return if (resetReboots.lastDateKey != todayKey) {
+        resetReboots.copy(
+            lastDateKey = todayKey,
+            quickWaterTodayCount = 0,
+            quickMoveTodayCount = 0
+        )
+    } else {
+        resetReboots
+    }
+}
+
+fun evaluateHabitClockIntegrity(
+    state: HabitIntegrityState,
+    nowWallMillis: Long,
+    nowElapsedMs: Long,
+    isAutoTimeEnabled: Boolean,
+    todayKey: String
+): HabitClockIntegrityEval {
+    val dayNorm = normalizeIntegrityDay(state, todayKey, nowElapsedMs)
+    var tamperDetectedNow = false
+    var reason = ""
+
+    if (state.lastWallMillis > 0L) {
+        if (nowElapsedMs >= state.lastElapsedMs) {
+            val wallDelta = nowWallMillis - state.lastWallMillis
+            val elapsedDelta = nowElapsedMs - state.lastElapsedMs
+            val driftMs = kotlin.math.abs(wallDelta - elapsedDelta)
+            val toleranceMs = if (isAutoTimeEnabled) 15L * 60_000L else 120_000L
+            if (driftMs > toleranceMs) {
+                tamperDetectedNow = true
+                reason = "Phone clock jumped unexpectedly while tracking habits. Pausing star rewards for 10 min."
+            }
+        } else if (nowWallMillis + 120_000L < state.lastWallMillis) {
+            tamperDetectedNow = true
+            reason = "Phone clock moved backward after restart. Pausing quick rewards for 10 min."
+        }
+    }
+
+    val nextPauseUntil = if (tamperDetectedNow) {
+        nowElapsedMs + HABIT_CLOCK_TAMPER_COOLDOWN_MS
+    } else {
+        dayNorm.clockTamperPauseUntilElapsedMs
+    }
+    val remainingPause = (nextPauseUntil - nowElapsedMs).coerceAtLeast(0L)
+    val isPaused = remainingPause > 0L
+    val activeReason = when {
+        tamperDetectedNow -> reason
+        isPaused && dayNorm.clockTamperReason.isNotBlank() -> dayNorm.clockTamperReason
+        isPaused -> "Quick habit rewards paused briefly after a clock jump."
+        else -> ""
+    }
+
+    val updated = dayNorm.copy(
+        lastWallMillis = nowWallMillis,
+        lastElapsedMs = nowElapsedMs,
+        clockTamperPauseUntilElapsedMs = if (isPaused) nextPauseUntil else 0L,
+        clockTamperReason = activeReason
+    )
+
+    return HabitClockIntegrityEval(
+        tamperDetectedNow = tamperDetectedNow,
+        isPaused = isPaused,
+        remainingPauseMillis = remainingPause,
+        reason = activeReason,
+        updatedState = updated
+    )
+}
+
+fun remainingQuickCooldownMillis(
+    state: HabitIntegrityState,
+    kind: QuickHabitKind,
+    nowElapsedMs: Long,
+    todayKey: String
+): Long {
+    val norm = normalizeIntegrityDay(state, todayKey, nowElapsedMs)
+    val tamperPause = (norm.clockTamperPauseUntilElapsedMs - nowElapsedMs).coerceAtLeast(0L)
+    val lastClaim = when (kind) {
+        QuickHabitKind.WATER -> norm.quickWaterLastElapsedMs
+        QuickHabitKind.MOVEMENT -> norm.quickMoveLastElapsedMs
+    }
+    val habitCooldown = if (lastClaim >= 0L) {
+        (lastClaim + kind.cooldownMs - nowElapsedMs).coerceAtLeast(0L)
+    } else {
+        0L
+    }
+    return maxOf(tamperPause, habitCooldown)
+}
+
+fun formatShortCooldown(millis: Long): String {
+    val totalSecs = ((millis + 999L) / 1000L).coerceAtLeast(0L)
+    val mins = totalSecs / 60L
+    val secs = totalSecs % 60L
+    return if (mins > 0L) "${mins}m" else "${secs}s"
+}
+
+fun evaluateQuickHabitClaim(
+    state: HabitIntegrityState,
+    kind: QuickHabitKind,
+    nowWallMillis: Long,
+    nowElapsedMs: Long,
+    isAutoTimeEnabled: Boolean,
+    todayKey: String
+): QuickHabitClaimResult {
+    val integrity = evaluateHabitClockIntegrity(
+        state = state,
+        nowWallMillis = nowWallMillis,
+        nowElapsedMs = nowElapsedMs,
+        isAutoTimeEnabled = isAutoTimeEnabled,
+        todayKey = todayKey
+    )
+    val checked = integrity.updatedState
+    if (integrity.isPaused) {
+        return QuickHabitClaimResult(
+            allowed = false,
+            cooldownRemainingMillis = integrity.remainingPauseMillis,
+            dailyCapReached = false,
+            clockTamperDetected = integrity.tamperDetectedNow,
+            reason = integrity.reason,
+            updatedState = checked
+        )
+    }
+
+    val currentCount = when (kind) {
+        QuickHabitKind.WATER -> checked.quickWaterTodayCount
+        QuickHabitKind.MOVEMENT -> checked.quickMoveTodayCount
+    }
+    if (currentCount >= MAX_DAILY_QUICK_CLAIMS_PER_HABIT) {
+        return QuickHabitClaimResult(
+            allowed = false,
+            cooldownRemainingMillis = 0L,
+            dailyCapReached = true,
+            clockTamperDetected = false,
+            reason = "You already hit today's ${MAX_DAILY_QUICK_CLAIMS_PER_HABIT}x ${kind.label} bonus cap! Try routines or camera check-ins 🌟",
+            updatedState = checked
+        )
+    }
+
+    val cooldownLeft = remainingQuickCooldownMillis(checked, kind, nowElapsedMs, todayKey)
+    if (cooldownLeft > 0L) {
+        return QuickHabitClaimResult(
+            allowed = false,
+            cooldownRemainingMillis = cooldownLeft,
+            dailyCapReached = false,
+            clockTamperDetected = false,
+            reason = "Wait ${formatShortCooldown(cooldownLeft)} before your next quick ${kind.label} ${kind.emoji} — healthy habits take steady spacing!",
+            updatedState = checked
+        )
+    }
+
+    val nextState = when (kind) {
+        QuickHabitKind.WATER -> checked.copy(
+            quickWaterLastElapsedMs = nowElapsedMs,
+            quickWaterTodayCount = currentCount + 1
+        )
+        QuickHabitKind.MOVEMENT -> checked.copy(
+            quickMoveLastElapsedMs = nowElapsedMs,
+            quickMoveTodayCount = currentCount + 1
+        )
+    }
+    return QuickHabitClaimResult(
+        allowed = true,
+        cooldownRemainingMillis = 0L,
+        dailyCapReached = false,
+        clockTamperDetected = false,
+        reason = "",
+        updatedState = nextState
+    )
+}
+
+
+
+
+
 
 
 

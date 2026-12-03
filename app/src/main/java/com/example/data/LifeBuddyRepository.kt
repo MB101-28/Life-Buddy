@@ -3,10 +3,17 @@ package com.example.data
 import android.content.Context
 import com.example.R
 import com.example.model.AchievementBadge
+import com.example.model.CozyRoomState
+import com.example.model.DEFAULT_STARTER_RUG_ID
 import com.example.model.DailyHabitLog
+import com.example.model.PlacedRoomItem
+import com.example.model.RoomFurnitureCategory
+import com.example.model.RoomFurnitureItem
+import com.example.model.RoomViewMode
 import com.example.model.RoutineTask
 import com.example.model.ScheduleItem
 import com.example.model.UserProfile
+import com.example.model.onlineCloudRoomCatalogDefaults
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -521,12 +528,155 @@ class LifeBuddyRepository(
             deleteSubcollection(uid, "routines")
             deleteSubcollection(uid, "habitLogs")
             deleteSubcollection(uid, "achievements")
+            deleteSubcollection(uid, "cozyRoom")
             userDoc(uid).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchOnlineRoomCatalog(): Result<List<RoomFurnitureItem>> {
+        val path = "roomCatalog"
+        return try {
+            requireUserId()
+            val snap = db.collection("roomCatalog").get().await()
+            val remoteItems = snap.documents.mapNotNull { doc ->
+                val data = doc.data ?: return@mapNotNull null
+                val title = (data["title"] as? String)?.take(60)?.ifBlank { null } ?: return@mapNotNull null
+                val emoji = (data["emoji"] as? String)?.take(16)?.ifBlank { "🛋️" } ?: "🛋️"
+                val category = RoomFurnitureCategory.fromRaw(data["category"] as? String)
+                val starCost = (data["starCost"] as? Number)?.toInt()?.coerceIn(0, 500) ?: 20
+                val tagline = (data["tagline"] as? String)?.take(140) ?: "Cloud cozy item"
+                val accentHex = (data["accentHex"] as? Number)?.toLong() ?: 0xFFFFE0B2
+                val isStarter = (data["isOfflineStarter"] as? Boolean) ?: false
+                val recX = (data["recommendedXFraction"] as? Number)?.toFloat()?.coerceIn(0.08f, 0.92f) ?: 0.28f
+                val recY = (data["recommendedYFraction"] as? Number)?.toFloat()?.coerceIn(0.14f, 0.88f) ?: 0.70f
+                RoomFurnitureItem(
+                    id = sanitizeId(doc.id),
+                    title = title,
+                    emoji = emoji,
+                    category = category,
+                    starCost = starCost,
+                    tagline = tagline,
+                    accentHex = accentHex,
+                    isOfflineStarter = isStarter,
+                    recommendedXFraction = recX,
+                    recommendedYFraction = recY
+                )
+            }
+            val merged = (remoteItems + onlineCloudRoomCatalogDefaults).distinctBy { it.id }
+            Result.success(merged)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeCozyRoom(userId: String): Flow<CozyRoomState?> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Signed-in user mismatch" }
+        val path = "users/$uid/cozyRoom/main"
+        emitAll(
+            userDoc(uid).collection("cozyRoom").document("main").snapshots()
+                .map { snap ->
+                    if (!snap.exists()) return@map null
+                    val ownedRaw = (snap.get("ownedItemIds") as? List<*>)
+                        ?.mapNotNull { it as? String }
+                        ?.filter { it.isNotBlank() }
+                        ?.toSet()
+                        ?: emptySet()
+                    val placedRaw = (snap.get("placedItems") as? List<*>)
+                        ?.mapIndexedNotNull { idx, raw ->
+                            val map = raw as? Map<*, *> ?: return@mapIndexedNotNull null
+                            val itemId = (map["itemId"] as? String)?.take(64)?.ifBlank { null } ?: return@mapIndexedNotNull null
+                            PlacedRoomItem(
+                                instanceId = (map["instanceId"] as? String)?.take(80)?.ifBlank { "placed_${itemId}_$idx" }
+                                    ?: "placed_${itemId}_$idx",
+                                itemId = itemId,
+                                xFraction = (map["xFraction"] as? Number)?.toFloat() ?: 0.5f,
+                                yFraction = (map["yFraction"] as? Number)?.toFloat() ?: 0.72f,
+                                zOrder = (map["zOrder"] as? Number)?.toInt() ?: (idx + 1),
+                                flipped = (map["flipped"] as? Boolean) ?: false
+                            ).clamped()
+                        }
+                        ?: emptyList()
+                    val wallpaper = (snap.getString("wallpaperId") ?: "CREAM_PASTEL").ifBlank { "CREAM_PASTEL" }
+                    val viewMode = RoomViewMode.fromRaw(snap.getString("viewMode"))
+                    val updatedMillis = snap.getTimestamp(
+                        "updatedAt",
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )?.toDate()?.time ?: System.currentTimeMillis()
+                    CozyRoomState(
+                        ownedItemIds = ownedRaw + DEFAULT_STARTER_RUG_ID,
+                        placedItems = placedRaw,
+                        wallpaperId = wallpaper,
+                        viewMode = viewMode,
+                        lastSyncedAtMillis = updatedMillis
+                    )
+                }
+                .catch { error ->
+                    handleFlowError(error, OperationType.GET, path, uid)
+                }
+        )
+    }
+
+    suspend fun saveCozyRoomState(state: CozyRoomState): Result<Unit> {
+        val path = "users/${auth.currentUser?.uid}/cozyRoom/main"
+        return try {
+            val uid = requireUserId()
+            val ref = userDoc(uid).collection("cozyRoom").document("main")
+            val snap = ref.get().await()
+            val ownedList = (state.ownedItemIds + DEFAULT_STARTER_RUG_ID)
+                .map { sanitizeId(it) }
+                .distinct()
+                .take(40)
+            val placedList = state.placedItems.take(30).map { placed ->
+                val safePlaced = placed.clamped()
+                mapOf(
+                    "instanceId" to sanitizeId(safePlaced.instanceId).take(80),
+                    "itemId" to sanitizeId(safePlaced.itemId).take(64),
+                    "xFraction" to safePlaced.xFraction.toDouble(),
+                    "yFraction" to safePlaced.yFraction.toDouble(),
+                    "zOrder" to safePlaced.zOrder.toLong(),
+                    "flipped" to safePlaced.flipped
+                )
+            }
+            val safeWallpaper = state.wallpaperId.take(40).ifBlank { "CREAM_PASTEL" }
+            val safeViewMode = state.viewMode.name
+            if (!snap.exists()) {
+                ref.set(
+                    mapOf(
+                        "userId" to uid,
+                        "ownedItemIds" to ownedList,
+                        "placedItems" to placedList,
+                        "wallpaperId" to safeWallpaper,
+                        "viewMode" to safeViewMode,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                ref.update(
+                    mapOf(
+                        "ownedItemIds" to ownedList,
+                        "placedItems" to placedList,
+                        "wallpaperId" to safeWallpaper,
+                        "viewMode" to safeViewMode,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }

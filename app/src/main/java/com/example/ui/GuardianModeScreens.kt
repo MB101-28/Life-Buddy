@@ -53,11 +53,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.model.AchievementBadge
+import com.example.model.BuddyRewardItem
 import com.example.model.CheckInPhotoRecord
 import com.example.model.DEFAULT_SLEEP_LOCK_DURATION_HOURS
 import com.example.model.DEFAULT_SLEEP_LOCK_START_HOUR
 import com.example.model.DEFAULT_SLEEP_LOCK_START_MINUTE
 import com.example.model.DailyScreenTimeState
+import com.example.model.FamilyLeaderboardEntry
+import com.example.model.FamilyRegistry
+import com.example.model.HabitLockdownConfig
+import com.example.model.HabitLockdownState
 import com.example.model.MAX_DAILY_SCREEN_TIME_MINUTES
 import com.example.model.MAX_SLEEP_LOCK_DURATION_HOURS
 import com.example.model.MIN_SLEEP_LOCK_DURATION_HOURS
@@ -68,8 +73,11 @@ import com.example.model.ScheduleItem
 import com.example.model.ScheduleType
 import com.example.model.SleepLockConfig
 import com.example.model.SoundType
+import com.example.model.StarRewardsState
 import com.example.model.SystemHealthSnapshot
+import com.example.model.TamperEvent
 import com.example.model.UserProfile
+import com.example.model.WeeklyWellnessReport
 import com.example.model.evaluateSleepLockWindow
 import com.example.model.formatClockTime
 import com.example.model.formatMinutesAsHoursAndMinutes
@@ -151,11 +159,30 @@ fun GuardianDashboardScreen(
     systemHealth: SystemHealthSnapshot,
     screenTime: DailyScreenTimeState,
     sleepLockConfig: SleepLockConfig = SleepLockConfig(),
+    weeklyReport: WeeklyWellnessReport = WeeklyWellnessReport(0, 0, 0, 0, 0, 0, 0, 0),
+    tamperEvents: List<TamperEvent> = emptyList(),
+    starRewardsState: StarRewardsState = StarRewardsState(),
+    familyRegistry: FamilyRegistry = FamilyRegistry(),
+    familyLeaderboard: List<FamilyLeaderboardEntry> = emptyList(),
+    habitLockdownConfig: HabitLockdownConfig = HabitLockdownConfig(),
+    habitLockdownState: HabitLockdownState = HabitLockdownState(),
+    allowMobileDataForAi: Boolean = false,
+    onSetAllowMobileDataForAi: (Boolean) -> Unit = {},
     onLivePreviewProfile: (UserProfile?) -> Unit,
     onSaveProfile: (UserProfile) -> Unit,
     onUpdateScreenTimeLimit: (Int) -> Unit,
     onUpdateSleepLockConfig: (SleepLockConfig) -> Unit = {},
     onRearmSleepLockTonight: () -> Unit = {},
+    onClearTamperEvents: () -> Unit = {},
+    onSaveRewardItem: (BuddyRewardItem) -> Unit = {},
+    onDeleteRewardItem: (String) -> Unit = {},
+    onSwitchKid: (String) -> Unit = {},
+    onAddKid: (String, String) -> Unit = { _, _ -> },
+    onDeleteKid: (String) -> Unit = {},
+    onSaveHabitLockdownConfig: (HabitLockdownConfig) -> Unit = {},
+    onConnectGmailAutoSend: () -> Unit = {},
+    onTriggerMissedHabitTest: () -> Unit = {},
+    onUnlockHabitLockdown: () -> Unit = {},
     onSaveSchedule: (ScheduleItem) -> Unit,
     onDeleteSchedule: (String) -> Unit,
     onSaveRoutine: (RoutineTask) -> Unit,
@@ -180,7 +207,7 @@ fun GuardianDashboardScreen(
     }
 
     var sectionTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("⏰ Schedules", "✅ Routines", "🎨 Customize", "🔒 Privacy", "🩺 Health")
+    val tabs = listOf("⏰ Schedules", "✅ Routines", "🎨 Customize", "🔒 Privacy", "🩺 Health", "📊 Digest")
 
     Scaffold(
         topBar = {
@@ -266,6 +293,8 @@ fun GuardianDashboardScreen(
                 3 -> GuardianPrivacyPhotosTab(
                     profile = profile,
                     photos = localPhotos,
+                    allowMobileDataForAi = allowMobileDataForAi,
+                    onSetAllowMobileDataForAi = onSetAllowMobileDataForAi,
                     onSaveProfile = onSaveProfile,
                     onApprovePhoto = onApprovePhoto,
                     onDeletePhoto = onDeletePhoto,
@@ -275,7 +304,7 @@ fun GuardianDashboardScreen(
                         .widthIn(max = 680.dp)
                         .fillMaxSize()
                 )
-                else -> GuardianHealthAndBackupTab(
+                4 -> GuardianHealthAndBackupTab(
                     health = systemHealth,
                     isGuestMode = isGuestMode,
                     onRefreshHealth = onRefreshHealth,
@@ -284,6 +313,28 @@ fun GuardianDashboardScreen(
                     onResetCategory = onResetCategory,
                     onDeleteAllData = onDeleteAllData,
                     onSignOut = onSignOut,
+                    modifier = Modifier
+                        .widthIn(max = 680.dp)
+                        .fillMaxSize()
+                )
+                else -> GuardianReportsAndRewardsTab(
+                    report = weeklyReport,
+                    tamperEvents = tamperEvents,
+                    starRewardsState = starRewardsState,
+                    familyRegistry = familyRegistry,
+                    familyLeaderboard = familyLeaderboard,
+                    habitLockdownConfig = habitLockdownConfig,
+                    habitLockdownState = habitLockdownState,
+                    onClearTamperEvents = onClearTamperEvents,
+                    onSaveRewardItem = onSaveRewardItem,
+                    onDeleteRewardItem = onDeleteRewardItem,
+                    onSwitchKid = onSwitchKid,
+                    onAddKid = onAddKid,
+                    onDeleteKid = onDeleteKid,
+                    onSaveHabitLockdownConfig = onSaveHabitLockdownConfig,
+                    onConnectGmailAutoSend = onConnectGmailAutoSend,
+                    onTriggerMissedHabitTest = onTriggerMissedHabitTest,
+                    onUnlockHabitLockdown = onUnlockHabitLockdown,
                     modifier = Modifier
                         .widthIn(max = 680.dp)
                         .fillMaxSize()
