@@ -7,6 +7,7 @@ import com.example.ai.OfflineBuddyIntelligence
 import com.example.ai.WaterClipFingerprint
 import com.example.ai.WaterVideoFingerprintEngine
 import com.example.background.AlarmScheduler
+import com.example.data.ConnectivityTier
 import com.example.data.LocalPreferencesStore
 import com.example.gl3d.GlCozyModels
 import com.example.gl3d.GlMath
@@ -14,6 +15,8 @@ import com.example.gl3d.GlMesh
 import com.example.gl3d.GlMeshLibrary
 import com.example.gl3d.GlPrimitive
 import com.example.model.ACTIVITY_RESET_REQUIRED_SECONDS
+import com.example.model.AiGenerated3dProp
+import com.example.model.AiSculptedPartSpec
 import com.example.model.AgeGroup
 import com.example.model.BEDTIME_WARNING_MINUTES_BEFORE
 import com.example.model.BuddyRewardItem
@@ -27,9 +30,12 @@ import com.example.model.HabitLockdownConfig
 import com.example.model.HabitLockdownState
 import com.example.model.MAX_DAILY_QUICK_CLAIMS_PER_HABIT
 import com.example.model.MAX_DAILY_SCREEN_TIME_MINUTES
+import com.example.model.Mascot3dMaterialFinish
+import com.example.model.Mascot3dQualityTier
 import com.example.model.MascotAccessory
 import com.example.model.MascotBondState
 import com.example.model.MascotConfig
+import com.example.model.resolveMascot3dQualityTier
 import com.example.model.MascotExpression
 import com.example.model.MascotHabitat
 import com.example.model.MascotInventory
@@ -1424,6 +1430,75 @@ class LifeBuddyDomainTest {
         assertTrue(GlCozyModels.buildRoomShellParts("STARRY_LILAC").size >= 8)
         assertTrue(GlCozyModels.buildFurnitureParts("cloud_cozy_fireplace", flipped = false, timeSec = 2f).size >= 4)
         assertTrue(GlCozyModels.buildFurnitureParts("starter_cozy_rug", flipped = true, timeSec = 0f).size >= 2)
+    }
+
+    @Test
+    fun `ultra-hd 3d auto-switches by wifi vs offline and generates higher-poly uv geometry and sculpted mascots`() {
+        // 1. Quality auto-switch strictly enables Ultra-HD on Wi-Fi and Low-Poly offline/cellular
+        assertEquals(Mascot3dQualityTier.ULTRA_HD_CLOUD, resolveMascot3dQualityTier(ConnectivityTier.WIFI_CONNECTED))
+        assertEquals(Mascot3dQualityTier.LOW_POLY_OFFLINE, resolveMascot3dQualityTier(ConnectivityTier.CELLULAR_DATA))
+        assertEquals(Mascot3dQualityTier.LOW_POLY_OFFLINE, resolveMascot3dQualityTier(ConnectivityTier.OFFLINE))
+
+        // 2. All 7 primitives (including CAPSULE) have 8-float UV stride and higher polygon density in Ultra-HD
+        assertEquals(8, GlMesh.FLOATS_PER_VERTEX)
+        for (primitive in GlPrimitive.entries) {
+            val (lowVerts, lowInds) = GlMeshLibrary.buildUnitMeshArrays(primitive, highDetail = false)
+            val (hdVerts, hdInds) = GlMeshLibrary.buildUnitMeshArrays(primitive, highDetail = true)
+            assertTrue(lowVerts.size % GlMesh.FLOATS_PER_VERTEX == 0)
+            assertTrue(hdVerts.size % GlMesh.FLOATS_PER_VERTEX == 0)
+            assertTrue("Expected higher HD triangle count for $primitive", hdInds.size > lowInds.size)
+            val maxHdIdx = hdVerts.size / GlMesh.FLOATS_PER_VERTEX - 1
+            assertTrue(hdInds.all { it.toInt() in 0..maxHdIdx })
+        }
+
+        // 3. Every species builds Ultra-HD sculpted parts, animated blink, particles, and optional AI composite prop
+        val sampleProp = AiGenerated3dProp(
+            id = "prop_test",
+            prompt = "Glow Mushroom",
+            title = "Glow Mushroom",
+            finish = Mascot3dMaterialFinish.STARRY_CRYSTAL,
+            parts = listOf(
+                AiSculptedPartSpec("CYLINDER", 0f, 0.2f, 0f, 0.25f, 0.4f, 0.25f, colorHex = 0xFFFFF1E0L),
+                AiSculptedPartSpec("SPHERE", 0f, 0.5f, 0f, 0.55f, 0.35f, 0.55f, colorHex = 0xFFFF7A90L, emissive = 0.4f)
+            ),
+            texturePath = "/tmp/fake_tex.png"
+        )
+        for (species in MascotSpecies.entries) {
+            val cfg = MascotConfig(
+                species = species,
+                outfit = MascotOutfit.HERO_CAPE,
+                accessory = MascotAccessory.WIZARD_HAT,
+                petPal = MascotPetPal.GLOW_FIREFLY,
+                roomEffect = MascotRoomEffect.FLOATING_SPARKLES
+            )
+            val openEyeParts = GlCozyModels.buildMascotHdParts(
+                config = cfg,
+                mood = MascotMood.THRIVING,
+                petBounce01 = 0f,
+                timeSec = 1.0f,
+                finish = Mascot3dMaterialFinish.STARRY_CRYSTAL,
+                aiProp = sampleProp
+            )
+            val blinkParts = GlCozyModels.buildMascotHdParts(
+                config = cfg,
+                mood = MascotMood.CHEERFUL,
+                petBounce01 = 0f,
+                timeSec = 3.35f,
+                finish = Mascot3dMaterialFinish.PLUSH_FUR,
+                aiProp = null
+            )
+            assertTrue("Expected rich Ultra-HD parts for $species", openEyeParts.size >= 30)
+            assertTrue(openEyeParts.any { it.useTexture })
+            assertTrue(blinkParts.size >= 28)
+        }
+        val pedestal = GlCozyModels.buildMascotHdPedestalParts(
+            finish = Mascot3dMaterialFinish.WARM_WOOD,
+            hasTexture = true,
+            habitat = MascotHabitat.STARRY_CAMP,
+            timeSec = 0.5f
+        )
+        assertTrue(pedestal.size >= 4)
+        assertTrue(pedestal.any { it.useTexture })
     }
 }
 

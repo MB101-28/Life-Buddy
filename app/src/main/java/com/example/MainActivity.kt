@@ -395,6 +395,12 @@ private fun AuthenticatedLifeBuddyShell(
     val audioTranscribeState by buddyAiVm.audioTranscribeState.collectAsStateWithLifecycle()
     val artworkStudioState by buddyAiVm.artworkStudioState.collectAsStateWithLifecycle()
     val docHelperState by buddyAiVm.docHelperState.collectAsStateWithLifecycle()
+    val aiSculptState by buddyAiVm.aiSculptState.collectAsStateWithLifecycle()
+    val activeAi3dProp by buddyAiVm.activeAi3dProp.collectAsStateWithLifecycle()
+    val selected3dFinish by buddyAiVm.selected3dFinish.collectAsStateWithLifecycle()
+    val aiSculptState by buddyAiVm.aiSculptState.collectAsStateWithLifecycle()
+    val activeAi3dProp by buddyAiVm.activeAi3dProp.collectAsStateWithLifecycle()
+    val selected3dFinish by buddyAiVm.selected3dFinish.collectAsStateWithLifecycle()
 
     val gmailConsentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -1072,6 +1078,9 @@ private fun AuthenticatedLifeBuddyShell(
                                         audioTranscribeState = audioTranscribeState,
                                         artworkStudioState = artworkStudioState,
                                         docHelperState = docHelperState,
+                                        aiSculptState = aiSculptState,
+                                        activeAi3dProp = activeAi3dProp,
+                                        selected3dFinish = selected3dFinish,
                                         onSaveMascot = { updated -> lifeBuddyVm.saveMascotConfig(updated) },
                                         onRefreshMascotUpdate = {
                                             buddyAiVm.generateMascotUpdate(
@@ -1148,6 +1157,12 @@ private fun AuthenticatedLifeBuddyShell(
                                             )
                                         },
                                         onResetMascotImageGen = { buddyAiVm.resetMascotImageGenState() },
+                                        onSelect3dFinish = { buddyAiVm.setSelected3dFinish(it) },
+                                        onSculpt3dProp = { prompt, finish, includeTex ->
+                                            buddyAiVm.sculptAi3dPropAndTexture(prompt, finish, includeTex)
+                                        },
+                                        onClearAi3dProp = { buddyAiVm.clearActiveAi3dProp() },
+                                        onResetAiSculptState = { buddyAiVm.resetAiSculptState() },
                                         onSendChat = { msg -> buddyAiVm.sendMessage(msg, activeProfile.childName) },
                                         onSendChatWithSearch = { msg, useSearch ->
                                             buddyAiVm.sendMessage(msg, activeProfile.childName, useGoogleSearch = useSearch)

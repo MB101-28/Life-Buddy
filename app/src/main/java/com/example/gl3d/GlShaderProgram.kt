@@ -4,7 +4,7 @@ import android.opengl.GLES20
 import android.util.Log
 
 /**
- * Compact ES 2.0 stylized Blinn-Phong + warm hemisphere ambient + soft rim highlight shader.
+ * Compact ES 2.0 PBR-lite Blinn-Phong + Fresnel metallic + procedural micro-pattern + optional 2D texture shader.
  */
 class GlShaderProgram {
 
@@ -12,6 +12,7 @@ class GlShaderProgram {
 
     private var aPositionLoc: Int = -1
     private var aNormalLoc: Int = -1
+    private var aTexCoordLoc: Int = -1
     private var uMvpMatrixLoc: Int = -1
     private var uModelMatrixLoc: Int = -1
     private var uNormalMatrixLoc: Int = -1
@@ -20,6 +21,12 @@ class GlShaderProgram {
     private var uHighlightLoc: Int = -1
     private var uAlphaLoc: Int = -1
     private var uCameraPosLoc: Int = -1
+    private var uRoughnessLoc: Int = -1
+    private var uMetallicLoc: Int = -1
+    private var uPatternModeLoc: Int = -1
+    private var uHasTextureLoc: Int = -1
+    private var uTextureLoc: Int = -1
+    private var uTimeSecLoc: Int = -1
 
     fun compile() {
         val vs = loadShader(GLES20.GL_VERTEX_SHADER, VERTEX_SHADER)
@@ -39,6 +46,7 @@ class GlShaderProgram {
 
         aPositionLoc = GLES20.glGetAttribLocation(programId, "aPosition")
         aNormalLoc = GLES20.glGetAttribLocation(programId, "aNormal")
+        aTexCoordLoc = GLES20.glGetAttribLocation(programId, "aTexCoord")
         uMvpMatrixLoc = GLES20.glGetUniformLocation(programId, "uMvpMatrix")
         uModelMatrixLoc = GLES20.glGetUniformLocation(programId, "uModelMatrix")
         uNormalMatrixLoc = GLES20.glGetUniformLocation(programId, "uNormalMatrix")
@@ -47,12 +55,19 @@ class GlShaderProgram {
         uHighlightLoc = GLES20.glGetUniformLocation(programId, "uHighlight")
         uAlphaLoc = GLES20.glGetUniformLocation(programId, "uAlpha")
         uCameraPosLoc = GLES20.glGetUniformLocation(programId, "uCameraPos")
+        uRoughnessLoc = GLES20.glGetUniformLocation(programId, "uRoughness")
+        uMetallicLoc = GLES20.glGetUniformLocation(programId, "uMetallic")
+        uPatternModeLoc = GLES20.glGetUniformLocation(programId, "uPatternMode")
+        uHasTextureLoc = GLES20.glGetUniformLocation(programId, "uHasTexture")
+        uTextureLoc = GLES20.glGetUniformLocation(programId, "uTexture")
+        uTimeSecLoc = GLES20.glGetUniformLocation(programId, "uTimeSec")
     }
 
-    fun use(camX: Float, camY: Float, camZ: Float) {
+    fun use(camX: Float, camY: Float, camZ: Float, timeSec: Float = 0f) {
         if (programId == 0) return
         GLES20.glUseProgram(programId)
         GLES20.glUniform3f(uCameraPosLoc, camX, camY, camZ)
+        GLES20.glUniform1f(uTimeSecLoc, timeSec)
     }
 
     fun drawPart(
@@ -63,7 +78,12 @@ class GlShaderProgram {
         argb: Long,
         emissive: Float,
         highlight: Float,
-        alpha: Float
+        alpha: Float,
+        roughness: Float = 0.55f,
+        metallic: Float = 0f,
+        patternMode: Int = 0,
+        hasTexture: Boolean = false,
+        textureId: Int = 0
     ) {
         if (programId == 0) return
 
@@ -78,6 +98,17 @@ class GlShaderProgram {
         GLES20.glUniform1f(uEmissiveLoc, emissive)
         GLES20.glUniform1f(uHighlightLoc, highlight)
         GLES20.glUniform1f(uAlphaLoc, alpha)
+        GLES20.glUniform1f(uRoughnessLoc, roughness)
+        GLES20.glUniform1f(uMetallicLoc, metallic)
+        GLES20.glUniform1i(uPatternModeLoc, patternMode)
+
+        val bindTex = hasTexture && textureId != 0
+        GLES20.glUniform1i(uHasTextureLoc, if (bindTex) 1 else 0)
+        if (bindTex) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+            GLES20.glUniform1i(uTextureLoc, 0)
+        }
 
         val vb = mesh.vertexBuffer
         vb.position(0)
@@ -87,6 +118,12 @@ class GlShaderProgram {
         vb.position(3)
         GLES20.glEnableVertexAttribArray(aNormalLoc)
         GLES20.glVertexAttribPointer(aNormalLoc, 3, GLES20.GL_FLOAT, false, GlMesh.STRIDE_BYTES, vb)
+
+        if (aTexCoordLoc >= 0) {
+            vb.position(6)
+            GLES20.glEnableVertexAttribArray(aTexCoordLoc)
+            GLES20.glVertexAttribPointer(aTexCoordLoc, 2, GLES20.GL_FLOAT, false, GlMesh.STRIDE_BYTES, vb)
+        }
 
         mesh.indexBuffer.position(0)
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, mesh.indexCount, GLES20.GL_UNSIGNED_SHORT, mesh.indexBuffer)
@@ -111,12 +148,15 @@ class GlShaderProgram {
             uniform mat4 uNormalMatrix;
             attribute vec3 aPosition;
             attribute vec3 aNormal;
+            attribute vec2 aTexCoord;
             varying vec3 vWorldPos;
             varying vec3 vWorldNormal;
+            varying vec2 vTexCoord;
             void main() {
                 vec4 worldPos = uModelMatrix * vec4(aPosition, 1.0);
                 vWorldPos = worldPos.xyz;
                 vWorldNormal = normalize((uNormalMatrix * vec4(aNormal, 0.0)).xyz);
+                vTexCoord = aTexCoord;
                 gl_Position = uMvpMatrix * vec4(aPosition, 1.0);
             }
         """
@@ -128,28 +168,68 @@ class GlShaderProgram {
             uniform float uHighlight;
             uniform float uAlpha;
             uniform vec3 uCameraPos;
+            uniform float uRoughness;
+            uniform float uMetallic;
+            uniform int uPatternMode;
+            uniform int uHasTexture;
+            uniform sampler2D uTexture;
+            uniform float uTimeSec;
             varying vec3 vWorldPos;
             varying vec3 vWorldNormal;
+            varying vec2 vTexCoord;
             void main() {
                 vec3 n = normalize(vWorldNormal);
                 vec3 v = normalize(uCameraPos - vWorldPos);
                 vec3 keyDir = normalize(vec3(0.48, 0.85, 0.52));
                 vec3 fillDir = normalize(vec3(-0.65, 0.35, -0.42));
 
+                vec3 surfaceColor = uBaseColor;
+                if (uHasTexture > 0) {
+                    vec3 texRgb = texture2D(uTexture, vTexCoord).rgb;
+                    surfaceColor = texRgb * mix(vec3(1.0), uBaseColor, 0.42);
+                }
+
+                float sheenBoost = 0.0;
+                if (uPatternMode == 1) {
+                    // Soft plush fur knit weave + velvet rim fuzz
+                    float weave = sin(vWorldPos.x * 42.0) * sin(vWorldPos.y * 42.0) * sin(vWorldPos.z * 42.0);
+                    surfaceColor *= (0.95 + 0.06 * weave);
+                    sheenBoost = pow(1.0 - max(dot(n, v), 0.0), 1.8) * 0.16;
+                } else if (uPatternMode == 2) {
+                    // Warm hand-carved wood grain
+                    float rings = sin((vWorldPos.x * 16.0 + sin(vWorldPos.y * 5.0) * 1.6) * 2.2);
+                    surfaceColor *= (0.91 + 0.09 * rings);
+                } else if (uPatternMode == 3) {
+                    // Starry crystal prism iridescence
+                    float glint = pow(max(sin(vWorldPos.x * 24.0 + uTimeSec * 2.4) * cos(vWorldPos.y * 24.0 - uTimeSec * 1.9), 0.0), 4.0);
+                    vec3 prism = 0.5 + 0.5 * cos(vec3(0.0, 2.1, 4.2) + vWorldPos.y * 4.0 + dot(n, v) * 3.0);
+                    surfaceColor = mix(surfaceColor, prism, 0.20) + vec3(0.28, 0.26, 0.34) * glint;
+                }
+
                 float keyDiff = max(dot(n, keyDir), 0.0);
-                float fillDiff = max(dot(n, fillDir), 0.0) * 0.32;
+                float fillDiff = max(dot(n, fillDir), 0.0) * 0.34;
                 float hemi = n.y * 0.5 + 0.5;
-                vec3 ambient = mix(vec3(0.46, 0.43, 0.50), vec3(0.74, 0.72, 0.70), hemi);
+                vec3 ambient = mix(vec3(0.45, 0.42, 0.50), vec3(0.76, 0.74, 0.72), hemi);
 
                 vec3 h = normalize(keyDir + v);
-                float spec = pow(max(dot(n, h), 0.0), 26.0) * 0.22;
+                float safeRough = clamp(uRoughness, 0.06, 1.0);
+                float shininess = mix(92.0, 10.0, safeRough);
+                float specStrength = mix(0.55, 0.09, safeRough) + uMetallic * 0.42;
+                float specFactor = pow(max(dot(n, h), 0.0), shininess) * specStrength;
+                vec3 specColor = mix(vec3(1.0, 0.98, 0.94), surfaceColor, uMetallic);
 
                 float fresnel = pow(1.0 - max(dot(n, v), 0.0), 2.5);
-                vec3 rim = vec3(1.0, 0.92, 0.58) * (fresnel * uHighlight * 0.85);
+                vec3 metalEnv = mix(vec3(0.86, 0.90, 0.98), vec3(1.0, 0.92, 0.80), hemi) * (fresnel * uMetallic * 0.55);
+                vec3 rim = vec3(1.0, 0.92, 0.58) * (fresnel * uHighlight * 0.85) + surfaceColor * sheenBoost;
 
-                vec3 lit = uBaseColor * (ambient * 0.78 + keyDiff * 0.65 + fillDiff) + vec3(spec) + uBaseColor * uEmissive + rim;
+                vec3 lit = surfaceColor * (ambient * 0.78 + keyDiff * 0.66 + fillDiff) +
+                    specColor * specFactor +
+                    surfaceColor * uEmissive +
+                    metalEnv +
+                    rim;
                 gl_FragColor = vec4(clamp(lit, 0.0, 1.0), uAlpha);
             }
         """
     }
 }
+

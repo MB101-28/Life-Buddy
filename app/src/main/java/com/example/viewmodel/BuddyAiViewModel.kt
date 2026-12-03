@@ -30,8 +30,11 @@ import com.example.data.ConnectivityTier
 import com.example.data.LocalPreferencesStore
 import com.example.data.NetworkMonitor
 import com.example.data.StorybookStorageAndPdf
+import com.example.model.AiGenerated3dProp
+import com.example.model.AiSculptedPartSpec
 import com.example.model.GeneratedStorybook
 import com.example.model.MAX_DAILY_SCREEN_TIME_MINUTES
+import com.example.model.Mascot3dMaterialFinish
 import com.example.model.MascotConfig
 import com.example.model.MuscleGroup
 import com.example.model.ScreenResetActivity
@@ -96,7 +99,15 @@ data class BuddyChatMessage(
 enum class AudioTranscribeTarget {
     CHAT,
     STORY_IDEA,
-    HOMEWORK
+    HOMEWORK,
+    SCULPT_3D
+}
+
+sealed interface AiSculptUiState {
+    data object Idle : AiSculptUiState
+    data class Generating(val stepLabel: String) : AiSculptUiState
+    data class Success(val prop: AiGenerated3dProp) : AiSculptUiState
+    data class Error(val message: String) : AiSculptUiState
 }
 
 sealed interface AudioTranscribeUiState {
@@ -322,6 +333,8 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
     private var docHelperJob: Job? = null
     private var artworkJob: Job? = null
     private var audioTxJob: Job? = null
+    private var sculpt3dJob: Job? = null
+    private var sculpt3dJob: Job? = null
 
     private val model by lazy {
         Firebase.ai.generativeModel(
@@ -396,6 +409,124 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
 
     private val fallbackSearchModel by lazy {
         createKidSafeAssistantModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, enableGoogleSearch = true)
+    }
+
+    private val ai3dSculptSchema = Schema.obj(
+        properties = mapOf(
+            "title" to Schema.string(description = "Short friendly 2-4 word name for the 3D prop, e.g. Glow Mushroom"),
+            "parts" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "primitive" to Schema.enumeration(
+                            values = listOf("SPHERE", "BOX", "CYLINDER", "CONE", "TORUS", "CAPSULE", "DISC"),
+                            description = "3D primitive shape"
+                        ),
+                        "tx" to Schema.double(description = "Local X offset in [-0.75, 0.75]"),
+                        "ty" to Schema.double(description = "Local Y offset in [0.05, 1.45]"),
+                        "tz" to Schema.double(description = "Local Z offset in [-0.75, 0.75]"),
+                        "sx" to Schema.double(description = "X scale in [0.08, 1.1]"),
+                        "sy" to Schema.double(description = "Y scale in [0.08, 1.1]"),
+                        "sz" to Schema.double(description = "Z scale in [0.08, 1.1]"),
+                        "rx" to Schema.double(description = "X rotation degrees in [-90, 90]", nullable = false),
+                        "ry" to Schema.double(description = "Y rotation degrees in [-180, 180]", nullable = false),
+                        "rz" to Schema.double(description = "Z rotation degrees in [-90, 90]", nullable = false),
+                        "colorHex" to Schema.string(description = "6-digit hex RGB color like #FF9838"),
+                        "emissive" to Schema.double(description = "Glow intensity in [0.0, 0.9]", nullable = false)
+                    ),
+                    optionalProperties = listOf("rx", "ry", "rz", "emissive")
+                ),
+                description = "4 to 12 geometric primitives stacked cohesively around (0,0,0) resting on y=0"
+            )
+        )
+    )
+
+    private fun create3dSculptModel(modelName: String, level: ThinkingLevel): GenerativeModel =
+        Firebase.ai.generativeModel(
+            modelName = modelName,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = ai3dSculptSchema
+                maxOutputTokens = 4096
+                temperature = 0.7f
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
+            },
+            systemInstruction = content {
+                text(
+                    "You are a stylized 3D toy sculptor for a kid-safe wellness app. " +
+                        "Compose charming, recognizable composite 3D props out of 4 to 12 OpenGL primitives " +
+                        "(SPHERE, BOX, CYLINDER, CONE, TORUS, CAPSULE, DISC). " +
+                        "Anchor the bottom part cleanly near ty=0.10..0.35 and build upwards up to ty=1.45."
+                )
+            }
+        )
+
+    private val primary3dSculptModel by lazy {
+        create3dSculptModel("gemini-4-hydrogen", ThinkingLevel.LOW)
+    }
+
+    private val fallback3dSculptModel by lazy {
+        create3dSculptModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
+    }
+
+    private val ai3dSculptSchema = Schema.obj(
+        properties = mapOf(
+            "title" to Schema.string(description = "Short friendly 2-4 word name for the 3D prop, e.g. Glow Mushroom"),
+            "parts" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "primitive" to Schema.enumeration(
+                            values = listOf("SPHERE", "BOX", "CYLINDER", "CONE", "TORUS", "CAPSULE", "DISC"),
+                            description = "3D primitive shape"
+                        ),
+                        "tx" to Schema.double(description = "Local X offset in [-0.75, 0.75]"),
+                        "ty" to Schema.double(description = "Local Y offset in [0.05, 1.45]"),
+                        "tz" to Schema.double(description = "Local Z offset in [-0.75, 0.75]"),
+                        "sx" to Schema.double(description = "X scale in [0.08, 1.1]"),
+                        "sy" to Schema.double(description = "Y scale in [0.08, 1.1]"),
+                        "sz" to Schema.double(description = "Z scale in [0.08, 1.1]"),
+                        "rx" to Schema.double(description = "X rotation degrees in [-90, 90]", nullable = false),
+                        "ry" to Schema.double(description = "Y rotation degrees in [-180, 180]", nullable = false),
+                        "rz" to Schema.double(description = "Z rotation degrees in [-90, 90]", nullable = false),
+                        "colorHex" to Schema.string(description = "6-digit hex RGB color like #FF9838"),
+                        "emissive" to Schema.double(description = "Glow intensity in [0.0, 0.9]", nullable = false)
+                    ),
+                    optionalProperties = listOf("rx", "ry", "rz", "emissive")
+                ),
+                description = "4 to 12 geometric primitives stacked cohesively around (0,0,0) resting on y=0"
+            )
+        )
+    )
+
+    private fun create3dSculptModel(modelName: String, level: ThinkingLevel): GenerativeModel =
+        Firebase.ai.generativeModel(
+            modelName = modelName,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = ai3dSculptSchema
+                maxOutputTokens = 4096
+                temperature = 0.7f
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
+            },
+            systemInstruction = content {
+                text(
+                    "You are a stylized 3D toy sculptor for a kid-safe wellness app. " +
+                        "Compose charming, recognizable composite 3D props out of 4 to 12 OpenGL primitives " +
+                        "(SPHERE, BOX, CYLINDER, CONE, TORUS, CAPSULE, DISC). " +
+                        "Anchor the bottom part cleanly near ty=0.10..0.35 and build upwards up to ty=1.45."
+                )
+            }
+        )
+
+    private val primary3dSculptModel by lazy {
+        create3dSculptModel("gemini-4-hydrogen", ThinkingLevel.LOW)
+    }
+
+    private val fallback3dSculptModel by lazy {
+        create3dSculptModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
     }
 
     private val storybookOutlineSchema = Schema.obj(
@@ -593,6 +724,30 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
 
     private val _docHelperState = MutableStateFlow<DocHelperUiState>(DocHelperUiState.Idle)
     val docHelperState: StateFlow<DocHelperUiState> = _docHelperState.asStateFlow()
+
+    private val _aiSculptState = MutableStateFlow<AiSculptUiState>(AiSculptUiState.Idle)
+    val aiSculptState: StateFlow<AiSculptUiState> = _aiSculptState.asStateFlow()
+
+    private val _activeAi3dProp = MutableStateFlow<AiGenerated3dProp?>(null)
+    val activeAi3dProp: StateFlow<AiGenerated3dProp?> = _activeAi3dProp.asStateFlow()
+
+    private val _selected3dFinish = MutableStateFlow(Mascot3dMaterialFinish.PLUSH_FUR)
+    val selected3dFinish: StateFlow<Mascot3dMaterialFinish> = _selected3dFinish.asStateFlow()
+
+    fun setSelected3dFinish(finish: Mascot3dMaterialFinish) {
+        _selected3dFinish.value = finish
+    }
+
+    fun clearActiveAi3dProp() {
+        sculpt3dJob?.cancel()
+        sculpt3dJob = null
+        _activeAi3dProp.value = null
+        _aiSculptState.value = AiSculptUiState.Idle
+    }
+
+    fun resetAiSculptState() {
+        _aiSculptState.value = AiSculptUiState.Idle
+    }
 
     fun resetAudioTranscribeState() {
         _audioTranscribeState.value = AudioTranscribeUiState.Idle
@@ -2284,6 +2439,252 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun sculptAi3dPropAndTexture(
+        prompt: String,
+        finish: Mascot3dMaterialFinish,
+        includeTexture: Boolean = true
+    ) {
+        val cleanPrompt = prompt.trim()
+        if (cleanPrompt.isBlank()) {
+            _aiSculptState.value = AiSculptUiState.Error(
+                "Describe a cozy 3D prop first (like Glow Mushroom or Mini Rocket)! ✨"
+            )
+            return
+        }
+        if (!connectivityStatus.value.isWifiConnected) {
+            _aiSculptState.value = AiSculptUiState.Error(
+                "📶 Connect to Wi-Fi to sculpt Ultra-HD 3D props and surface textures! Offline Low-Poly 3D still works anytime 🧊"
+            )
+            return
+        }
+
+        sculpt3dJob?.cancel()
+        _aiSculptState.value = AiSculptUiState.Generating("Sculpting Ultra-HD 3D geometry on Wi-Fi... ✨")
+        sculpt3dJob = viewModelScope.launch {
+            try {
+                val sculptInstruction = buildString {
+                    append("Create a cute, kid-friendly 3D sculpture for: \"$cleanPrompt\". ")
+                    append("Style finish: ${finish.title} (${finish.promptHint}). ")
+                    append("Return 5 to 12 cohesive primitives in JSON so it looks unmistakably like $cleanPrompt.")
+                }
+                val jsonText = runWithFallback(primary3dSculptModel, fallback3dSculptModel) { activeModel ->
+                    val acc = StringBuilder()
+                    activeModel.generateContentStream(sculptInstruction).collect { chunk ->
+                        val delta = chunk.text
+                        if (!delta.isNullOrEmpty()) {
+                            acc.append(delta)
+                        }
+                    }
+                    acc.toString()
+                }
+                if (jsonText.isBlank()) {
+                    _aiSculptState.value = AiSculptUiState.Error("3D sculptor returned empty data. Please try again!")
+                    return@launch
+                }
+
+                var sculptedProp = parseAi3dPropJson(
+                    jsonText = jsonText,
+                    prompt = cleanPrompt,
+                    finish = finish
+                )
+
+                if (includeTexture) {
+                    _aiSculptState.value = AiSculptUiState.Generating("Painting seamless Ultra-HD texture... 🎨")
+                    val texPath = generateAndSave3dTexture(cleanPrompt, finish)
+                    if (!texPath.isNullOrBlank()) {
+                        sculptedProp = sculptedProp.copy(texturePath = texPath)
+                    }
+                }
+
+                _activeAi3dProp.value = sculptedProp
+                _aiSculptState.value = AiSculptUiState.Success(sculptedProp)
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "3D sculpt timed out", e)
+                _aiSculptState.value = AiSculptUiState.Error("3D sculptor timed out. Please try again on Wi-Fi! ⏳")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "3D sculpt failed", e)
+                _aiSculptState.value = AiSculptUiState.Error(
+                    e.localizedMessage ?: "Couldn't sculpt 3D prop right now."
+                )
+            }
+        }
+    }
+
+    private suspend fun generateAndSave3dTexture(
+        prompt: String,
+        finish: Mascot3dMaterialFinish
+    ): String? {
+        var rawBitmap: Bitmap? = null
+        var scaledBitmap: Bitmap? = null
+        return try {
+            val texPrompt = "Seamless tileable square surface texture pattern for a kid-safe 3D toy pedestal & sculpture inspired by '$prompt', " +
+                "in ${finish.promptHint} material style. Soft pastel cozy lighting, uniform pattern edge-to-edge, zero text, zero letters, no frames."
+            val response = withTimeout(30_000L) {
+                mascotImageModel.generateContent(texPrompt)
+            }
+            rawBitmap = response.candidates
+                .firstOrNull()
+                ?.content
+                ?.parts
+                ?.filterIsInstance<ImagePart>()
+                ?.firstOrNull()
+                ?.image ?: return null
+
+            val localRaw = rawBitmap
+            withContext(Dispatchers.IO) {
+                val texDir = File(appContext.filesDir, "textures_3d").apply { mkdirs() }
+                texDir.listFiles()
+                    ?.sortedByDescending { it.lastModified() }
+                    ?.drop(3)
+                    ?.forEach { runCatching { it.delete() } }
+
+                scaledBitmap = Bitmap.createScaledBitmap(localRaw, 256, 256, true)
+                val outFile = File(texDir, "tex3d_${System.currentTimeMillis()}.png")
+                FileOutputStream(outFile).use { fos ->
+                    scaledBitmap!!.compress(Bitmap.CompressFormat.PNG, 92, fos)
+                }
+                outFile.absolutePath
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "3D texture painting failed; keeping sculpted geometry without texture", e)
+            null
+        } finally {
+            runCatching {
+                if (scaledBitmap != null && scaledBitmap !== rawBitmap && !scaledBitmap!!.isRecycled) {
+                    scaledBitmap!!.recycle()
+                }
+            }
+            runCatching { rawBitmap?.let { if (!it.isRecycled) it.recycle() } }
+        }
+    }
+
+    fun sculptAi3dPropAndTexture(
+        prompt: String,
+        finish: Mascot3dMaterialFinish,
+        includeTexture: Boolean = true
+    ) {
+        val cleanPrompt = prompt.trim()
+        if (cleanPrompt.isBlank()) {
+            _aiSculptState.value = AiSculptUiState.Error(
+                "Describe a cozy 3D prop first (like Glow Mushroom or Mini Rocket)! ✨"
+            )
+            return
+        }
+        if (!connectivityStatus.value.isWifiConnected) {
+            _aiSculptState.value = AiSculptUiState.Error(
+                "📶 Connect to Wi-Fi to sculpt Ultra-HD 3D props and surface textures! Offline Low-Poly 3D still works anytime 🧊"
+            )
+            return
+        }
+
+        sculpt3dJob?.cancel()
+        _aiSculptState.value = AiSculptUiState.Generating("Sculpting Ultra-HD 3D geometry on Wi-Fi... ✨")
+        sculpt3dJob = viewModelScope.launch {
+            try {
+                val sculptInstruction = buildString {
+                    append("Create a cute, kid-friendly 3D sculpture for: \"$cleanPrompt\". ")
+                    append("Style finish: ${finish.title} (${finish.promptHint}). ")
+                    append("Return 5 to 12 cohesive primitives in JSON so it looks unmistakably like $cleanPrompt.")
+                }
+                val jsonText = runWithFallback(primary3dSculptModel, fallback3dSculptModel) { activeModel ->
+                    val acc = StringBuilder()
+                    activeModel.generateContentStream(sculptInstruction).collect { chunk ->
+                        val delta = chunk.text
+                        if (!delta.isNullOrEmpty()) {
+                            acc.append(delta)
+                        }
+                    }
+                    acc.toString()
+                }
+                if (jsonText.isBlank()) {
+                    _aiSculptState.value = AiSculptUiState.Error("3D sculptor returned empty data. Please try again!")
+                    return@launch
+                }
+
+                var sculptedProp = parseAi3dPropJson(
+                    jsonText = jsonText,
+                    prompt = cleanPrompt,
+                    finish = finish
+                )
+
+                if (includeTexture) {
+                    _aiSculptState.value = AiSculptUiState.Generating("Painting seamless Ultra-HD texture... 🎨")
+                    val texPath = generateAndSave3dTexture(cleanPrompt, finish)
+                    if (!texPath.isNullOrBlank()) {
+                        sculptedProp = sculptedProp.copy(texturePath = texPath)
+                    }
+                }
+
+                _activeAi3dProp.value = sculptedProp
+                _aiSculptState.value = AiSculptUiState.Success(sculptedProp)
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "3D sculpt timed out", e)
+                _aiSculptState.value = AiSculptUiState.Error("3D sculptor timed out. Please try again on Wi-Fi! ⏳")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "3D sculpt failed", e)
+                _aiSculptState.value = AiSculptUiState.Error(
+                    e.localizedMessage ?: "Couldn't sculpt 3D prop right now."
+                )
+            }
+        }
+    }
+
+    private suspend fun generateAndSave3dTexture(
+        prompt: String,
+        finish: Mascot3dMaterialFinish
+    ): String? {
+        var rawBitmap: Bitmap? = null
+        var scaledBitmap: Bitmap? = null
+        return try {
+            val texPrompt = "Seamless tileable square surface texture pattern for a kid-safe 3D toy pedestal & sculpture inspired by '$prompt', " +
+                "in ${finish.promptHint} material style. Soft pastel cozy lighting, uniform pattern edge-to-edge, zero text, zero letters, no frames."
+            val response = withTimeout(30_000L) {
+                mascotImageModel.generateContent(texPrompt)
+            }
+            rawBitmap = response.candidates
+                .firstOrNull()
+                ?.content
+                ?.parts
+                ?.filterIsInstance<ImagePart>()
+                ?.firstOrNull()
+                ?.image ?: return null
+
+            val localRaw = rawBitmap
+            withContext(Dispatchers.IO) {
+                val texDir = File(appContext.filesDir, "textures_3d").apply { mkdirs() }
+                texDir.listFiles()
+                    ?.sortedByDescending { it.lastModified() }
+                    ?.drop(3)
+                    ?.forEach { runCatching { it.delete() } }
+
+                scaledBitmap = Bitmap.createScaledBitmap(localRaw, 256, 256, true)
+                val outFile = File(texDir, "tex3d_${System.currentTimeMillis()}.png")
+                FileOutputStream(outFile).use { fos ->
+                    scaledBitmap!!.compress(Bitmap.CompressFormat.PNG, 92, fos)
+                }
+                outFile.absolutePath
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "3D texture painting failed; keeping sculpted geometry without texture", e)
+            null
+        } finally {
+            runCatching {
+                if (scaledBitmap != null && scaledBitmap !== rawBitmap && !scaledBitmap!!.isRecycled) {
+                    scaledBitmap!!.recycle()
+                }
+            }
+            runCatching { rawBitmap?.let { if (!it.isRecycled) it.recycle() } }
+        }
+    }
+
     private fun isTransientAiFailure(e: Exception): Boolean {
         if (e is RequestTimeoutException || e is QuotaExceededException) {
             return true
@@ -2570,6 +2971,87 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                 mascotName = mascotName,
                 createdAtMillis = nowMillis,
                 pages = safePages
+            )
+        }
+
+        fun parseHexColorSafe(rawHex: String, fallback: Long = 0xFFFFCA8AL): Long {
+            val cleaned = rawHex.trim()
+                .removePrefix("#")
+                .removePrefix("0x")
+                .removePrefix("0X")
+            val parsed = cleaned.toLongOrNull(16) ?: return fallback
+            return if (cleaned.length <= 6) {
+                0xFF000000L or (parsed and 0x00FFFFFFL)
+            } else {
+                parsed and 0xFFFFFFFFL
+            }
+        }
+
+        fun parseAi3dPropJson(
+            jsonText: String,
+            prompt: String,
+            finish: Mascot3dMaterialFinish,
+            nowMillis: Long = System.currentTimeMillis()
+        ): AiGenerated3dProp {
+            val obj = JSONObject(jsonText)
+            val title = obj.optString("title", prompt)
+                .trim()
+                .ifBlank { prompt.trim().ifBlank { "Magic 3D Prop" } }
+                .take(36)
+            val arr = obj.optJSONArray("parts")
+            val parsedParts = buildList {
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val p = arr.optJSONObject(i) ?: continue
+                        val prim = p.optString("primitive", "SPHERE")
+                            .trim()
+                            .uppercase()
+                            .takeIf { it in setOf("SPHERE", "BOX", "CYLINDER", "CONE", "TORUS", "CAPSULE", "DISC") }
+                            ?: "SPHERE"
+                        val tx = p.optDouble("tx", 0.0).toFloat().coerceIn(-0.85f, 0.85f)
+                        val ty = p.optDouble("ty", 0.25).toFloat().coerceIn(0.03f, 1.65f)
+                        val tz = p.optDouble("tz", 0.0).toFloat().coerceIn(-0.85f, 0.85f)
+                        val sx = p.optDouble("sx", 0.35).toFloat().coerceIn(0.06f, 1.35f)
+                        val sy = p.optDouble("sy", 0.35).toFloat().coerceIn(0.06f, 1.35f)
+                        val sz = p.optDouble("sz", 0.35).toFloat().coerceIn(0.06f, 1.35f)
+                        val rx = p.optDouble("rx", 0.0).toFloat().coerceIn(-180f, 180f)
+                        val ry = p.optDouble("ry", 0.0).toFloat().coerceIn(-180f, 180f)
+                        val rz = p.optDouble("rz", 0.0).toFloat().coerceIn(-180f, 180f)
+                        val colorHex = parseHexColorSafe(p.optString("colorHex", "#FFCA8A"))
+                        val emissive = p.optDouble("emissive", 0.0).toFloat().coerceIn(0f, 0.9f)
+                        add(
+                            AiSculptedPartSpec(
+                                primitive = prim,
+                                tx = tx,
+                                ty = ty,
+                                tz = tz,
+                                sx = sx,
+                                sy = sy,
+                                sz = sz,
+                                rx = rx,
+                                ry = ry,
+                                rz = rz,
+                                colorHex = colorHex,
+                                emissive = emissive
+                            )
+                        )
+                    }
+                }
+            }.take(14)
+
+            val safeParts = parsedParts.ifEmpty {
+                listOf(
+                    AiSculptedPartSpec("CYLINDER", 0f, 0.22f, 0f, 0.28f, 0.44f, 0.28f, colorHex = 0xFFFFE0B2L),
+                    AiSculptedPartSpec("SPHERE", 0f, 0.56f, 0f, 0.62f, 0.42f, 0.62f, colorHex = 0xFFFF8A80L, emissive = 0.25f)
+                )
+            }
+            return AiGenerated3dProp(
+                id = "prop_$nowMillis",
+                prompt = prompt.trim(),
+                title = title,
+                finish = finish,
+                parts = safeParts,
+                createdAtMillis = nowMillis
             )
         }
     }

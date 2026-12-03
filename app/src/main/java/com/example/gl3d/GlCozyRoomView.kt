@@ -1,8 +1,11 @@
 package com.example.gl3d
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
+import android.opengl.GLUtils
 import android.opengl.Matrix
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -40,9 +43,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.model.AiGenerated3dProp
+import com.example.model.Mascot3dMaterialFinish
+import com.example.model.Mascot3dQualityTier
 import com.example.model.MascotConfig
 import com.example.model.MascotMood
 import com.example.model.PlacedRoomItem
+import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
@@ -57,14 +64,20 @@ data class GlSceneSnapshot(
     val wallpaperId: String = "CREAM_PASTEL",
     val placedItems: List<PlacedRoomItem> = emptyList(),
     val selectedInstanceId: String? = null,
-    val roomOnlyMascotFocus: Boolean = false
+    val roomOnlyMascotFocus: Boolean = false,
+    val qualityTier: Mascot3dQualityTier = Mascot3dQualityTier.LOW_POLY_OFFLINE,
+    val materialFinish: Mascot3dMaterialFinish = Mascot3dMaterialFinish.PLUSH_FUR,
+    val aiProp: AiGenerated3dProp? = null
 )
 
 private class GlCozySceneRenderer : GLSurfaceView.Renderer {
 
     private val sceneRef = AtomicReference(GlSceneSnapshot())
     private val shader = GlShaderProgram()
-    private var meshes: Map<GlPrimitive, GlMesh> = emptyMap()
+    private var lowPolyMeshes: Map<GlPrimitive, GlMesh> = emptyMap()
+    private var ultraHdMeshes: Map<GlPrimitive, GlMesh>? = null
+    private var aiTextureId: Int = 0
+    private var loadedTexturePath: String = ""
 
     // Camera orbit parameters (radians)
     @Volatile var targetYaw = 0.72f
@@ -119,7 +132,10 @@ private class GlCozySceneRenderer : GLSurfaceView.Renderer {
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         shader.compile()
-        meshes = GlMeshLibrary.createAll()
+        lowPolyMeshes = GlMeshLibrary.createAll(highDetail = false)
+        ultraHdMeshes = null
+        aiTextureId = 0
+        loadedTexturePath = ""
         lastFrameNanos = System.nanoTime()
     }
 
@@ -169,12 +185,40 @@ private class GlCozySceneRenderer : GLSurfaceView.Renderer {
         val sb = (skyHex and 0xFFL) / 255f
         GLES20.glClearColor(sr, sg, sb, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-        shader.use(camX, camY, camZ)
+        shader.use(camX, camY, camZ, animTimeSec)
+
+        val useUltraHd = scene.roomOnlyMascotFocus &&
+            scene.qualityTier == Mascot3dQualityTier.ULTRA_HD_CLOUD
+
+        if (useUltraHd) {
+            if (ultraHdMeshes == null) {
+                ultraHdMeshes = GlMeshLibrary.createAll(highDetail = true)
+            }
+            val desiredTexPath = scene.aiProp?.texturePath.orEmpty()
+            if (desiredTexPath != loadedTexturePath) {
+                deleteAiTexture()
+                loadedTexturePath = desiredTexPath
+                if (desiredTexPath.isNotBlank()) {
+                    aiTextureId = loadGlTextureFromFile(desiredTexPath)
+                }
+            }
+        } else {
+            // Immediately drop Ultra-HD buffers & GL texture handle when offline/cellular or leaving Mascot Studio
+            if (ultraHdMeshes != null) {
+                ultraHdMeshes = null
+            }
+            if (aiTextureId != 0 || loadedTexturePath.isNotEmpty()) {
+                deleteAiTexture()
+                loadedTexturePath = ""
+            }
+        }
+
+        val activeMeshes = if (useUltraHd) (ultraHdMeshes ?: lowPolyMeshes) else lowPolyMeshes
 
         if (!scene.roomOnlyMascotFocus) {
             // 1. Room Shell
             val shellParts = GlCozyModels.buildRoomShellParts(scene.wallpaperId)
-            drawParts(shellParts, parentX = 0f, parentY = 0f, parentZ = 0f, highlight = 0f)
+            drawParts(shellParts, activeMeshes, parentX = 0f, parentY = 0f, parentZ = 0f, highlight = 0f)
 
             // 2. Furniture Items
             val sortedItems = scene.placedItems.sortedBy { it.zOrder }
@@ -185,19 +229,35 @@ private class GlCozySceneRenderer : GLSurfaceView.Renderer {
                 val parts = GlCozyModels.buildFurnitureParts(item.itemId, item.flipped, animTimeSec)
                 drawParts(
                     parts = parts,
+                    meshMap = activeMeshes,
                     parentX = wx,
                     parentY = liftY,
                     parentZ = wz,
                     highlight = if (isSelected) 0.9f else 0f
                 )
             }
+        } else if (useUltraHd) {
+            drawParts(
+                parts = GlCozyModels.buildMascotHdPedestalParts(
+                    finish = scene.materialFinish,
+                    hasTexture = aiTextureId != 0,
+                    habitat = scene.mascot.habitat,
+                    timeSec = animTimeSec
+                ),
+                meshMap = activeMeshes,
+                parentX = 0f,
+                parentY = 0f,
+                parentZ = 0f,
+                highlight = 0f
+            )
         } else {
-            // Soft floating turntable pedestal disc for Mascot Studio 3D mode
+            // Soft floating turntable pedestal disc for Low-Poly Offline Mascot Studio mode
             drawParts(
                 parts = listOf(
                     GlPart(GlPrimitive.CYLINDER, 0f, -0.05f, 0f, 1.85f, 0.10f, 1.85f, argb = 0xFFEAD9C4),
                     GlPart(GlPrimitive.DISC, 0f, 0.002f, 0f, 1.72f, 1f, 1.72f, argb = 0xFFFFF5E6)
                 ),
+                meshMap = activeMeshes,
                 parentX = 0f,
                 parentY = 0f,
                 parentZ = 0f,
@@ -205,17 +265,30 @@ private class GlCozySceneRenderer : GLSurfaceView.Renderer {
             )
         }
 
-        // 3. 3D Mascot + Pet Pal at center
+        // 3. 3D Mascot + Pet Pal at center (Ultra-HD on Wi-Fi in Mascot Studio, Low-Poly Offline/Room)
         val mascotBounce = sin((1f - petBounceAmplitude) * Math.PI.toFloat()) * petBounceAmplitude
-        val mascotParts = GlCozyModels.buildMascotParts(
-            config = scene.mascot,
-            mood = scene.mascotMood,
-            petBounce01 = mascotBounce.coerceIn(0f, 1f),
-            timeSec = animTimeSec,
-            includePedestalShadow = true
-        )
+        val bounce01 = mascotBounce.coerceIn(0f, 1f)
+        val mascotParts = if (useUltraHd) {
+            GlCozyModels.buildMascotHdParts(
+                config = scene.mascot,
+                mood = scene.mascotMood,
+                petBounce01 = bounce01,
+                timeSec = animTimeSec,
+                finish = scene.materialFinish,
+                aiProp = scene.aiProp
+            )
+        } else {
+            GlCozyModels.buildMascotParts(
+                config = scene.mascot,
+                mood = scene.mascotMood,
+                petBounce01 = bounce01,
+                timeSec = animTimeSec,
+                includePedestalShadow = true
+            )
+        }
         drawParts(
             parts = mascotParts,
+            meshMap = activeMeshes,
             parentX = 0f,
             parentY = 0f,
             parentZ = if (scene.roomOnlyMascotFocus) 0f else 0.12f,
@@ -223,15 +296,60 @@ private class GlCozySceneRenderer : GLSurfaceView.Renderer {
         )
     }
 
+    private fun deleteAiTexture() {
+        if (aiTextureId != 0) {
+            val arr = intArrayOf(aiTextureId)
+            GLES20.glDeleteTextures(1, arr, 0)
+            aiTextureId = 0
+        }
+    }
+
+    private fun loadGlTextureFromFile(path: String): Int {
+        val file = File(path)
+        if (!file.exists()) return 0
+        var bmp: Bitmap? = null
+        var scaled: Bitmap? = null
+        return try {
+            val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+            bmp = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return 0
+            scaled = if (bmp.width > 256 || bmp.height > 256) {
+                Bitmap.createScaledBitmap(bmp, 256, 256, true)
+            } else {
+                bmp
+            }
+            val ids = IntArray(1)
+            GLES20.glGenTextures(1, ids, 0)
+            val texId = ids[0]
+            if (texId == 0) return 0
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_REPEAT)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_REPEAT)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, scaled, 0)
+            texId
+        } catch (_: Exception) {
+            0
+        } finally {
+            if (scaled != null && scaled !== bmp && !scaled.isRecycled) {
+                runCatching { scaled.recycle() }
+            }
+            if (bmp != null && !bmp.isRecycled) {
+                runCatching { bmp.recycle() }
+            }
+        }
+    }
+
     private fun drawParts(
         parts: List<GlPart>,
+        meshMap: Map<GlPrimitive, GlMesh>,
         parentX: Float,
         parentY: Float,
         parentZ: Float,
         highlight: Float
     ) {
         for (part in parts) {
-            val mesh = meshes[part.primitive] ?: continue
+            val mesh = meshMap[part.primitive] ?: continue
             Matrix.setIdentityM(itemMatrix, 0)
             Matrix.translateM(itemMatrix, 0, parentX + part.tx, parentY + part.ty, parentZ + part.tz)
             if (part.ry != 0f) Matrix.rotateM(itemMatrix, 0, part.ry, 0f, 1f, 0f)
@@ -255,7 +373,12 @@ private class GlCozySceneRenderer : GLSurfaceView.Renderer {
                 argb = part.argb,
                 emissive = part.emissive,
                 highlight = highlight,
-                alpha = part.alpha
+                alpha = part.alpha,
+                roughness = part.roughness,
+                metallic = part.metallic,
+                patternMode = part.patternMode,
+                hasTexture = part.useTexture,
+                textureId = aiTextureId
             )
         }
     }
@@ -416,6 +539,9 @@ fun GlCozyRoomStage(
 fun GlMascotStage(
     mascot: MascotConfig,
     mascotMood: MascotMood,
+    qualityTier: Mascot3dQualityTier = Mascot3dQualityTier.LOW_POLY_OFFLINE,
+    materialFinish: Mascot3dMaterialFinish = Mascot3dMaterialFinish.PLUSH_FUR,
+    aiProp: AiGenerated3dProp? = null,
     onPetMascot: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -434,7 +560,10 @@ fun GlMascotStage(
             GlSceneSnapshot(
                 mascot = mascot,
                 mascotMood = mascotMood,
-                roomOnlyMascotFocus = true
+                roomOnlyMascotFocus = true,
+                qualityTier = qualityTier,
+                materialFinish = materialFinish,
+                aiProp = aiProp
             )
         )
     }
@@ -476,6 +605,29 @@ fun GlMascotStage(
             factory = { glSurfaceView },
             modifier = Modifier.fillMaxSize()
         )
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = if (qualityTier == Mascot3dQualityTier.ULTRA_HD_CLOUD) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f)
+            } else {
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+            },
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(8.dp)
+                .testTag("gl_mascot_quality_pill")
+        ) {
+            Text(
+                text = "${qualityTier.badgeEmoji} ${qualityTier.badgeLabel}",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (qualityTier == Mascot3dQualityTier.ULTRA_HD_CLOUD) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+            )
+        }
         FilledTonalIconButton(
             onClick = {
                 renderer.resetCamera(mascotOnly = true)

@@ -8,6 +8,10 @@ import com.example.ai.DuplicateMatchType
 import com.example.ai.WaterVideoFingerprintEngine
 import com.example.data.ConnectivityStatus
 import com.example.data.ConnectivityTier
+import com.example.model.Mascot3dMaterialFinish
+import com.example.viewmodel.BuddyAiViewModel
+import com.example.model.Mascot3dMaterialFinish
+import com.example.viewmodel.BuddyAiViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -114,5 +118,69 @@ class LifeBuddyUpgradeFeaturesTest {
             cupASlightlyResaved.delete()
             cupDifferent.delete()
         }
+    }
+
+    @Test
+    fun `ai 3d prop json parser handles valid recipes clamps outliers and safely recovers from bad input`() {
+        assertEquals(0xFFFF9838L, BuddyAiViewModel.parseHexColorSafe("#FF9838"))
+        assertEquals(0xFF12AB34L, BuddyAiViewModel.parseHexColorSafe("0x12AB34"))
+        assertEquals(0xFFFFCA8AL, BuddyAiViewModel.parseHexColorSafe("not-hex"))
+
+        val validJson = """
+            {
+              "title": "  Mini Star Rocket  ",
+              "parts": [
+                {
+                  "primitive": "CAPSULE",
+                  "tx": 0.0,
+                  "ty": 0.55,
+                  "tz": 0.0,
+                  "sx": 0.35,
+                  "sy": 0.72,
+                  "sz": 0.35,
+                  "colorHex": "#FFFFFF",
+                  "emissive": 0.1
+                },
+                {
+                  "primitive": "CONE",
+                  "tx": 0.0,
+                  "ty": 3.8,
+                  "tz": -5.0,
+                  "sx": 5.0,
+                  "sy": 0.01,
+                  "sz": 0.4,
+                  "colorHex": "#FF5252",
+                  "emissive": 2.5
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = BuddyAiViewModel.parseAi3dPropJson(
+            jsonText = validJson,
+            prompt = "Mini Rocket",
+            finish = Mascot3dMaterialFinish.GLOSSY_CLAY,
+            nowMillis = 999L
+        )
+        assertEquals("Mini Star Rocket", parsed.title)
+        assertEquals(Mascot3dMaterialFinish.GLOSSY_CLAY, parsed.finish)
+        assertEquals(2, parsed.parts.size)
+        assertEquals("CAPSULE", parsed.parts[0].primitive)
+        // Clamped outliers
+        assertEquals(1.65f, parsed.parts[1].ty, 0.001f)
+        assertEquals(-0.85f, parsed.parts[1].tz, 0.001f)
+        assertEquals(1.35f, parsed.parts[1].sx, 0.001f)
+        assertEquals(0.06f, parsed.parts[1].sy, 0.001f)
+        assertEquals(0.9f, parsed.parts[1].emissive, 0.001f)
+
+        // Empty parts array yields safe cohesive fallback
+        val fallback = BuddyAiViewModel.parseAi3dPropJson(
+            jsonText = """{"title": "", "parts": []}""",
+            prompt = "Mystery Toy",
+            finish = Mascot3dMaterialFinish.PLUSH_FUR,
+            nowMillis = 1000L
+        )
+        assertEquals("Mystery Toy", fallback.title)
+        assertTrue(fallback.parts.size >= 2)
     }
 }

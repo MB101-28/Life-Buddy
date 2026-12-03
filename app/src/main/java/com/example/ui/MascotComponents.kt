@@ -51,8 +51,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,7 +75,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.data.ConnectivityStatus
+import com.example.data.ConnectivityTier
 import com.example.gl3d.GlMascotStage
+import com.example.model.AiGenerated3dProp
+import com.example.model.Mascot3dMaterialFinish
+import com.example.model.Mascot3dQualityTier
 import com.example.model.MascotAccessory
 import com.example.model.MascotBondState
 import com.example.model.MascotConfig
@@ -90,7 +97,11 @@ import com.example.model.MascotSpecies
 import com.example.model.MascotTreat
 import com.example.model.accessoryStarPrice
 import com.example.model.habitatStarPrice
+import com.example.model.resolveMascot3dQualityTier
 import com.example.ui.theme.LocalWellnessPalette
+import com.example.viewmodel.AiSculptUiState
+import com.example.viewmodel.AudioTranscribeTarget
+import com.example.viewmodel.AudioTranscribeUiState
 import com.example.viewmodel.MascotImageGenState
 import com.example.viewmodel.MascotUpdateState
 import java.io.File
@@ -865,6 +876,11 @@ fun MascotStudioContent(
     starBalance: Int = 0,
     inventory: MascotInventory = MascotInventory(),
     bondState: MascotBondState = MascotBondState(),
+    connectivityStatus: ConnectivityStatus = ConnectivityStatus(),
+    aiSculptState: AiSculptUiState = AiSculptUiState.Idle,
+    activeAi3dProp: AiGenerated3dProp? = null,
+    selected3dFinish: Mascot3dMaterialFinish = Mascot3dMaterialFinish.PLUSH_FUR,
+    audioTranscribeState: AudioTranscribeUiState = AudioTranscribeUiState.Idle,
     onPetMascot: (Boolean) -> Unit = {},
     onFeedTreat: (MascotTreat) -> Unit = {},
     onSaveMascot: (MascotConfig) -> Unit,
@@ -879,16 +895,26 @@ fun MascotStudioContent(
     onOpenCozyRoom: () -> Unit = {},
     onGenerateMascotFromImage: (Uri?, String) -> Unit = { _, _ -> },
     onResetMascotImageGen: () -> Unit = {},
+    onSelect3dFinish: (Mascot3dMaterialFinish) -> Unit = {},
+    onSculpt3dProp: (prompt: String, finish: Mascot3dMaterialFinish, includeTexture: Boolean) -> Unit = { _, _, _ -> },
+    onClearAi3dProp: () -> Unit = {},
+    onResetAiSculptState: () -> Unit = {},
+    onTranscribeAudio: (filePath: String, target: AudioTranscribeTarget) -> Unit = { _, _ -> },
+    onResetAudioTranscribe: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWellnessPalette.current
     var nameDraft by remember(mascot.name) { mutableStateOf(mascot.name) }
     var pickedPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var stylePrompt by remember { mutableStateOf("Cozy 3D storybook buddy") }
+    var sculptPrompt by remember { mutableStateOf("") }
+    var includeTexture by remember { mutableStateOf(true) }
     val hasCustomArt = remember(mascot.customImagePath) {
         mascot.customImagePath.isNotBlank() && File(mascot.customImagePath).exists()
     }
     var show3DMascot by remember { mutableStateOf(!mascot.useCustomImage) }
+    val qualityTier = resolveMascot3dQualityTier(connectivityStatus.tier)
+    val isShowing3D = show3DMascot && !(hasCustomArt && mascot.useCustomImage)
     val stylePresets = listOf(
         "Cozy 3D Toy",
         "Watercolor Critter",
@@ -896,6 +922,25 @@ fun MascotStudioContent(
         "Storybook Plushie",
         "Space Explorer"
     )
+    val sculptPresets = listOf(
+        "Glow Mushroom" to "Glow Mushroom 🍄",
+        "Mini Rocket" to "Mini Rocket 🚀",
+        "Star Trophy" to "Star Trophy 🏆",
+        "Cozy Guitar" to "Cozy Guitar 🎸"
+    )
+
+    LaunchedEffect(audioTranscribeState) {
+        if (audioTranscribeState is AudioTranscribeUiState.Success &&
+            audioTranscribeState.target == AudioTranscribeTarget.SCULPT_3D
+        ) {
+            sculptPrompt = if (sculptPrompt.isBlank()) {
+                audioTranscribeState.transcript
+            } else {
+                "${sculptPrompt.trim()} ${audioTranscribeState.transcript}"
+            }.take(120)
+            onResetAudioTranscribe()
+        }
+    }
 
     val pickPhotoLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -924,7 +969,7 @@ fun MascotStudioContent(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    if (show3DMascot && !(hasCustomArt && mascot.useCustomImage)) {
+                    if (isShowing3D) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -933,10 +978,13 @@ fun MascotStudioContent(
                             GlMascotStage(
                                 mascot = mascot,
                                 mascotMood = mood,
+                                qualityTier = qualityTier,
+                                materialFinish = selected3dFinish,
+                                aiProp = activeAi3dProp,
                                 onPetMascot = onPetMascot,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(228.dp)
+                                    .height(236.dp)
                                     .clip(RoundedCornerShape(22.dp))
                             )
                             Surface(
@@ -944,7 +992,7 @@ fun MascotStudioContent(
                                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
                             ) {
                                 Text(
-                                    text = "💕 Bond Lv.${bondState.bondLevel} (${bondState.xpIntoLevel}/${bondState.xpPerLevel} XP) • Drag to spin 🧊, tap to pet!",
+                                    text = "💕 Bond Lv.${bondState.bondLevel} (${bondState.xpIntoLevel}/${bondState.xpPerLevel} XP) • Drag to spin, tap to pet!",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -1058,6 +1106,406 @@ fun MascotStudioContent(
                         }
                         Spacer(Modifier.width(8.dp))
                         Text("Ask ${mascot.name} for a Live Update ✨")
+                    }
+                }
+            }
+        }
+
+        if (isShowing3D) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (qualityTier == Mascot3dQualityTier.ULTRA_HD_CLOUD) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ultra_hd_3d_studio_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (qualityTier == Mascot3dQualityTier.ULTRA_HD_CLOUD) {
+                            Text(
+                                text = "Ultra-HD 3D Studio ✨ (Wi-Fi)",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "High-poly sculpted limbs, animated blinking, PBR shaders, and AI-crafted 3D props & textures are active on Wi-Fi!",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            Text(
+                                text = "Surface Material Finish",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(Mascot3dMaterialFinish.entries) { finish ->
+                                    FilterChip(
+                                        selected = selected3dFinish == finish,
+                                        onClick = { onSelect3dFinish(finish) },
+                                        label = { Text("${finish.emoji} ${finish.title}") },
+                                        modifier = Modifier.testTag("finish_${finish.name}")
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = sculptPrompt,
+                                    onValueChange = { sculptPrompt = it.take(120) },
+                                    label = { Text("AI 3D Prop Sculptor ✨") },
+                                    placeholder = { Text("e.g., Glow Mushroom or Mini Rocket") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("sculpt_3d_prompt_input")
+                                )
+                                VoiceTranscribeMicButton(
+                                    target = AudioTranscribeTarget.SCULPT_3D,
+                                    isCloudAllowed = connectivityStatus.isWifiConnected,
+                                    audioTranscribeState = audioTranscribeState,
+                                    onRecordedAudio = onTranscribeAudio,
+                                    modifier = Modifier.testTag("sculpt_3d_voice_btn")
+                                )
+                            }
+
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(sculptPresets) { (promptVal, labelVal) ->
+                                    SuggestionChip(
+                                        onClick = { sculptPrompt = promptVal },
+                                        label = { Text(labelVal) }
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Paint Seamless Pedestal & Prop Texture 🎨",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Switch(
+                                    checked = includeTexture,
+                                    onCheckedChange = { includeTexture = it },
+                                    modifier = Modifier.testTag("sculpt_3d_texture_switch")
+                                )
+                            }
+
+                            when (aiSculptState) {
+                                is AiSculptUiState.Generating -> {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                            Text(aiSculptState.stepLabel, style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                    }
+                                }
+                                is AiSculptUiState.Error -> {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = aiSculptState.message,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                            OutlinedButton(onClick = onResetAiSculptState) {
+                                                Text("Dismiss")
+                                            }
+                                        }
+                                    }
+                                }
+                                is AiSculptUiState.Success -> {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "✨ Added \"${aiSculptState.prop.title}\" beside ${mascot.name}!",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
+                                    }
+                                }
+                                AiSculptUiState.Idle -> Unit
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { onSculpt3dProp(sculptPrompt, selected3dFinish, includeTexture) },
+                                    enabled = aiSculptState !is AiSculptUiState.Generating && sculptPrompt.isNotBlank(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("sculpt_3d_button")
+                                ) {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Sculpt 3D Prop ✨", maxLines = 1)
+                                }
+                                if (activeAi3dProp != null) {
+                                    OutlinedButton(
+                                        onClick = onClearAi3dProp,
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("clear_3d_prop_button")
+                                    ) {
+                                        Text("Clear Prop")
+                                    }
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "🧊 Offline Low-Poly 3D Active",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (connectivityStatus.tier == ConnectivityTier.CELLULAR_DATA) {
+                                    "Mobile data keeps 3D in lightweight Low-Poly mode to save data. Connect to Wi-Fi to auto-upgrade to Ultra-HD sculpted models, PBR shaders & AI 3D props! ✨"
+                                } else {
+                                    "You're offline, so ${mascot.name} switched cleanly to lightweight Low-Poly 3D. Connect to Wi-Fi anytime to auto-enable Ultra-HD 3D & AI sculpting! ✨"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (isShowing3D) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (qualityTier == Mascot3dQualityTier.ULTRA_HD_CLOUD) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ultra_hd_3d_studio_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (qualityTier == Mascot3dQualityTier.ULTRA_HD_CLOUD) {
+                            Text(
+                                text = "Ultra-HD 3D Studio ✨ (Wi-Fi)",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "High-poly sculpted limbs, animated blinking, PBR shaders, and AI-crafted 3D props & textures are active on Wi-Fi!",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            Text(
+                                text = "Surface Material Finish",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(Mascot3dMaterialFinish.entries) { finish ->
+                                    FilterChip(
+                                        selected = selected3dFinish == finish,
+                                        onClick = { onSelect3dFinish(finish) },
+                                        label = { Text("${finish.emoji} ${finish.title}") },
+                                        modifier = Modifier.testTag("finish_${finish.name}")
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = sculptPrompt,
+                                    onValueChange = { sculptPrompt = it.take(120) },
+                                    label = { Text("AI 3D Prop Sculptor ✨") },
+                                    placeholder = { Text("e.g., Glow Mushroom or Mini Rocket") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("sculpt_3d_prompt_input")
+                                )
+                                VoiceTranscribeMicButton(
+                                    target = AudioTranscribeTarget.SCULPT_3D,
+                                    isCloudAllowed = connectivityStatus.isWifiConnected,
+                                    audioTranscribeState = audioTranscribeState,
+                                    onRecordedAudio = onTranscribeAudio,
+                                    modifier = Modifier.testTag("sculpt_3d_voice_btn")
+                                )
+                            }
+
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(sculptPresets) { (promptVal, labelVal) ->
+                                    SuggestionChip(
+                                        onClick = { sculptPrompt = promptVal },
+                                        label = { Text(labelVal) }
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Paint Seamless Pedestal & Prop Texture 🎨",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Switch(
+                                    checked = includeTexture,
+                                    onCheckedChange = { includeTexture = it },
+                                    modifier = Modifier.testTag("sculpt_3d_texture_switch")
+                                )
+                            }
+
+                            when (aiSculptState) {
+                                is AiSculptUiState.Generating -> {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                            Text(aiSculptState.stepLabel, style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                    }
+                                }
+                                is AiSculptUiState.Error -> {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = aiSculptState.message,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                            OutlinedButton(onClick = onResetAiSculptState) {
+                                                Text("Dismiss")
+                                            }
+                                        }
+                                    }
+                                }
+                                is AiSculptUiState.Success -> {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "✨ Added \"${aiSculptState.prop.title}\" beside ${mascot.name}!",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
+                                    }
+                                }
+                                AiSculptUiState.Idle -> Unit
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { onSculpt3dProp(sculptPrompt, selected3dFinish, includeTexture) },
+                                    enabled = aiSculptState !is AiSculptUiState.Generating && sculptPrompt.isNotBlank(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("sculpt_3d_button")
+                                ) {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Sculpt 3D Prop ✨", maxLines = 1)
+                                }
+                                if (activeAi3dProp != null) {
+                                    OutlinedButton(
+                                        onClick = onClearAi3dProp,
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("clear_3d_prop_button")
+                                    ) {
+                                        Text("Clear Prop")
+                                    }
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "🧊 Offline Low-Poly 3D Active",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (connectivityStatus.tier == ConnectivityTier.CELLULAR_DATA) {
+                                    "Mobile data keeps 3D in lightweight Low-Poly mode to save data. Connect to Wi-Fi to auto-upgrade to Ultra-HD sculpted models, PBR shaders & AI 3D props! ✨"
+                                } else {
+                                    "You're offline, so ${mascot.name} switched cleanly to lightweight Low-Poly 3D. Connect to Wi-Fi anytime to auto-enable Ultra-HD 3D & AI sculpting! ✨"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

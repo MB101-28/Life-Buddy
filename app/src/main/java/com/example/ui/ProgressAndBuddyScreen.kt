@@ -77,12 +77,14 @@ import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.data.ConnectivityStatus
 import com.example.model.AchievementBadge
+import com.example.model.AiGenerated3dProp
 import com.example.model.BuddyRewardItem
 import com.example.model.CozyRoomState
 import com.example.model.DailyHabitLog
 import com.example.model.DreamCheckInEntry
 import com.example.model.FamilyLeaderboardEntry
 import com.example.model.GeneratedStorybook
+import com.example.model.Mascot3dMaterialFinish
 import com.example.model.MascotAccessory
 import com.example.model.MascotBondState
 import com.example.model.MascotConfig
@@ -102,6 +104,7 @@ import com.example.model.StreakState
 import com.example.model.UserProfile
 import com.example.model.offlineStarterRoomCatalog
 import com.example.ui.theme.LocalWellnessPalette
+import com.example.viewmodel.AiSculptUiState
 import com.example.viewmodel.ArtworkStudioUiState
 import com.example.viewmodel.AudioTranscribeTarget
 import com.example.viewmodel.AudioTranscribeUiState
@@ -143,6 +146,9 @@ fun ProgressAndBuddyScreen(
     audioTranscribeState: AudioTranscribeUiState = AudioTranscribeUiState.Idle,
     artworkStudioState: ArtworkStudioUiState = ArtworkStudioUiState.Idle,
     docHelperState: DocHelperUiState = DocHelperUiState.Idle,
+    aiSculptState: AiSculptUiState = AiSculptUiState.Idle,
+    activeAi3dProp: AiGenerated3dProp? = null,
+    selected3dFinish: Mascot3dMaterialFinish = Mascot3dMaterialFinish.PLUSH_FUR,
     onSaveMascot: (MascotConfig) -> Unit,
     onRefreshMascotUpdate: () -> Unit,
     onPetMascot: (Boolean) -> Unit = {},
@@ -175,6 +181,10 @@ fun ProgressAndBuddyScreen(
     onBuyOrEquipHabitat: (MascotHabitat) -> Unit = { onSaveMascot(mascot.copy(habitat = it)) },
     onGenerateMascotFromImage: (Uri?, String) -> Unit = { _, _ -> },
     onResetMascotImageGen: () -> Unit = {},
+    onSelect3dFinish: (Mascot3dMaterialFinish) -> Unit = {},
+    onSculpt3dProp: (String, Mascot3dMaterialFinish, Boolean) -> Unit = { _, _, _ -> },
+    onClearAi3dProp: () -> Unit = {},
+    onResetAiSculptState: () -> Unit = {},
     onSendChat: (String) -> Unit,
     onSendChatWithSearch: (String, Boolean) -> Unit = { msg, _ -> onSendChat(msg) },
     onTranscribeAudio: (String, AudioTranscribeTarget) -> Unit = { _, _ -> },
@@ -294,6 +304,11 @@ fun ProgressAndBuddyScreen(
                 starBalance = starRewardsState.starBalance,
                 inventory = mascotInventory,
                 bondState = mascotBondState,
+                connectivityStatus = connectivityStatus,
+                aiSculptState = aiSculptState,
+                activeAi3dProp = activeAi3dProp,
+                selected3dFinish = selected3dFinish,
+                audioTranscribeState = audioTranscribeState,
                 onPetMascot = onPetMascot,
                 onFeedTreat = onFeedTreat,
                 onSaveMascot = onSaveMascot,
@@ -308,6 +323,12 @@ fun ProgressAndBuddyScreen(
                 onOpenCozyRoom = { selectedTab = 2 },
                 onGenerateMascotFromImage = onGenerateMascotFromImage,
                 onResetMascotImageGen = onResetMascotImageGen,
+                onSelect3dFinish = onSelect3dFinish,
+                onSculpt3dProp = onSculpt3dProp,
+                onClearAi3dProp = onClearAi3dProp,
+                onResetAiSculptState = onResetAiSculptState,
+                onTranscribeAudio = onTranscribeAudio,
+                onResetAudioTranscribe = onResetAudioTranscribe,
                 modifier = Modifier
                     .widthIn(max = 640.dp)
                     .fillMaxSize()
