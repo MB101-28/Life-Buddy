@@ -17,11 +17,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ShoppingBag
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.Visibility
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -58,13 +54,13 @@ import com.example.model.habitatStarPrice
 import com.example.ui.theme.LocalWellnessPalette
 
 enum class BoutiqueCategory(val label: String) {
-    ALL("All Gear ✨"),
-    OUTFITS("Outfits & Capes 🦸"),
-    PET_PALS("Tiny Pet Pals 🐾"),
-    ROOM_EFFECTS("Room Effects ✨"),
-    ACCESSORIES("Hats & Shades 🧢"),
-    ROOM_DECOR("Cozy Room 🛋️"),
-    HABITATS("Habitats 🌿")
+    ALL("All Gear"),
+    OUTFITS("Outfits & Capes"),
+    PET_PALS("Tiny Pet Pals"),
+    ROOM_EFFECTS("Room Effects"),
+    ACCESSORIES("Hats & Shades"),
+    ROOM_DECOR("Cozy Room"),
+    HABITATS("Habitats")
 }
 
 private sealed class BoutiqueCatalogEntry(
@@ -277,7 +273,7 @@ fun MascotBoutiqueContent(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${mascot.name}'s Star Boutique 🛍️",
+                                text = "${mascot.name}'s Star Boutique",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold
                             )
@@ -298,7 +294,7 @@ fun MascotBoutiqueContent(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Star,
+                                    imageVector = LucideIcons.Star,
                                     contentDescription = "Buddy Stars",
                                     tint = palette.sunAccent,
                                     modifier = Modifier.size(18.dp)
@@ -327,17 +323,17 @@ fun MascotBoutiqueContent(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = if (tryOnItem != null) "Live Try-On Preview 👀" else "Equipped Look ✨",
+                                text = if (tryOnItem != null) "Live Try-On Preview" else "Equipped Look",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
                             )
-                            LoadoutBadgeLine("🦸", previewConfig.outfit.title)
-                            LoadoutBadgeLine("🐾", previewConfig.petPal.title)
-                            LoadoutBadgeLine("✨", previewConfig.roomEffect.title)
-                            LoadoutBadgeLine("🧢", previewConfig.accessory.title)
+                            LoadoutBadgeLine(LucideIcons.Sparkles, previewConfig.outfit.title)
+                            LoadoutBadgeLine(LucideIcons.Cat, previewConfig.petPal.title)
+                            LoadoutBadgeLine(LucideIcons.Wand2, previewConfig.roomEffect.title)
+                            LoadoutBadgeLine(LucideIcons.Star, previewConfig.accessory.title)
                             Text(
-                                text = "Collection: $unlockedCount unlocked 🎉",
+                                text = "Collection: $unlockedCount unlocked",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -357,7 +353,7 @@ fun MascotBoutiqueContent(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Trying On: ${previewing.emoji} ${previewing.title}",
+                                    text = "Trying On: ${previewing.title}",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -375,10 +371,10 @@ fun MascotBoutiqueContent(
                                     ) {
                                         Text(
                                             when {
-                                                previewing.isEquipped -> "Equipped ✓"
-                                                previewing.isOwned -> "Equip Free ✨"
-                                                canBuyPreview -> "Buy ${previewing.costStars} ⭐"
-                                                else -> "Need ${previewing.costStars - starBalance} ⭐"
+                                                previewing.isEquipped -> "Equipped"
+                                                previewing.isOwned -> "Equip Free"
+                                                canBuyPreview -> "Buy ${previewing.costStars} Stars"
+                                                else -> "Need ${previewing.costStars - starBalance} Stars"
                                             },
                                             maxLines = 1
                                         )
@@ -447,7 +443,7 @@ fun MascotBoutiqueContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Earn More Buddy Stars 🌟",
+                        text = "Earn More Buddy Stars",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -458,7 +454,7 @@ fun MascotBoutiqueContent(
                                 color = MaterialTheme.colorScheme.surface
                             ) {
                                 Text(
-                                    text = "${reason.emoji} ${reason.label} (+${reason.stars}⭐)",
+                                    text = "${reason.label} (+${reason.stars})",
                                     style = MaterialTheme.typography.labelMedium,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                                 )
@@ -472,12 +468,15 @@ fun MascotBoutiqueContent(
 }
 
 @Composable
-private fun LoadoutBadgeLine(icon: String, label: String) {
+private fun LoadoutBadgeLine(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String
+) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(icon, style = MaterialTheme.typography.labelMedium)
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
@@ -545,9 +544,9 @@ private fun BoutiqueItemCard(
                 ) {
                     Text(
                         text = when {
-                            entry.isEquipped -> "Active ✓"
+                            entry.isEquipped -> "Active"
                             entry.isOwned -> "Owned"
-                            else -> "${entry.costStars} ⭐"
+                            else -> "${entry.costStars} Stars"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
@@ -587,7 +586,7 @@ private fun BoutiqueItemCard(
                             .testTag("boutique_try_${entry.key}")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Visibility,
+                            imageVector = LucideIcons.Eye,
                             contentDescription = "Try on ${entry.title}",
                             modifier = Modifier.size(16.dp)
                         )
@@ -602,7 +601,7 @@ private fun BoutiqueItemCard(
                             .height(48.dp)
                             .testTag("boutique_buy_${entry.key}")
                     ) {
-                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(LucideIcons.CircleCheck, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Wearing", maxLines = 1)
                     }
@@ -617,7 +616,7 @@ private fun BoutiqueItemCard(
                             .testTag("boutique_buy_${entry.key}")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ShoppingBag,
+                            imageVector = LucideIcons.ShoppingBag,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -626,7 +625,7 @@ private fun BoutiqueItemCard(
                             text = when {
                                 entry.isOwned -> "Equip"
                                 canAfford -> "Buy"
-                                else -> "Need ${entry.costStars - starBalance}⭐"
+                                else -> "Need ${entry.costStars - starBalance}"
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

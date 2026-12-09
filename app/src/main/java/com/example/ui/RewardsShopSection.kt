@@ -16,11 +16,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CardGiftcard
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Star
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -91,7 +87,7 @@ fun RewardsShopContent(
                         modifier = Modifier.size(64.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text("⭐", style = MaterialTheme.typography.headlineLarge)
+                            Icon(LucideIcons.Star, contentDescription = null, tint = palette.sunAccent, modifier = Modifier.size(28.dp))
                         }
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -101,7 +97,7 @@ fun RewardsShopContent(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Lifetime earned: ${starState.totalStarsEarned} ⭐ • Spend stars on Mascot Gear or Family Treats!",
+                            text = "Lifetime earned: ${starState.totalStarsEarned} Stars • Spend stars on Mascot Gear or Family Treats!",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -125,9 +121,9 @@ fun RewardsShopContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("🛍️", style = MaterialTheme.typography.headlineMedium)
+                    Icon(LucideIcons.ShoppingBag, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Mascot Star Boutique ✨", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("Mascot Star Boutique", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Text(
                             text = "Unlock outfits, tiny pet pals & room magic without a PIN!",
                             style = MaterialTheme.typography.bodySmall,
@@ -140,7 +136,7 @@ fun RewardsShopContent(
                             .height(48.dp)
                             .testTag("rewards_open_boutique_button")
                     ) {
-                        Text("Shop 🐾")
+                        Text("Shop")
                     }
                 }
             }
@@ -148,7 +144,7 @@ fun RewardsShopContent(
 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("How to Earn Stars ✨", style = MaterialTheme.typography.titleMedium)
+                Text("How to Earn Stars", style = MaterialTheme.typography.titleMedium)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(StarEarnReason.entries) { reason ->
                         Surface(
@@ -160,10 +156,10 @@ fun RewardsShopContent(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(reason.emoji)
+                                Icon(LucideIcons.Star, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                 Column {
                                     Text(
-                                        text = "+${reason.stars} ⭐",
+                                        text = "+${reason.stars} Stars",
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
@@ -197,7 +193,7 @@ fun RewardsShopContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("🛡️", style = MaterialTheme.typography.headlineMedium)
+                        Icon(LucideIcons.ShieldCheck, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Streak Freeze Shield (${streakState.freezeShieldCount}/$MAX_FREEZE_SHIELDS)",
@@ -205,7 +201,7 @@ fun RewardsShopContent(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Auto-protects your habit streak if you ever miss a day! (Also free on every 7-day milestone 🔥)",
+                                text = "Auto-protects your habit streak if you ever miss a day! (Also free on every 7-day milestone)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -221,13 +217,13 @@ fun RewardsShopContent(
                             .height(48.dp)
                             .testTag("shop_buy_freeze_shield_button")
                     ) {
-                        Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(LucideIcons.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
                             when {
-                                streakState.freezeShieldCount >= MAX_FREEZE_SHIELDS -> "Max 3 Freeze Shields Banked ✅"
-                                starState.starBalance >= FREEZE_SHIELD_COST_STARS -> "Get Freeze Shield ($FREEZE_SHIELD_COST_STARS ⭐)"
-                                else -> "Need ${FREEZE_SHIELD_COST_STARS - starState.starBalance} more ⭐"
+                                streakState.freezeShieldCount >= MAX_FREEZE_SHIELDS -> "Max 3 Freeze Shields Banked"
+                                starState.starBalance >= FREEZE_SHIELD_COST_STARS -> "Get Freeze Shield ($FREEZE_SHIELD_COST_STARS Stars)"
+                                else -> "Need ${FREEZE_SHIELD_COST_STARS - starState.starBalance} more Stars"
                             }
                         )
                     }
@@ -236,7 +232,7 @@ fun RewardsShopContent(
         }
 
         item {
-            Text("Parent-Approved Treats 🎁", style = MaterialTheme.typography.titleLarge)
+            Text("Parent-Approved Treats", style = MaterialTheme.typography.titleLarge)
         }
 
         val activeCatalog = starState.catalog.filter { it.enabled }
@@ -302,7 +298,7 @@ fun RewardsShopContent(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Star,
+                                        imageVector = LucideIcons.Star,
                                         contentDescription = null,
                                         tint = palette.sunAccent,
                                         modifier = Modifier.size(16.dp)
@@ -324,16 +320,16 @@ fun RewardsShopContent(
                                 .testTag("redeem_reward_${item.id}")
                         ) {
                             Icon(
-                                imageVector = if (canAfford) Icons.Rounded.Lock else Icons.Rounded.CardGiftcard,
+                                imageVector = if (canAfford) LucideIcons.Lock else LucideIcons.Gift,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 if (canAfford) {
-                                    "Redeem with Parent PIN (${item.costStars} ⭐)"
+                                    "Redeem with Parent PIN (${item.costStars} Stars)"
                                 } else {
-                                    "Need ${item.costStars - starState.starBalance} more ⭐"
+                                    "Need ${item.costStars - starState.starBalance} more Stars"
                                 }
                             )
                         }
@@ -344,7 +340,7 @@ fun RewardsShopContent(
 
         if (starState.history.isNotEmpty()) {
             item {
-                Text("Recent Star History 📜", style = MaterialTheme.typography.titleMedium)
+                Text("Recent Star History", style = MaterialTheme.typography.titleMedium)
             }
             items(starState.history.take(15), key = { it.id }) { entry ->
                 val dateStr = remember(entry.timestampMillis) {
@@ -367,14 +363,14 @@ fun RewardsShopContent(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(entry.emoji, style = MaterialTheme.typography.titleLarge)
+                            Icon(LucideIcons.Award, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                             Column {
                                 Text(entry.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                 Text(dateStr, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         Text(
-                            text = if (entry.deltaStars > 0) "+${entry.deltaStars} ⭐" else "${entry.deltaStars} ⭐",
+                            text = if (entry.deltaStars > 0) "+${entry.deltaStars} Stars" else "${entry.deltaStars} Stars",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = if (entry.deltaStars > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
@@ -390,11 +386,11 @@ fun RewardsShopContent(
         var pinError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { pendingReward = null },
-            title = { Text("Parent PIN Approval 🔐") },
+            title = { Text("Parent PIN Approval") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Approve ${item.emoji} ${item.title} for ${item.costStars} ⭐?",
+                        text = "Approve ${item.title} for ${item.costStars} Stars?",
                         style = MaterialTheme.typography.bodyLarge
                     )
                     OutlinedTextField(
@@ -433,7 +429,7 @@ fun RewardsShopContent(
                     enabled = pin.length == 4,
                     modifier = Modifier.testTag("reward_pin_confirm")
                 ) {
-                    Text("Approve & Redeem 🎁")
+                    Text("Approve & Redeem")
                 }
             },
             dismissButton = {

@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -31,17 +32,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Brush
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Refresh
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -76,7 +71,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.ConnectivityStatus
-import com.example.data.ConnectivityTier
 import com.example.gl3d.GlMascotStage
 import com.example.model.AiGenerated3dProp
 import com.example.model.Mascot3dMaterialFinish
@@ -97,7 +91,6 @@ import com.example.model.MascotSpecies
 import com.example.model.MascotTreat
 import com.example.model.accessoryStarPrice
 import com.example.model.habitatStarPrice
-import com.example.model.resolveMascot3dQualityTier
 import com.example.ui.theme.LocalWellnessPalette
 import com.example.viewmodel.AiSculptUiState
 import com.example.viewmodel.AudioTranscribeTarget
@@ -780,12 +773,23 @@ fun HomeMascotUpdateCard(
                             shape = RoundedCornerShape(10.dp),
                             color = palette.sunSoft
                         ) {
-                            Text(
-                                text = "Bond Lv.${bondState.bondLevel} 💕",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = LucideIcons.Heart,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "Bond Lv.${bondState.bondLevel}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
 
@@ -795,7 +799,7 @@ fun HomeMascotUpdateCard(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         val displayUpdate = when (updateState) {
-                            is MascotUpdateState.Streaming -> "${updateState.message} ⚡"
+                            is MascotUpdateState.Streaming -> updateState.message
                             else -> mascot.latestUpdate
                         }
                         Text(
@@ -828,12 +832,12 @@ fun HomeMascotUpdateCard(
                         .testTag("mascot_refresh_update_button")
                 ) {
                     if (updateState is MascotUpdateState.Loading) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        BuddyInlineLoadingSpinner(size = 18.dp)
                     } else {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(LucideIcons.RefreshCw, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                     Spacer(Modifier.width(4.dp))
-                    Text("Update ✨", maxLines = 1)
+                    Text("Update", maxLines = 1)
                 }
                 FilledTonalButton(
                     onClick = onOpenCozyRoom,
@@ -842,7 +846,9 @@ fun HomeMascotUpdateCard(
                         .height(48.dp)
                         .testTag("mascot_cozy_room_button")
                 ) {
-                    Text("🛋️ Room", maxLines = 1)
+                    Icon(LucideIcons.Armchair, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Room", maxLines = 1)
                 }
                 FilledTonalButton(
                     onClick = onOpenBoutique,
@@ -851,7 +857,9 @@ fun HomeMascotUpdateCard(
                         .height(48.dp)
                         .testTag("mascot_boutique_button")
                 ) {
-                    Text("🛍️ Shop", maxLines = 1)
+                    Icon(LucideIcons.ShoppingBag, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Shop", maxLines = 1)
                 }
                 OutlinedButton(
                     onClick = onOpenCustomizer,
@@ -860,7 +868,7 @@ fun HomeMascotUpdateCard(
                         .height(48.dp)
                         .testTag("mascot_customize_button")
                 ) {
-                    Icon(Icons.Rounded.Brush, contentDescription = "Customize Mascot", modifier = Modifier.size(18.dp))
+                    Icon(LucideIcons.Palette, contentDescription = "Customize Mascot", modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -913,7 +921,8 @@ fun MascotStudioContent(
         mascot.customImagePath.isNotBlank() && File(mascot.customImagePath).exists()
     }
     var show3DMascot by remember { mutableStateOf(!mascot.useCustomImage) }
-    val qualityTier = resolveMascot3dQualityTier(connectivityStatus.tier)
+    var showCustomizeDrawer by remember { mutableStateOf(false) }
+    val qualityTier = Mascot3dQualityTier.ULTRA_HD_CLOUD
     val isShowing3D = show3DMascot && !(hasCustomArt && mascot.useCustomImage)
     val stylePresets = listOf(
         "Cozy 3D Toy",
@@ -923,10 +932,10 @@ fun MascotStudioContent(
         "Space Explorer"
     )
     val sculptPresets = listOf(
-        "Glow Mushroom" to "Glow Mushroom 🍄",
-        "Mini Rocket" to "Mini Rocket 🚀",
-        "Star Trophy" to "Star Trophy 🏆",
-        "Cozy Guitar" to "Cozy Guitar 🎸"
+        "Glow Mushroom" to "Glow Mushroom",
+        "Mini Rocket" to "Mini Rocket",
+        "Star Trophy" to "Star Trophy",
+        "Cozy Guitar" to "Cozy Guitar"
     )
 
     LaunchedEffect(audioTranscribeState) {
@@ -954,7 +963,7 @@ fun MascotStudioContent(
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
             Card(
@@ -991,12 +1000,23 @@ fun MascotStudioContent(
                                 shape = RoundedCornerShape(50),
                                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
                             ) {
-                                Text(
-                                    text = "💕 Bond Lv.${bondState.bondLevel} (${bondState.xpIntoLevel}/${bondState.xpPerLevel} XP) • Drag to spin, tap to pet!",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = LucideIcons.Heart,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "Bond Lv.${bondState.bondLevel} (${bondState.xpIntoLevel}/${bondState.xpPerLevel} XP) • Drag to spin, tap to pet",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
                         }
                     } else {
@@ -1016,7 +1036,10 @@ fun MascotStudioContent(
                                 show3DMascot = true
                                 if (mascot.useCustomImage) onSaveMascot(mascot.copy(useCustomImage = false))
                             },
-                            label = { Text("🧊 3D Model") },
+                            leadingIcon = {
+                                Icon(LucideIcons.Cube, contentDescription = null, modifier = Modifier.size(16.dp))
+                            },
+                            label = { Text("3D Model") },
                             modifier = Modifier.testTag("mascot_mode_3d")
                         )
                         FilterChip(
@@ -1025,7 +1048,10 @@ fun MascotStudioContent(
                                 show3DMascot = false
                                 if (mascot.useCustomImage) onSaveMascot(mascot.copy(useCustomImage = false))
                             },
-                            label = { Text("🎨 2D Cute") },
+                            leadingIcon = {
+                                Icon(LucideIcons.Palette, contentDescription = null, modifier = Modifier.size(16.dp))
+                            },
+                            label = { Text("2D Cute") },
                             modifier = Modifier.testTag("mascot_mode_classic")
                         )
                         if (hasCustomArt) {
@@ -1035,7 +1061,10 @@ fun MascotStudioContent(
                                     show3DMascot = false
                                     onSaveMascot(mascot.copy(useCustomImage = true))
                                 },
-                                label = { Text("🖼️ AI Art") },
+                                leadingIcon = {
+                                    Icon(LucideIcons.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                label = { Text("AI Art") },
                                 modifier = Modifier.testTag("mascot_mode_ai")
                             )
                         }
@@ -1056,7 +1085,9 @@ fun MascotStudioContent(
                                 .height(48.dp)
                                 .testTag("studio_open_cozy_room")
                         ) {
-                            Text("🛋️ Cozy Room", maxLines = 1)
+                            Icon(LucideIcons.Armchair, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Cozy Room", maxLines = 1)
                         }
                         FilledTonalButton(
                             onClick = onOpenBoutique,
@@ -1066,7 +1097,9 @@ fun MascotStudioContent(
                                 .height(48.dp)
                                 .testTag("mascot_boutique_star_pill")
                         ) {
-                            Text("⭐ $starBalance • Shop 🛍️", maxLines = 1)
+                            Icon(LucideIcons.ShoppingBag, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("$starBalance Stars • Shop", maxLines = 1)
                         }
                     }
                     Surface(
@@ -1075,7 +1108,7 @@ fun MascotStudioContent(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         val displayStudioUpdate = when (updateState) {
-                            is MascotUpdateState.Streaming -> "${updateState.message} ⚡"
+                            is MascotUpdateState.Streaming -> updateState.message
                             else -> mascot.latestUpdate
                         }
                         Text(
@@ -1100,12 +1133,15 @@ fun MascotStudioContent(
                             .testTag("studio_refresh_mascot_update")
                     ) {
                         if (updateState is MascotUpdateState.Loading) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            BuddyInlineLoadingSpinner(
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                size = 18.dp
+                            )
                         } else {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                            Icon(LucideIcons.Sparkles, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
                         Spacer(Modifier.width(8.dp))
-                        Text("Ask ${mascot.name} for a Live Update ✨")
+                        Text("Ask ${mascot.name} for a Live Update")
                     }
                 }
             }
@@ -1116,11 +1152,7 @@ fun MascotStudioContent(
                 Card(
                     shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = if (qualityTier == Mascot3dQualityTier.ULTRA_HD_CLOUD) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-                        }
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1130,34 +1162,45 @@ fun MascotStudioContent(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        if (qualityTier == Mascot3dQualityTier.ULTRA_HD_CLOUD) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = LucideIcons.Cube,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
                             Text(
-                                text = "Ultra-HD 3D Studio ✨ (Wi-Fi)",
+                                text = "3D Surface & Sculpt Studio",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text(
-                                text = "High-poly sculpted limbs, animated blinking, PBR shaders, and AI-crafted 3D props & textures are active on Wi-Fi!",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        }
+                        Text(
+                            text = "Choose a tactile 3D surface finish or sculpt a custom 3D prop beside ${mascot.name}.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
 
-                            Text(
-                                text = "Surface Material Finish",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(Mascot3dMaterialFinish.entries) { finish ->
-                                    FilterChip(
-                                        selected = selected3dFinish == finish,
-                                        onClick = { onSelect3dFinish(finish) },
-                                        label = { Text("${finish.emoji} ${finish.title}") },
-                                        modifier = Modifier.testTag("finish_${finish.name}")
-                                    )
-                                }
+                        Text(
+                            text = "Surface Material Finish",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(Mascot3dMaterialFinish.entries) { finish ->
+                                FilterChip(
+                                    selected = selected3dFinish == finish,
+                                    onClick = { onSelect3dFinish(finish) },
+                                    label = { Text(finish.title) },
+                                    modifier = Modifier.testTag("finish_${finish.name}")
+                                )
                             }
+                        }
 
+                        if (qualityTier == Mascot3dQualityTier.ULTRA_HD_CLOUD) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1166,7 +1209,7 @@ fun MascotStudioContent(
                                 OutlinedTextField(
                                     value = sculptPrompt,
                                     onValueChange = { sculptPrompt = it.take(120) },
-                                    label = { Text("AI 3D Prop Sculptor ✨") },
+                                    label = { Text("3D Prop Sculptor") },
                                     placeholder = { Text("e.g., Glow Mushroom or Mini Rocket") },
                                     singleLine = true,
                                     modifier = Modifier
@@ -1175,7 +1218,7 @@ fun MascotStudioContent(
                                 )
                                 VoiceTranscribeMicButton(
                                     target = AudioTranscribeTarget.SCULPT_3D,
-                                    isCloudAllowed = connectivityStatus.isWifiConnected,
+                                    isCloudAllowed = true,
                                     audioTranscribeState = audioTranscribeState,
                                     onRecordedAudio = onTranscribeAudio,
                                     modifier = Modifier.testTag("sculpt_3d_voice_btn")
@@ -1197,7 +1240,7 @@ fun MascotStudioContent(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Paint Seamless Pedestal & Prop Texture 🎨",
+                                    text = "Paint Seamless Pedestal & Prop Texture",
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -1210,20 +1253,12 @@ fun MascotStudioContent(
 
                             when (aiSculptState) {
                                 is AiSculptUiState.Generating -> {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MaterialTheme.colorScheme.secondaryContainer,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                                            Text(aiSculptState.stepLabel, style = MaterialTheme.typography.bodyMedium)
-                                        }
-                                    }
+                                    BuddyLoadingVisual(
+                                        kind = BuddyLoadingKind.SCULPTING_3D,
+                                        label = aiSculptState.stepLabel,
+                                        subtitle = "Shaping smooth 3D geometry & lighting",
+                                        compact = true
+                                    )
                                 }
                                 is AiSculptUiState.Error -> {
                                     Surface(
@@ -1252,212 +1287,23 @@ fun MascotStudioContent(
                                         color = MaterialTheme.colorScheme.primaryContainer,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text(
-                                            text = "✨ Added \"${aiSculptState.prop.title}\" beside ${mascot.name}!",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.padding(10.dp)
-                                        )
-                                    }
-                                }
-                                AiSculptUiState.Idle -> Unit
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Button(
-                                    onClick = { onSculpt3dProp(sculptPrompt, selected3dFinish, includeTexture) },
-                                    enabled = aiSculptState !is AiSculptUiState.Generating && sculptPrompt.isNotBlank(),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("sculpt_3d_button")
-                                ) {
-                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Sculpt 3D Prop ✨", maxLines = 1)
-                                }
-                                if (activeAi3dProp != null) {
-                                    OutlinedButton(
-                                        onClick = onClearAi3dProp,
-                                        modifier = Modifier
-                                            .height(48.dp)
-                                            .testTag("clear_3d_prop_button")
-                                    ) {
-                                        Text("Clear Prop")
-                                    }
-                                }
-                            }
-                        } else {
-                            Text(
-                                text = "🧊 Offline Low-Poly 3D Active",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = if (connectivityStatus.tier == ConnectivityTier.CELLULAR_DATA) {
-                                    "Mobile data keeps 3D in lightweight Low-Poly mode to save data. Connect to Wi-Fi to auto-upgrade to Ultra-HD sculpted models, PBR shaders & AI 3D props! ✨"
-                                } else {
-                                    "You're offline, so ${mascot.name} switched cleanly to lightweight Low-Poly 3D. Connect to Wi-Fi anytime to auto-enable Ultra-HD 3D & AI sculpting! ✨"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (isShowing3D) {
-            item {
-                Card(
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (qualityTier == Mascot3dQualityTier.ULTRA_HD_CLOUD) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-                        }
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("ultra_hd_3d_studio_card")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (qualityTier == Mascot3dQualityTier.ULTRA_HD_CLOUD) {
-                            Text(
-                                text = "Ultra-HD 3D Studio ✨ (Wi-Fi)",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "High-poly sculpted limbs, animated blinking, PBR shaders, and AI-crafted 3D props & textures are active on Wi-Fi!",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            Text(
-                                text = "Surface Material Finish",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(Mascot3dMaterialFinish.entries) { finish ->
-                                    FilterChip(
-                                        selected = selected3dFinish == finish,
-                                        onClick = { onSelect3dFinish(finish) },
-                                        label = { Text("${finish.emoji} ${finish.title}") },
-                                        modifier = Modifier.testTag("finish_${finish.name}")
-                                    )
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedTextField(
-                                    value = sculptPrompt,
-                                    onValueChange = { sculptPrompt = it.take(120) },
-                                    label = { Text("AI 3D Prop Sculptor ✨") },
-                                    placeholder = { Text("e.g., Glow Mushroom or Mini Rocket") },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("sculpt_3d_prompt_input")
-                                )
-                                VoiceTranscribeMicButton(
-                                    target = AudioTranscribeTarget.SCULPT_3D,
-                                    isCloudAllowed = connectivityStatus.isWifiConnected,
-                                    audioTranscribeState = audioTranscribeState,
-                                    onRecordedAudio = onTranscribeAudio,
-                                    modifier = Modifier.testTag("sculpt_3d_voice_btn")
-                                )
-                            }
-
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(sculptPresets) { (promptVal, labelVal) ->
-                                    SuggestionChip(
-                                        onClick = { sculptPrompt = promptVal },
-                                        label = { Text(labelVal) }
-                                    )
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "Paint Seamless Pedestal & Prop Texture 🎨",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Switch(
-                                    checked = includeTexture,
-                                    onCheckedChange = { includeTexture = it },
-                                    modifier = Modifier.testTag("sculpt_3d_texture_switch")
-                                )
-                            }
-
-                            when (aiSculptState) {
-                                is AiSculptUiState.Generating -> {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MaterialTheme.colorScheme.secondaryContainer,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
                                         Row(
-                                            modifier = Modifier.padding(12.dp),
+                                            modifier = Modifier.padding(10.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                                            Text(aiSculptState.stepLabel, style = MaterialTheme.typography.bodyMedium)
-                                        }
-                                    }
-                                }
-                                is AiSculptUiState.Error -> {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MaterialTheme.colorScheme.errorContainer,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Text(
-                                                text = aiSculptState.message,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onErrorContainer
+                                            Icon(
+                                                imageVector = LucideIcons.CircleCheck,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(18.dp)
                                             )
-                                            OutlinedButton(onClick = onResetAiSculptState) {
-                                                Text("Dismiss")
-                                            }
+                                            Text(
+                                                text = "Added \"${aiSculptState.prop.title}\" beside ${mascot.name}",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
                                         }
-                                    }
-                                }
-                                is AiSculptUiState.Success -> {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = "✨ Added \"${aiSculptState.prop.title}\" beside ${mascot.name}!",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.padding(10.dp)
-                                        )
                                     }
                                 }
                                 AiSculptUiState.Idle -> Unit
@@ -1475,9 +1321,9 @@ fun MascotStudioContent(
                                         .height(48.dp)
                                         .testTag("sculpt_3d_button")
                                 ) {
-                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Icon(LucideIcons.Sparkles, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Sculpt 3D Prop ✨", maxLines = 1)
+                                    Text("Sculpt 3D Prop", maxLines = 1)
                                 }
                                 if (activeAi3dProp != null) {
                                     OutlinedButton(
@@ -1490,21 +1336,6 @@ fun MascotStudioContent(
                                     }
                                 }
                             }
-                        } else {
-                            Text(
-                                text = "🧊 Offline Low-Poly 3D Active",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = if (connectivityStatus.tier == ConnectivityTier.CELLULAR_DATA) {
-                                    "Mobile data keeps 3D in lightweight Low-Poly mode to save data. Connect to Wi-Fi to auto-upgrade to Ultra-HD sculpted models, PBR shaders & AI 3D props! ✨"
-                                } else {
-                                    "You're offline, so ${mascot.name} switched cleanly to lightweight Low-Poly 3D. Connect to Wi-Fi anytime to auto-enable Ultra-HD 3D & AI sculpting! ✨"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                     }
                 }
@@ -1522,414 +1353,430 @@ fun MascotStudioContent(
         }
 
         item {
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = palette.creamSurface),
+            OutlinedButton(
+                onClick = { showCustomizeDrawer = !showCustomizeDrawer },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("mascot_photo_generator_card")
+                    .height(50.dp)
+                    .testTag("mascot_customize_drawer_toggle")
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("Create Mascot from Photo 🎨✨", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "Pick any photo (a pet, drawing, toy, or selfie) + style prompt to paint a custom AI mascot for Home & Mascot Studio!",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Icon(LucideIcons.Sliders, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (showCustomizeDrawer) {
+                        "Hide Look, Photo & Wardrobe Studio"
+                    } else {
+                        "Customize Look, Photo & Wardrobe"
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = if (showCustomizeDrawer) LucideIcons.ChevronUp else LucideIcons.ChevronDown,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+        item {
+            AnimatedVisibility(visible = showCustomizeDrawer) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Card(
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(containerColor = palette.creamSurface),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("mascot_photo_generator_card")
                     ) {
-                        if (pickedPhotoUri != null) {
-                            Box {
-                                AsyncImage(
-                                    model = pickedPhotoUri,
-                                    contentDescription = "Selected inspiration photo",
-                                    contentScale = ContentScale.Crop,
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(LucideIcons.Wand2, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                Text("Create Mascot from Photo", style = MaterialTheme.typography.titleMedium)
+                            }
+                            Text(
+                                text = "Pick any photo (a pet, drawing, toy, or selfie) + style prompt to paint a custom AI mascot for Home & Mascot Studio.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (pickedPhotoUri != null) {
+                                    Box {
+                                        AsyncImage(
+                                            model = pickedPhotoUri,
+                                            contentDescription = "Selected inspiration photo",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(64.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                        )
+                                        IconButton(
+                                            onClick = { pickedPhotoUri = null },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(28.dp)
+                                        ) {
+                                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
+                                                Icon(
+                                                    LucideIcons.X,
+                                                    contentDescription = "Clear selected photo",
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        pickPhotoLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    enabled = mascotImageGenState !is MascotImageGenState.Generating,
                                     modifier = Modifier
-                                        .size(64.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                )
-                                IconButton(
-                                    onClick = { pickedPhotoUri = null },
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(28.dp)
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("mascot_pick_photo_button")
                                 ) {
-                                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
-                                        Icon(
-                                            Icons.Rounded.Close,
-                                            contentDescription = "Clear selected photo",
-                                            modifier = Modifier.size(16.dp)
+                                    Icon(LucideIcons.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (pickedPhotoUri == null) "Pick Photo" else "Change Photo")
+                                }
+                            }
+
+                            OutlinedTextField(
+                                value = stylePrompt,
+                                onValueChange = { stylePrompt = it.take(120) },
+                                label = { Text("Mascot Art Style Prompt") },
+                                placeholder = { Text("e.g., Cozy 3D storybook critter with leafy cape") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("mascot_style_prompt_input")
+                            )
+
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(stylePresets) { preset ->
+                                    SuggestionChip(
+                                        onClick = { stylePrompt = preset },
+                                        label = { Text(preset) }
+                                    )
+                                }
+                            }
+
+                            when (mascotImageGenState) {
+                                is MascotImageGenState.Generating -> {
+                                    BuddyLoadingVisual(
+                                        kind = BuddyLoadingKind.STORY_PAINTING,
+                                        label = "Painting your custom mascot",
+                                        subtitle = "Crafting personality & cozy textures (30–60s)",
+                                        compact = true
+                                    )
+                                }
+                                is MascotImageGenState.Error -> {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = mascotImageGenState.message,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                            OutlinedButton(onClick = onResetMascotImageGen) {
+                                                Text("Dismiss")
+                                            }
+                                        }
+                                    }
+                                }
+                                is MascotImageGenState.Success -> {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = LucideIcons.CircleCheck,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Custom AI mascot saved! Now visible on Home & Mascot Studio.",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                    }
+                                }
+                                MascotImageGenState.Idle -> Unit
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { onGenerateMascotFromImage(pickedPhotoUri, stylePrompt) },
+                                    enabled = mascotImageGenState !is MascotImageGenState.Generating &&
+                                        (pickedPhotoUri != null || stylePrompt.isNotBlank()),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("mascot_generate_ai_button")
+                                ) {
+                                    Icon(LucideIcons.Sparkles, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Generate AI Mascot")
+                                }
+                                if (hasCustomArt) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onSaveMascot(mascot.copy(customImagePath = "", useCustomImage = false))
+                                            onResetMascotImageGen()
+                                        },
+                                        modifier = Modifier.height(48.dp)
+                                    ) {
+                                        Text("Clear AI Art")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Card(
+                        shape = RoundedCornerShape(22.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text("Mascot Name", style = MaterialTheme.typography.titleMedium)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = nameDraft,
+                                    onValueChange = { nameDraft = it.take(24) },
+                                    label = { Text("Little Mascot Name") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("mascot_name_input")
+                                )
+                                Button(
+                                    onClick = { onSaveMascot(mascot.copy(name = nameDraft)) },
+                                    enabled = nameDraft.isNotBlank(),
+                                    modifier = Modifier.height(52.dp)
+                                ) {
+                                    Text("Save")
+                                }
+                            }
+                        }
+                    }
+
+                    StudioSelectorCard(title = "Choose Species") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(MascotSpecies.entries) { sp ->
+                                FilterChip(
+                                    selected = mascot.species == sp,
+                                    onClick = { onSaveMascot(mascot.copy(species = sp)) },
+                                    label = { Text("${sp.emoji} ${sp.title}") },
+                                    modifier = Modifier.testTag("species_${sp.name}")
+                                )
+                            }
+                        }
+                    }
+
+                    StudioSelectorCard(title = "Color Palette") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(MascotPalette.entries) { pal ->
+                                val selected = mascot.palette == pal
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = Color(pal.accentHex),
+                                    modifier = Modifier
+                                        .border(
+                                            width = if (selected) 2.5.dp else 1.dp,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                            shape = RoundedCornerShape(16.dp)
+                                        )
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable { onSaveMascot(mascot.copy(palette = pal)) }
+                                        .testTag("palette_${pal.name}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(pal.bodyHex))
+                                        )
+                                        Text(
+                                            text = pal.title,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = Color(0xFF1D2420)
                                         )
                                     }
                                 }
                             }
                         }
-                        FilledTonalButton(
-                            onClick = {
-                                pickPhotoLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    }
+
+                    StudioSelectorCard(title = "Expression") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(MascotExpression.entries) { expr ->
+                                FilterChip(
+                                    selected = mascot.expression == expr,
+                                    onClick = { onSaveMascot(mascot.copy(expression = expr)) },
+                                    label = { Text("${expr.emoji} ${expr.title}") }
                                 )
-                            },
-                            enabled = mascotImageGenState !is MascotImageGenState.Generating,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("mascot_pick_photo_button")
-                        ) {
-                            Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (pickedPhotoUri == null) "Pick Photo 🖼️" else "Change Photo 🖼️")
+                            }
                         }
                     }
 
-                    OutlinedTextField(
-                        value = stylePrompt,
-                        onValueChange = { stylePrompt = it.take(120) },
-                        label = { Text("Mascot Art Style Prompt") },
-                        placeholder = { Text("e.g., Cozy 3D storybook critter with leafy cape") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("mascot_style_prompt_input")
-                    )
-
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(stylePresets) { preset ->
-                            SuggestionChip(
-                                onClick = { stylePrompt = preset },
-                                label = { Text(preset) }
-                            )
-                        }
-                    }
-
-                    when (mascotImageGenState) {
-                        is MascotImageGenState.Generating -> {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                                    Text(
-                                        text = "Painting your custom AI mascot (30–60s)... ✨🎨",
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
+                    StudioSelectorCard(title = "Wearable Accessories") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(MascotAccessory.entries) { acc ->
+                                val owned = inventory.ownsAccessory(acc)
+                                val cost = accessoryStarPrice(acc)
+                                val label = when {
+                                    mascot.accessory == acc -> "${acc.emoji} ${acc.title} (Equipped)"
+                                    owned -> "${acc.emoji} ${acc.title}"
+                                    else -> "${acc.emoji} ${acc.title} ($cost Stars)"
                                 }
+                                FilterChip(
+                                    selected = mascot.accessory == acc,
+                                    onClick = { onSelectAccessory(acc) },
+                                    label = { Text(label) },
+                                    modifier = Modifier.testTag("accessory_${acc.name}")
+                                )
                             }
                         }
-                        is MascotImageGenState.Error -> {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = mascotImageGenState.message,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                    OutlinedButton(onClick = onResetMascotImageGen) {
-                                        Text("Dismiss")
-                                    }
+                    }
+
+                    StudioSelectorCard(title = "Outfits & Hero Capes") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(MascotOutfit.entries) { outfit ->
+                                val owned = inventory.ownsOutfit(outfit)
+                                val label = when {
+                                    mascot.outfit == outfit -> "${outfit.emoji} ${outfit.title} (Equipped)"
+                                    owned -> "${outfit.emoji} ${outfit.title}"
+                                    else -> "${outfit.emoji} ${outfit.title} (${outfit.starCost} Stars)"
                                 }
-                            }
-                        }
-                        is MascotImageGenState.Success -> {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = "✅ Custom AI mascot saved! Now visible on Home & Mascot Studio! 🎉",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(10.dp)
-                                )
-                            }
-                        }
-                        MascotImageGenState.Idle -> Unit
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { onGenerateMascotFromImage(pickedPhotoUri, stylePrompt) },
-                            enabled = mascotImageGenState !is MascotImageGenState.Generating &&
-                                (pickedPhotoUri != null || stylePrompt.isNotBlank()),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("mascot_generate_ai_button")
-                        ) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Generate AI Mascot ✨")
-                        }
-                        if (hasCustomArt) {
-                            OutlinedButton(
-                                onClick = {
-                                    onSaveMascot(mascot.copy(customImagePath = "", useCustomImage = false))
-                                    onResetMascotImageGen()
-                                },
-                                modifier = Modifier.height(48.dp)
-                            ) {
-                                Text("Clear AI Art")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("Mascot Name 🏷️", style = MaterialTheme.typography.titleMedium)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = nameDraft,
-                            onValueChange = { nameDraft = it.take(24) },
-                            label = { Text("Little Mascot Name") },
-                            singleLine = true,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("mascot_name_input")
-                        )
-                        Button(
-                            onClick = { onSaveMascot(mascot.copy(name = nameDraft)) },
-                            enabled = nameDraft.isNotBlank(),
-                            modifier = Modifier.height(52.dp)
-                        ) {
-                            Text("Save")
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            StudioSelectorCard(title = "Choose Species 🐾") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(MascotSpecies.entries) { sp ->
-                        FilterChip(
-                            selected = mascot.species == sp,
-                            onClick = { onSaveMascot(mascot.copy(species = sp)) },
-                            label = { Text("${sp.emoji} ${sp.title}") },
-                            modifier = Modifier.testTag("species_${sp.name}")
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            StudioSelectorCard(title = "Color Palette 🎨") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(MascotPalette.entries) { pal ->
-                        val selected = mascot.palette == pal
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = Color(pal.accentHex),
-                            modifier = Modifier
-                                .border(
-                                    width = if (selected) 2.5.dp else 1.dp,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                    shape = RoundedCornerShape(16.dp)
-                                )
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { onSaveMascot(mascot.copy(palette = pal)) }
-                                .testTag("palette_${pal.name}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(pal.bodyHex))
-                                )
-                                Text(
-                                    text = pal.title,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color(0xFF1D2420)
+                                FilterChip(
+                                    selected = mascot.outfit == outfit,
+                                    onClick = { onSelectOutfit(outfit) },
+                                    label = { Text(label) },
+                                    modifier = Modifier.testTag("outfit_${outfit.name}")
                                 )
                             }
                         }
                     }
-                }
-            }
-        }
 
-        item {
-            StudioSelectorCard(title = "Expression 😊") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(MascotExpression.entries) { expr ->
-                        FilterChip(
-                            selected = mascot.expression == expr,
-                            onClick = { onSaveMascot(mascot.copy(expression = expr)) },
-                            label = { Text("${expr.emoji} ${expr.title}") }
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            StudioSelectorCard(title = "Wearable Accessory Boutique 🧢⭐") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(MascotAccessory.entries) { acc ->
-                        val owned = inventory.ownsAccessory(acc)
-                        val cost = accessoryStarPrice(acc)
-                        val label = when {
-                            mascot.accessory == acc -> "${acc.emoji} ${acc.title} ✓"
-                            owned -> "${acc.emoji} ${acc.title}"
-                            else -> "${acc.emoji} ${acc.title} ($cost⭐)"
+                    StudioSelectorCard(title = "Tiny Pet Pals") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(MascotPetPal.entries) { pet ->
+                                val owned = inventory.ownsPetPal(pet)
+                                val label = when {
+                                    mascot.petPal == pet -> "${pet.emoji} ${pet.title} (Equipped)"
+                                    owned -> "${pet.emoji} ${pet.title}"
+                                    else -> "${pet.emoji} ${pet.title} (${pet.starCost} Stars)"
+                                }
+                                FilterChip(
+                                    selected = mascot.petPal == pet,
+                                    onClick = { onSelectPetPal(pet) },
+                                    label = { Text(label) },
+                                    modifier = Modifier.testTag("pet_${pet.name}")
+                                )
+                            }
                         }
-                        FilterChip(
-                            selected = mascot.accessory == acc,
-                            onClick = { onSelectAccessory(acc) },
-                            label = { Text(label) },
-                            modifier = Modifier.testTag("accessory_${acc.name}")
-                        )
                     }
-                }
-            }
-        }
 
-        item {
-            StudioSelectorCard(title = "Outfits & Hero Capes 🦸⭐") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(MascotOutfit.entries) { outfit ->
-                        val owned = inventory.ownsOutfit(outfit)
-                        val label = when {
-                            mascot.outfit == outfit -> "${outfit.emoji} ${outfit.title} ✓"
-                            owned -> "${outfit.emoji} ${outfit.title}"
-                            else -> "${outfit.emoji} ${outfit.title} (${outfit.starCost}⭐)"
+                    StudioSelectorCard(title = "Animated Room Effects") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(MascotRoomEffect.entries) { effect ->
+                                val owned = inventory.ownsRoomEffect(effect)
+                                val label = when {
+                                    mascot.roomEffect == effect -> "${effect.title} (Active)"
+                                    owned -> effect.title
+                                    else -> "${effect.title} (${effect.starCost} Stars)"
+                                }
+                                FilterChip(
+                                    selected = mascot.roomEffect == effect,
+                                    onClick = { onSelectRoomEffect(effect) },
+                                    label = { Text(label) },
+                                    modifier = Modifier.testTag("effect_${effect.name}")
+                                )
+                            }
                         }
-                        FilterChip(
-                            selected = mascot.outfit == outfit,
-                            onClick = { onSelectOutfit(outfit) },
-                            label = { Text(label) },
-                            modifier = Modifier.testTag("outfit_${outfit.name}")
-                        )
                     }
-                }
-            }
-        }
 
-        item {
-            StudioSelectorCard(title = "Tiny Pet Pals 🐾⭐") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(MascotPetPal.entries) { pet ->
-                        val owned = inventory.ownsPetPal(pet)
-                        val label = when {
-                            mascot.petPal == pet -> "${pet.emoji} ${pet.title} ✓"
-                            owned -> "${pet.emoji} ${pet.title}"
-                            else -> "${pet.emoji} ${pet.title} (${pet.starCost}⭐)"
+                    StudioSelectorCard(title = "Cozy Room Decor") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(MascotRoomDecor.entries) { decor ->
+                                val owned = inventory.ownsDecor(decor)
+                                val label = when {
+                                    mascot.roomDecor == decor -> "${decor.title} (Active)"
+                                    owned -> decor.title
+                                    else -> "${decor.title} (${decor.starCost} Stars)"
+                                }
+                                FilterChip(
+                                    selected = mascot.roomDecor == decor,
+                                    onClick = { onSelectDecor(decor) },
+                                    label = { Text(label) },
+                                    modifier = Modifier.testTag("decor_${decor.name}")
+                                )
+                            }
                         }
-                        FilterChip(
-                            selected = mascot.petPal == pet,
-                            onClick = { onSelectPetPal(pet) },
-                            label = { Text(label) },
-                            modifier = Modifier.testTag("pet_${pet.name}")
-                        )
                     }
-                }
-            }
-        }
 
-        item {
-            StudioSelectorCard(title = "Animated Room Effects ✨⭐") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(MascotRoomEffect.entries) { effect ->
-                        val owned = inventory.ownsRoomEffect(effect)
-                        val label = when {
-                            mascot.roomEffect == effect -> "${effect.emoji} ${effect.title} ✓"
-                            owned -> "${effect.emoji} ${effect.title}"
-                            else -> "${effect.emoji} ${effect.title} (${effect.starCost}⭐)"
+                    StudioSelectorCard(title = "Habitat Backdrops") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(MascotHabitat.entries) { hab ->
+                                val owned = inventory.ownsHabitat(hab)
+                                val cost = habitatStarPrice(hab)
+                                val label = when {
+                                    mascot.habitat == hab -> "${hab.title} (Active)"
+                                    owned -> hab.title
+                                    else -> "${hab.title} ($cost Stars)"
+                                }
+                                FilterChip(
+                                    selected = mascot.habitat == hab,
+                                    onClick = { onSelectHabitat(hab) },
+                                    label = { Text(label) },
+                                    modifier = Modifier.testTag("habitat_${hab.name}")
+                                )
+                            }
                         }
-                        FilterChip(
-                            selected = mascot.roomEffect == effect,
-                            onClick = { onSelectRoomEffect(effect) },
-                            label = { Text(label) },
-                            modifier = Modifier.testTag("effect_${effect.name}")
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            StudioSelectorCard(title = "Cozy Room Decor 🛋️⭐") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(MascotRoomDecor.entries) { decor ->
-                        val owned = inventory.ownsDecor(decor)
-                        val label = when {
-                            mascot.roomDecor == decor -> "${decor.emoji} ${decor.title} ✓"
-                            owned -> "${decor.emoji} ${decor.title}"
-                            else -> "${decor.emoji} ${decor.title} (${decor.starCost}⭐)"
-                        }
-                        FilterChip(
-                            selected = mascot.roomDecor == decor,
-                            onClick = { onSelectDecor(decor) },
-                            label = { Text(label) },
-                            modifier = Modifier.testTag("decor_${decor.name}")
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            StudioSelectorCard(title = "Habitat Backdrop Boutique 🌿⭐") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(MascotHabitat.entries) { hab ->
-                        val owned = inventory.ownsHabitat(hab)
-                        val cost = habitatStarPrice(hab)
-                        val label = when {
-                            mascot.habitat == hab -> "${hab.emoji} ${hab.title} ✓"
-                            owned -> "${hab.emoji} ${hab.title}"
-                            else -> "${hab.emoji} ${hab.title} ($cost⭐)"
-                        }
-                        FilterChip(
-                            selected = mascot.habitat == hab,
-                            onClick = { onSelectHabitat(hab) },
-                            label = { Text(label) },
-                            modifier = Modifier.testTag("habitat_${hab.name}")
-                        )
                     }
                 }
             }

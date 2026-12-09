@@ -26,24 +26,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Pets
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.UploadFile
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
@@ -185,48 +172,7 @@ fun HomeworkAndArtStudioSection(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Wi-Fi Gating Banner
-        item(key = "docs_art_wifi_banner") {
-            Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (connectivityStatus.isCloudAiAllowed) {
-                        palette.waterSoft
-                    } else {
-                        palette.sunSoft
-                    }
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("docs_art_wifi_banner")
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = if (connectivityStatus.isCloudAiAllowed) {
-                            "${connectivityStatus.pillEmoji} Wi-Fi AI Studio Ready!"
-                        } else {
-                            "${connectivityStatus.pillEmoji} Wi-Fi Required for Advanced AI Tools"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = if (connectivityStatus.isCloudAiAllowed) {
-                            "Paint custom Nano Banana artwork, scan PDFs & homework, or check live facts with Google Search!"
-                        } else {
-                            "Connect to Wi-Fi (or toggle Mobile Data AI in Guardian Mode) to paint Custom Art, scan PDFs, or search Live Facts. Saved books & Cozy Room still work 100% offline!"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        // 1. Custom Artwork Studio (Prompt + Edit Photo via Nano Banana)
+        // 1. Custom Artwork Studio (Prompt + Edit Photo)
         item(key = "artwork_studio_card") {
             Card(
                 shape = RoundedCornerShape(24.dp),
@@ -240,13 +186,19 @@ fun HomeworkAndArtStudioSection(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(LucideIcons.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                        Text(
+                            text = "Custom Artwork Studio",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                     Text(
-                        text = "Custom Artwork Studio 🎨✨",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Paint brand-new illustrations or pick a photo and tell Nano Banana how to remix it!",
+                        text = "Paint brand-new illustrations or pick a photo and tell AI how to remix it.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -255,13 +207,15 @@ fun HomeworkAndArtStudioSection(
                         FilterChip(
                             selected = !isEditMode,
                             onClick = { isEditMode = false },
-                            label = { Text("✨ Create New") },
+                            leadingIcon = { Icon(LucideIcons.Sparkles, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text("Create New") },
                             modifier = Modifier.testTag("art_mode_create")
                         )
                         FilterChip(
                             selected = isEditMode,
                             onClick = { isEditMode = true },
-                            label = { Text("🪄 Edit Photo") },
+                            leadingIcon = { Icon(LucideIcons.Wand2, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text("Edit Photo") },
                             modifier = Modifier.testTag("art_mode_edit")
                         )
                     }
@@ -290,7 +244,7 @@ fun HomeworkAndArtStudioSection(
                                     ) {
                                         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
                                             Icon(
-                                                Icons.Rounded.Close,
+                                                LucideIcons.X,
                                                 contentDescription = "Remove picked photo",
                                                 modifier = Modifier.size(16.dp)
                                             )
@@ -310,9 +264,9 @@ fun HomeworkAndArtStudioSection(
                                     .height(48.dp)
                                     .testTag("art_pick_photo_button")
                             ) {
-                                Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(LucideIcons.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(if (pickedArtUri == null) "Pick Photo to Edit 🖼️" else "Change Photo 🖼️")
+                                Text(if (pickedArtUri == null) "Pick Photo to Edit" else "Change Photo")
                             }
                         }
                     }
@@ -325,7 +279,7 @@ fun HomeworkAndArtStudioSection(
                         OutlinedTextField(
                             value = artPrompt,
                             onValueChange = { artPrompt = it.take(240) },
-                            label = { Text(if (isEditMode) "Edit Instructions 🪄" else "Artwork Prompt 🎨") },
+                            label = { Text(if (isEditMode) "Edit Instructions" else "Artwork Prompt") },
                             placeholder = {
                                 Text(
                                     if (isEditMode) "e.g., Turn sky into starry twilight & add sparkles"
@@ -340,7 +294,7 @@ fun HomeworkAndArtStudioSection(
                         )
                         VoiceTranscribeMicButton(
                             target = AudioTranscribeTarget.HOMEWORK,
-                            isCloudAllowed = connectivityStatus.isCloudAiAllowed,
+                            isCloudAllowed = true,
                             audioTranscribeState = audioTranscribeState,
                             onStartPrepare = {
                                 voiceTargetField = "art"
@@ -376,8 +330,7 @@ fun HomeworkAndArtStudioSection(
                                 isEditMode
                             )
                         },
-                        enabled = connectivityStatus.isCloudAiAllowed &&
-                            artworkStudioState !is ArtworkStudioUiState.Generating &&
+                        enabled = artworkStudioState !is ArtworkStudioUiState.Generating &&
                             artPrompt.isNotBlank() &&
                             (!isEditMode || pickedArtUri != null),
                         modifier = Modifier
@@ -385,34 +338,22 @@ fun HomeworkAndArtStudioSection(
                             .height(48.dp)
                             .testTag("art_generate_button")
                     ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                        Icon(LucideIcons.Sparkles, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = when {
-                                !connectivityStatus.isCloudAiAllowed -> "Connect to Wi-Fi to Paint 📶"
-                                isEditMode -> "Edit Photo with AI ✨"
-                                else -> "Paint Artwork ✨"
-                            },
+                            text = if (isEditMode) "Edit Photo with AI" else "Paint Artwork",
                             maxLines = 1
                         )
                     }
 
                     when (artworkStudioState) {
                         is ArtworkStudioUiState.Generating -> {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                                    Text("Painting your artwork (30–60s)... 🎨✨")
-                                }
-                            }
+                            BuddyLoadingVisual(
+                                kind = BuddyLoadingKind.STORY_PAINTING,
+                                label = "Painting your artwork...",
+                                subtitle = "Mixing colors and fine details (30–60s)",
+                                compact = true
+                            )
                         }
                         is ArtworkStudioUiState.Error -> {
                             Surface(
@@ -468,23 +409,23 @@ fun HomeworkAndArtStudioSection(
                                                 .height(48.dp)
                                                 .testTag("art_share_button")
                                         ) {
-                                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Icon(LucideIcons.Share2, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text("Share 📤", maxLines = 1)
+                                            Text("Share", maxLines = 1)
                                         }
                                         Button(
                                             onClick = {
                                                 onApplyArtworkAsMascot(artworkStudioState.imagePath)
-                                                mascotAppliedNotice = "✅ Set as your custom AI Mascot!"
+                                                mascotAppliedNotice = "Set as your custom AI Mascot!"
                                             },
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(48.dp)
                                                 .testTag("art_apply_mascot_button")
                                         ) {
-                                            Icon(Icons.Rounded.Pets, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Icon(LucideIcons.Cat, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text("Use Mascot 🐾", maxLines = 1)
+                                            Text("Use Mascot", maxLines = 1)
                                         }
                                     }
                                     if (!mascotAppliedNotice.isNullOrBlank()) {
@@ -517,13 +458,19 @@ fun HomeworkAndArtStudioSection(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(LucideIcons.FileText, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                        Text(
+                            text = "Homework & PDF Helper",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                     Text(
-                        text = "Homework & PDF Helper 📄🌐",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Pick a PDF worksheet, text note, or homework photo (under 15 MB) — or ask a science/history question!",
+                        text = "Pick a PDF worksheet, text note, or homework photo (under 15 MB) — or ask a science or history question.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -545,10 +492,10 @@ fun HomeworkAndArtStudioSection(
                                 .height(48.dp)
                                 .testTag("doc_pick_file_button")
                         ) {
-                            Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(LucideIcons.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = if (pickedDocUri == null) "Pick PDF / Note / Photo 📄" else "Change File 📄",
+                                text = if (pickedDocUri == null) "Pick PDF / Note / Photo" else "Change File",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -578,7 +525,7 @@ fun HomeworkAndArtStudioSection(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(LucideIcons.FileText, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Text(
                                     text = pickedDocName.ifBlank { "Selected Document" },
                                     style = MaterialTheme.typography.labelLarge,
@@ -595,7 +542,7 @@ fun HomeworkAndArtStudioSection(
                             FilterChip(
                                 selected = selectedPreset == preset,
                                 onClick = { selectedPreset = preset },
-                                label = { Text("${preset.emoji} ${preset.label}") },
+                                label = { Text(preset.label) },
                                 modifier = Modifier.testTag("doc_preset_${preset.name.lowercase()}")
                             )
                         }
@@ -609,7 +556,7 @@ fun HomeworkAndArtStudioSection(
                         OutlinedTextField(
                             value = docQuestionDraft,
                             onValueChange = { docQuestionDraft = it.take(240) },
-                            label = { Text("Custom Question (Optional) 💬") },
+                            label = { Text("Custom Question (Optional)") },
                             placeholder = { Text("e.g., How do volcanoes work? or Check question #3") },
                             minLines = 2,
                             maxLines = 3,
@@ -619,7 +566,7 @@ fun HomeworkAndArtStudioSection(
                         )
                         VoiceTranscribeMicButton(
                             target = AudioTranscribeTarget.HOMEWORK,
-                            isCloudAllowed = connectivityStatus.isCloudAiAllowed,
+                            isCloudAllowed = true,
                             audioTranscribeState = audioTranscribeState,
                             onStartPrepare = { voiceTargetField = "doc" },
                             onRecordedAudio = onTranscribeAudio,
@@ -636,9 +583,9 @@ fun HomeworkAndArtStudioSection(
                             selected = useLiveFacts,
                             onClick = { useLiveFacts = !useLiveFacts },
                             leadingIcon = {
-                                Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(LucideIcons.Globe, contentDescription = null, modifier = Modifier.size(16.dp))
                             },
-                            label = { Text("🌐 Live Facts (Google Search)") },
+                            label = { Text("Live Facts (Google Search)") },
                             modifier = Modifier.testTag("doc_live_facts_toggle")
                         )
                     }
@@ -659,22 +606,17 @@ fun HomeworkAndArtStudioSection(
                                 useLiveFacts
                             )
                         },
-                        enabled = connectivityStatus.isCloudAiAllowed &&
-                            docHelperState !is DocHelperUiState.Loading &&
+                        enabled = docHelperState !is DocHelperUiState.Loading &&
                             (pickedDocUri != null || docQuestionDraft.isNotBlank()),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
                             .testTag("doc_analyze_button")
                     ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                        Icon(LucideIcons.Sparkles, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = if (!connectivityStatus.isCloudAiAllowed) {
-                                "Connect to Wi-Fi to Analyze 📶"
-                            } else {
-                                "Help Me Understand, $childName! ✨"
-                            },
+                            text = "Help Me Understand, $childName",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -692,20 +634,12 @@ fun HomeworkAndArtStudioSection(
 
                     when (docHelperState) {
                         is DocHelperUiState.Loading -> {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = palette.waterSoft,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                                    Text("Reading & thinking fast for $childName... ⚡✨")
-                                }
-                            }
+                            BuddyLoadingVisual(
+                                kind = BuddyLoadingKind.AI_THINKING,
+                                label = "Reading & thinking for $childName...",
+                                subtitle = "Summarizing clear kid-friendly steps",
+                                compact = true
+                            )
                         }
                         is DocHelperUiState.Streaming -> {
                             Surface(
@@ -714,7 +648,7 @@ fun HomeworkAndArtStudioSection(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "${docHelperState.text} ⚡",
+                                    text = docHelperState.text,
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.padding(14.dp)
                                 )
@@ -739,7 +673,7 @@ fun HomeworkAndArtStudioSection(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "📚 Notes: ${docHelperState.fileName}",
+                                            text = "Notes: ${docHelperState.fileName}",
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.weight(1f)
@@ -750,12 +684,12 @@ fun HomeworkAndArtStudioSection(
                                             modifier = Modifier.height(36.dp)
                                         ) {
                                             Icon(
-                                                Icons.AutoMirrored.Rounded.VolumeUp,
+                                                LucideIcons.Volume2,
                                                 contentDescription = "Read notes aloud",
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(Modifier.width(4.dp))
-                                            Text("Read 🔊", style = MaterialTheme.typography.labelSmall)
+                                            Text("Read", style = MaterialTheme.typography.labelSmall)
                                         }
                                     }
                                     Text(
@@ -870,14 +804,14 @@ fun VoiceTranscribeMicButton(
         modifier = modifier.size(48.dp)
     ) {
         when {
-            isTranscribing -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            isTranscribing -> BuddyInlineLoadingSpinner(size = 20.dp)
             isRecording -> Icon(
-                imageVector = Icons.Rounded.Stop,
+                imageVector = LucideIcons.Square,
                 contentDescription = "Stop voice recording",
                 tint = MaterialTheme.colorScheme.error
             )
             else -> Icon(
-                imageVector = Icons.Rounded.Mic,
+                imageVector = LucideIcons.Mic,
                 contentDescription = "Voice to text"
             )
         }
@@ -895,12 +829,18 @@ fun GroundingSourcesRow(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(
-            text = "🌐 Grounded Sources via Google Search",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(LucideIcons.Globe, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+            Text(
+                text = "Grounded Sources via Google Search",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
         if (sources.isNotEmpty()) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -911,7 +851,7 @@ fun GroundingSourcesRow(
                         onClick = { runCatching { uriHandler.openUri(src.url) } },
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Rounded.Link,
+                                imageVector = LucideIcons.Link,
                                 contentDescription = null,
                                 modifier = Modifier.size(14.dp)
                             )

@@ -22,12 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Email
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,7 +32,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,8 +50,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.model.HabitLockdownConfig
 import com.example.model.HabitLockdownState
-import com.example.model.isValidEmailFormat
+import com.example.model.PasscodeVerifyResult
+import com.example.model.RotatingPasscodeState
+import com.example.model.formatChildPasscodeStatusBadge
+import com.example.model.maskEmailAddress
 import com.example.ui.theme.LocalWellnessPalette
+import com.example.ui.theme.LucideIcons
 import kotlinx.coroutines.delay
 
 @Composable
@@ -66,9 +63,10 @@ fun HabitLockdownScreen(
     childName: String,
     lockdownConfig: HabitLockdownConfig,
     lockdownState: HabitLockdownState,
-    onUnlockWithCode: (String) -> Boolean,
+    rotatingPasscodeState: RotatingPasscodeState = RotatingPasscodeState(),
+    onVerifyRotatingUnlock: (String) -> PasscodeVerifyResult = { PasscodeVerifyResult.Cooldown(15) },
     onResendEmail: () -> Unit,
-    onUnlockWithParentPin: (String) -> Boolean,
+    onEmergencyCall: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(enabled = true) {}
@@ -76,8 +74,9 @@ fun HabitLockdownScreen(
     val palette = LocalWellnessPalette.current
     var codeInput by remember { mutableStateOf("") }
     var codeError by remember { mutableStateOf<String?>(null) }
-    var showParentPinDialog by remember { mutableStateOf(false) }
     var resendCooldownSec by remember { mutableIntStateOf(0) }
+
+    val maskedEmail = maskEmailAddress(rotatingPasscodeState.resolvedRecipientEmail)
 
     LaunchedEffect(resendCooldownSec) {
         if (resendCooldownSec > 0) {
@@ -117,19 +116,24 @@ fun HabitLockdownScreen(
                 modifier = Modifier.size(88.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text("🔐", style = MaterialTheme.typography.displayMedium)
+                    Icon(
+                        imageVector = LucideIcons.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(40.dp)
+                    )
                 }
             }
 
             Text(
-                text = "Habit Lockdown Active 🔐💧",
+                text = "Habit Lockdown Active",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
             )
 
             Text(
-                text = "Hey $childName, LifeBuddy paused until a Parent / Guardian enters the unlock passcode.",
+                text = "Hey $childName, LifeBuddy and protected apps are paused until your Parent enters today's rotating passcode (#${rotatingPasscodeState.rotationSequence}).",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -165,17 +169,13 @@ fun HabitLockdownScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Email,
+                                imageVector = LucideIcons.Mail,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = lockdownState.lastEmailStatus.ifBlank {
-                                    if (isValidEmailFormat(lockdownConfig.guardianEmail)) {
-                                        "Check your guardian's inbox for the 6-digit unlock passcode."
-                                    } else {
-                                        "No guardian email set — unlock offline with your 4-Digit Parent PIN."
-                                    }
+                                text = rotatingPasscodeState.lastEmailStatus.ifBlank {
+                                    formatChildPasscodeStatusBadge(rotatingPasscodeState)
                                 },
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -195,9 +195,18 @@ fun HabitLockdownScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Enter 6-Digit Email Passcode 📧",
+                        text = "Enter 6-Digit Parent Passcode",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (rotatingPasscodeState.isEmailDeliveredForCurrentCode) {
+                            "Emailed to $maskedEmail. Codes expire automatically right after unlock."
+                        } else {
+                            "Target parent email: $maskedEmail. If email setup is still pending, check Parent Cloud Vault or Guardian Mode."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = codeInput,
@@ -207,10 +216,10 @@ fun HabitLockdownScreen(
                                 codeError = null
                             }
                         },
-                        label = { Text("6-Digit Guardian Passcode") },
-                        placeholder = { Text("123456") },
+                        label = { Text("6-Digit Rotating Passcode") },
+                        visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("lockdown_email_code_input")
@@ -226,9 +235,23 @@ fun HabitLockdownScreen(
 
                     Button(
                         onClick = {
-                            val ok = onUnlockWithCode(codeInput)
-                            if (!ok) {
-                                codeError = "That 6-digit passcode didn't match. Check your email or ask a parent!"
+                            when (val res = onVerifyRotatingUnlock(codeInput)) {
+                                is PasscodeVerifyResult.Valid -> {
+                                    codeInput = ""
+                                    codeError = null
+                                }
+                                is PasscodeVerifyResult.Invalid -> {
+                                    codeInput = ""
+                                    codeError = "Wrong code (${res.attemptsRemaining} tries left before auto-rotation)."
+                                }
+                                is PasscodeVerifyResult.Cooldown -> {
+                                    codeInput = ""
+                                    codeError = "Cooldown active — wait ${res.remainingSeconds}s and check $maskedEmail."
+                                }
+                                is PasscodeVerifyResult.AutoRotatedAfterFailures -> {
+                                    codeInput = ""
+                                    codeError = "Auto-rotated & sent to $maskedEmail."
+                                }
                             }
                         },
                         enabled = codeInput.length == 6,
@@ -237,116 +260,65 @@ fun HabitLockdownScreen(
                             .height(50.dp)
                             .testTag("lockdown_unlock_code_button")
                     ) {
-                        Icon(Icons.Rounded.LockOpen, contentDescription = null)
+                        Icon(LucideIcons.Unlock, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Unlock with Email Passcode ✨")
+                        Text("Unlock with Parent Passcode")
                     }
 
-                    if (isValidEmailFormat(lockdownConfig.guardianEmail)) {
-                        FilledTonalButton(
-                            onClick = {
-                                onResendEmail()
-                                resendCooldownSec = 30
-                            },
-                            enabled = resendCooldownSec == 0,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("lockdown_resend_email_button")
-                        ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                if (resendCooldownSec > 0) {
-                                    "Resend Code in ${resendCooldownSec}s 📧"
-                                } else {
-                                    "Resend Unlock Code to Email 📧"
-                                }
-                            )
-                        }
+                    FilledTonalButton(
+                        onClick = {
+                            onResendEmail()
+                            resendCooldownSec = 30
+                            codeError = "Requested fresh code #${rotatingPasscodeState.rotationSequence + 1} for $maskedEmail — check status above."
+                        },
+                        enabled = resendCooldownSec == 0,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("lockdown_resend_email_button")
+                    ) {
+                        Icon(LucideIcons.RefreshCw, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (resendCooldownSec > 0) {
+                                "Rotate & Email in ${resendCooldownSec}s"
+                            } else {
+                                "Rotate & Email New Code"
+                            }
+                        )
                     }
                 }
             }
 
             OutlinedButton(
-                onClick = { showParentPinDialog = true },
+                onClick = onEmergencyCall,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
-                    .testTag("lockdown_parent_pin_button")
+                    .testTag("lockdown_emergency_call_button")
             ) {
-                Icon(Icons.Rounded.Lock, contentDescription = null)
+                Icon(LucideIcons.Phone, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Unlock with Offline 4-Digit Parent PIN 🔐")
+                Text("Emergency Phone Call")
             }
 
-            Text(
-                text = "💧 Tip: Finish water breaks & habits on time to protect your streak!",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = LucideIcons.Droplet,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "Tip: Finish water breaks & habits on time to protect your streak.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
-    }
-
-    if (showParentPinDialog) {
-        var pin by remember { mutableStateOf("") }
-        var pinError by remember { mutableStateOf<String?>(null) }
-
-        AlertDialog(
-            onDismissRequest = { showParentPinDialog = false },
-            title = { Text("Guardian Offline Unlock 🔐") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Enter your 4-digit Parent PIN to unlock LifeBuddy immediately without internet or email. (Default: 1234)",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    OutlinedTextField(
-                        value = pin,
-                        onValueChange = { raw ->
-                            if (raw.length <= 4 && raw.all { it.isDigit() }) {
-                                pin = raw
-                                pinError = null
-                            }
-                        },
-                        label = { Text("4-Digit Parent PIN") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("lockdown_pin_input")
-                    )
-                    if (!pinError.isNullOrBlank()) {
-                        Text(
-                            text = pinError!!,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (onUnlockWithParentPin(pin)) {
-                            showParentPinDialog = false
-                        } else {
-                            pinError = "Incorrect 4-digit PIN."
-                        }
-                    },
-                    enabled = pin.length == 4,
-                    modifier = Modifier.testTag("lockdown_pin_confirm")
-                ) {
-                    Text("Unlock App 🔓")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showParentPinDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
     }
 }

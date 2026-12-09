@@ -28,29 +28,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Brush
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.PictureAsPdf
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Stop
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -107,6 +93,7 @@ fun StorybookStudioSection(
     onShareStorybookPdf: (GeneratedStorybook) -> Unit,
     onReadAloud: (GeneratedStorybook, startPageIndex: Int) -> Unit,
     onStopAloud: () -> Unit,
+    onDownloadPdf: (GeneratedStorybook) -> Unit = {},
     connectivityStatus: ConnectivityStatus = ConnectivityStatus(),
     audioTranscribeState: AudioTranscribeUiState = AudioTranscribeUiState.Idle,
     onTranscribeAudio: (filePath: String, target: AudioTranscribeTarget) -> Unit = { _, _ -> },
@@ -115,12 +102,12 @@ fun StorybookStudioSection(
 ) {
     val palette = LocalWellnessPalette.current
     var ideaDraft by remember { mutableStateOf(storybookIdeaStarters.first().prompt) }
-    var selectedPages by remember { mutableIntStateOf(10) }
+    var selectedPages by remember { mutableIntStateOf(12) }
     var selectedStyle by remember { mutableStateOf(StorybookArtStyle.WATERCOLOR) }
     var openBookId by remember { mutableStateOf<String?>(null) }
 
     val isBusy = genState is StorybookGenState.WritingScript || genState is StorybookGenState.Illustrating
-    val cloudAllowed = connectivityStatus.isCloudAiAllowed && isOnline
+    val cloudAllowed = isOnline
 
     LaunchedEffect(audioTranscribeState) {
         if (audioTranscribeState is AudioTranscribeUiState.Success &&
@@ -157,34 +144,23 @@ fun StorybookStudioSection(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(LucideIcons.BookOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                             Text(
-                                text = "AI Picture Storybook Maker 📖✨",
+                                text = "Storybook Studio",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text(
-                                text = "Make a 10–20 page illustrated book starring $childName & ${mascot.name}, then read offline or export PDF!",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = if (cloudAllowed) palette.waterSoft else palette.sunSoft
-                        ) {
-                            Text(
-                                text = if (cloudAllowed) "Nano Banana 🎨" else "Offline Shelf 📥",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
+                        Text(
+                            text = "Create 12–30 page illustrated stories starring $childName & ${mascot.name}, read anytime, or save PDFs to Downloads.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
 
                     Row(
@@ -195,7 +171,7 @@ fun StorybookStudioSection(
                         OutlinedTextField(
                             value = ideaDraft,
                             onValueChange = { ideaDraft = it.take(220) },
-                            label = { Text("Your Story Idea 💡") },
+                            label = { Text("Your Story Idea") },
                             placeholder = { Text("e.g., A bunny and tree buddy sailing a marshmallow boat!") },
                             minLines = 2,
                             maxLines = 3,
@@ -206,7 +182,7 @@ fun StorybookStudioSection(
                         )
                         VoiceTranscribeMicButton(
                             target = AudioTranscribeTarget.STORY_IDEA,
-                            isCloudAllowed = cloudAllowed && !isBusy,
+                            isCloudAllowed = !isBusy,
                             audioTranscribeState = audioTranscribeState,
                             onRecordedAudio = onTranscribeAudio,
                             modifier = Modifier.testTag("storybook_voice_idea_button")
@@ -214,7 +190,7 @@ fun StorybookStudioSection(
                     }
 
                     Text(
-                        text = "Quick Story Starters ✨",
+                        text = "Quick Story Starters",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -228,7 +204,7 @@ fun StorybookStudioSection(
                     }
 
                     Text(
-                        text = "Book Length (10–20 Pages) 📄",
+                        text = "Book Length (12–30 Pages)",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -244,7 +220,7 @@ fun StorybookStudioSection(
                     }
 
                     Text(
-                        text = "Illustration Style 🎨",
+                        text = "Illustration Style",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -267,10 +243,10 @@ fun StorybookStudioSection(
                             .height(52.dp)
                             .testTag("create_storybook_button")
                     ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                        Icon(LucideIcons.Sparkles, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Create $selectedPages-Page Illustrated Book ✨",
+                            text = "Create $selectedPages-Page Illustrated Book",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
@@ -298,7 +274,7 @@ fun StorybookStudioSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "My Offline Bookshelf (${storybooks.size}) 📚",
+                    text = "My Offline Bookshelf (${storybooks.size})",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -312,7 +288,7 @@ fun StorybookStudioSection(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DownloadDone,
+                            imageVector = LucideIcons.CircleCheck,
                             contentDescription = null,
                             modifier = Modifier.size(15.dp),
                             tint = MaterialTheme.colorScheme.primary
@@ -363,6 +339,7 @@ fun StorybookStudioSection(
                     isOnline = isOnline,
                     isBusy = isBusy,
                     onOpenReader = { openBookId = book.id },
+                    onDownloadPdf = { onDownloadPdf(book) },
                     onSharePdf = { onShareStorybookPdf(book) },
                     onFinishRemaining = { onFinishRemainingPages(book) },
                     onDelete = { onDeleteStorybook(book.id) }
@@ -377,6 +354,7 @@ fun StorybookStudioSection(
             isOnline = isOnline,
             isStoryPlaying = isStoryPlaying,
             onRetryPage = { pageNumber -> onRetryPage(activeReaderBook, pageNumber) },
+            onDownloadPdf = { onDownloadPdf(activeReaderBook) },
             onSharePdf = { onShareStorybookPdf(activeReaderBook) },
             onReadAloud = { startIdx -> onReadAloud(activeReaderBook, startIdx) },
             onStopAloud = onStopAloud,
@@ -400,34 +378,24 @@ private fun StorybookProgressCard(
     when (genState) {
         StorybookGenState.Idle -> Unit
         is StorybookGenState.WritingScript -> {
-            Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = palette.waterSoft),
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("storybook_progress_card")
+                    .testTag("storybook_progress_card"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                BuddyLoadingVisual(
+                    kind = BuddyLoadingKind.STORY_PAINTING,
+                    label = "Writing your ${genState.pageCount}-page story",
+                    subtitle = "Weaving pages, chapters, and cozy art scenes..."
+                )
+                OutlinedButton(
+                    onClick = onCancel,
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .height(48.dp)
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 3.dp)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Writing ${genState.pageCount}-page story fast ⚡",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Crafting scenes for every page...",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    OutlinedButton(onClick = onCancel, modifier = Modifier.height(48.dp)) {
-                        Text("Stop")
-                    }
+                    Text("Stop")
                 }
             }
         }
@@ -450,23 +418,26 @@ private fun StorybookProgressCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(LucideIcons.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "Painting Page ${genState.activePageNumber}/${genState.totalPages}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                         Text(
-                            text = "🎨 Painting Page ${genState.activePageNumber}/${genState.totalPages}",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "$ready ready offline 📥",
+                            text = "$ready ready offline",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(50))
+                    WellnessShimmerProgressBar(
+                        progress = progress,
+                        height = 10.dp
                     )
                     Text(
                         text = "\"${genState.book.title}\" is saving page-by-page so you can start reading right now!",
@@ -483,7 +454,9 @@ private fun StorybookProgressCard(
                                 .weight(1f)
                                 .height(48.dp)
                         ) {
-                            Text("Read While Painting 📖", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Icon(LucideIcons.BookOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Read While Painting", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         OutlinedButton(onClick = onCancel, modifier = Modifier.height(48.dp)) {
                             Text("Pause")
@@ -504,12 +477,23 @@ private fun StorybookProgressCard(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "🎉 \"${genState.book.title}\" Saved Offline!",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = LucideIcons.CircleCheck,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "\"${genState.book.title}\" Saved Offline",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                     Text(
                         text = "${genState.book.readyIllustrationsCount}/${genState.book.pages.size} pages illustrated & cached on your device.",
                         style = MaterialTheme.typography.bodySmall,
@@ -575,6 +559,7 @@ private fun OfflineStorybookCard(
     isOnline: Boolean,
     isBusy: Boolean,
     onOpenReader: () -> Unit,
+    onDownloadPdf: () -> Unit,
     onSharePdf: () -> Unit,
     onFinishRemaining: () -> Unit,
     onDelete: () -> Unit
@@ -643,7 +628,7 @@ private fun OfflineStorybookCard(
                         color = palette.creamSurface
                     ) {
                         Text(
-                            text = "${book.readyIllustrationsCount}/${book.pages.size} illustrated • Offline Ready 📥",
+                            text = "${book.readyIllustrationsCount}/${book.pages.size} illustrated • Offline Ready",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -658,7 +643,7 @@ private fun OfflineStorybookCard(
                         .testTag("storybook_delete_${book.id}")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
+                        imageVector = LucideIcons.Trash2,
                         contentDescription = "Delete storybook",
                         tint = MaterialTheme.colorScheme.error
                     )
@@ -677,35 +662,47 @@ private fun OfflineStorybookCard(
                         .height(48.dp)
                         .testTag("storybook_read_${book.id}")
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(LucideIcons.BookOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Read 📖", maxLines = 1)
+                    Text("Read", maxLines = 1)
                 }
                 FilledTonalButton(
-                    onClick = onSharePdf,
+                    onClick = onDownloadPdf,
                     contentPadding = PaddingValues(horizontal = 10.dp),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
+                        .testTag("storybook_download_${book.id}")
+                ) {
+                    Icon(LucideIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Save", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onSharePdf,
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .height(48.dp)
                         .testTag("storybook_pdf_${book.id}")
                 ) {
-                    Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(LucideIcons.FileText, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("PDF 📄", maxLines = 1)
+                    Text("PDF", maxLines = 1)
                 }
                 if (book.hasPendingOrFailedIllustrations && isOnline) {
                     OutlinedButton(
                         onClick = onFinishRemaining,
                         enabled = !isBusy,
-                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(0.95f)
                             .height(48.dp)
                             .testTag("storybook_finish_${book.id}")
                     ) {
-                        Icon(Icons.Rounded.Brush, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Paint 🎨", maxLines = 1)
+                        Icon(LucideIcons.Palette, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("Paint", maxLines = 1)
                     }
                 }
             }
@@ -719,6 +716,7 @@ fun StorybookReaderDialog(
     isOnline: Boolean,
     isStoryPlaying: Boolean,
     onRetryPage: (pageNumber: Int) -> Unit,
+    onDownloadPdf: () -> Unit = {},
     onSharePdf: () -> Unit,
     onReadAloud: (startPageIndex: Int) -> Unit,
     onStopAloud: () -> Unit,
@@ -764,7 +762,7 @@ fun StorybookReaderDialog(
                             .size(48.dp)
                             .testTag("storybook_reader_close")
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close storybook reader")
+                        Icon(LucideIcons.X, contentDescription = "Close storybook reader")
                     }
                     Column(
                         modifier = Modifier.weight(1f),
@@ -783,14 +781,22 @@ fun StorybookReaderDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        IconButton(
+                            onClick = onDownloadPdf,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("reader_download_pdf_button")
+                        ) {
+                            Icon(LucideIcons.Download, contentDescription = "Save PDF to Downloads")
+                        }
                         IconButton(
                             onClick = onSharePdf,
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("reader_pdf_button")
                         ) {
-                            Icon(Icons.Rounded.PictureAsPdf, contentDescription = "Export or share PDF")
+                            Icon(LucideIcons.FileText, contentDescription = "Share PDF")
                         }
                         IconButton(
                             onClick = {
@@ -801,7 +807,7 @@ fun StorybookReaderDialog(
                                 .testTag("reader_aloud_button")
                         ) {
                             Icon(
-                                imageVector = if (isStoryPlaying) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
+                                imageVector = if (isStoryPlaying) LucideIcons.Square else LucideIcons.Volume2,
                                 contentDescription = if (isStoryPlaying) "Stop reading aloud" else "Read page aloud",
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -863,12 +869,10 @@ fun StorybookReaderDialog(
                                 ) {
                                     when (currentPage.status) {
                                         StorybookPageStatus.GENERATING -> {
-                                            CircularProgressIndicator(modifier = Modifier.size(34.dp))
-                                            Spacer(Modifier.height(10.dp))
-                                            Text(
-                                                text = "Nano Banana is painting Page ${currentPage.pageNumber}... 🎨",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                textAlign = TextAlign.Center
+                                            BuddyLoadingVisual(
+                                                kind = BuddyLoadingKind.STORY_PAINTING,
+                                                label = "Painting Page ${currentPage.pageNumber}... 🎨",
+                                                subtitle = "Blending warm storybook brushstrokes"
                                             )
                                         }
                                         StorybookPageStatus.FAILED -> {
@@ -886,9 +890,9 @@ fun StorybookReaderDialog(
                                                     onClick = { onRetryPage(currentPage.pageNumber) },
                                                     modifier = Modifier.height(48.dp)
                                                 ) {
-                                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    Icon(LucideIcons.RefreshCw, contentDescription = null, modifier = Modifier.size(18.dp))
                                                     Spacer(Modifier.width(6.dp))
-                                                    Text("Retry Page 🎨")
+                                                    Text("Retry Page")
                                                 }
                                             }
                                         }
@@ -957,7 +961,7 @@ fun StorybookReaderDialog(
                             .height(50.dp)
                             .testTag("reader_prev_page")
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
+                        Icon(LucideIcons.ArrowLeft, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
                         Text("Prev")
                     }
@@ -970,10 +974,10 @@ fun StorybookReaderDialog(
                             .height(50.dp)
                             .testTag("reader_next_page")
                     ) {
-                        Text(if (safeIndex == pages.lastIndex) "The End 🎉" else "Next")
+                        Text(if (safeIndex == pages.lastIndex) "The End" else "Next")
                         if (safeIndex < pages.lastIndex) {
                             Spacer(Modifier.width(4.dp))
-                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null)
+                            Icon(LucideIcons.ArrowRight, contentDescription = null)
                         }
                     }
                 }

@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,14 +22,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -47,20 +40,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.ConnectivityStatus
-import com.example.data.ConnectivityTier
+import com.example.model.BuddyVoicePersona
+import com.example.model.CustomVoiceSlot
+import com.example.model.DailyHealthAssessment
 import com.example.model.FontScaleLevel
+import com.example.model.STRICT_DAILY_HEALTH_THRESHOLD
+import com.example.model.StreakState
 import com.example.model.SystemHealthSnapshot
 import com.example.model.ThemeId
 import com.example.model.ThemeMode
 import com.example.model.UserProfile
+import com.example.model.VoicePreferencesState
 import com.example.ui.theme.LocalWellnessPalette
+import com.example.ui.theme.LucideIcons
 import com.example.ui.theme.lightSchemeFor
 import com.example.viewmodel.GoogleSignInButton
+import java.io.File
 
 @Composable
 fun ChildSettingsScreen(
@@ -69,7 +70,17 @@ fun ChildSettingsScreen(
     systemHealth: SystemHealthSnapshot,
     connectivityStatus: ConnectivityStatus = ConnectivityStatus(),
     voiceCheerEnabled: Boolean = true,
+    voicePrefs: VoicePreferencesState = VoicePreferencesState(),
+    streakState: StreakState = StreakState(),
+    healthAssessment: DailyHealthAssessment? = null,
     onToggleVoiceCheer: (Boolean) -> Unit = {},
+    onSelectVoicePersona: (BuddyVoicePersona) -> Unit = {},
+    onPreviewVoicePersona: (BuddyVoicePersona) -> Unit = {},
+    onTogglePreferCustomVoice: (Boolean) -> Unit = {},
+    onCreateVoiceTarget: (CustomVoiceSlot) -> File = { File("") },
+    onSaveCustomVoiceClip: (CustomVoiceSlot, String) -> Unit = { _, _ -> },
+    onPlayCustomVoiceClip: (CustomVoiceSlot) -> Unit = {},
+    onDeleteCustomVoiceClip: (CustomVoiceSlot) -> Unit = {},
     onUpdateProfile: (UserProfile) -> Unit,
     onGoogleSyncSuccess: () -> Unit,
     onOpenBedtime: () -> Unit,
@@ -80,6 +91,8 @@ fun ChildSettingsScreen(
 ) {
     val palette = LocalWellnessPalette.current
     var syncError by remember { mutableStateOf<String?>(null) }
+    var showVoiceDrawer by remember { mutableStateOf(false) }
+    var showExtrasDrawer by remember { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -87,7 +100,7 @@ fun ChildSettingsScreen(
                 .widthIn(max = 640.dp)
                 .fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
                 Card(
@@ -128,7 +141,7 @@ fun ChildSettingsScreen(
                                 style = MaterialTheme.typography.titleLarge
                             )
                             Text(
-                                text = "Weekly Goal: ${profile.weeklyGoalDays} active days 🌟",
+                                text = "Weekly Goal: ${profile.weeklyGoalDays} active days",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -137,82 +150,39 @@ fun ChildSettingsScreen(
                 }
             }
 
-            item {
+            item(key = "health_accountability_rules_card") {
                 Card(
                     shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    colors = CardDefaults.cardColors(containerColor = palette.waterSoft),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("account_mode_card")
+                        .testTag("health_accountability_rules_card")
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = if (isGuestMode) "Guest Mode (Saved on Device) 📱" else "Cloud Synced with Google ☁️",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = if (isGuestMode) {
-                                "You can use LifeBuddy freely without an account. Sign in with Google anytime if you'd like cloud sync!"
-                            } else {
-                                "Your schedules, routines, and progress are synced safely to your Google account."
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (isGuestMode) {
-                            if (!syncError.isNullOrBlank()) {
-                                Text(
-                                    text = syncError!!,
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            }
-                            GoogleSignInButton(
-                                onAuthSuccess = {
-                                    syncError = null
-                                    onGoogleSyncSuccess()
-                                },
-                                onAuthError = { syncError = it }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = LucideIcons.ShieldCheck,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Daily Health Target ($STRICT_DAILY_HEALTH_THRESHOLD+ pts/day)",
+                                style = MaterialTheme.typography.titleMedium
                             )
                         }
-                    }
-                }
-            }
-
-            item {
-                val aiReady = connectivityStatus.isCloudAiAllowed
-                Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (aiReady) palette.waterSoft else palette.creamSurface
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("connectivity_ai_mode_card")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                        val scoreText = healthAssessment?.let {
+                            "Today's Score: ${it.totalScore}/100 (${it.statusLabel}) • "
+                        } ?: ""
                         Text(
-                            text = "${connectivityStatus.pillEmoji} ${connectivityStatus.pillLabel}",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        val bodyMsg = when {
-                            connectivityStatus.isWifiConnected ->
-                                "Wi-Fi is connected! Storybooks, Artwork Studio, Homework Doc Helper, Live Facts, and AI Voice are unlocked. All daily habits & 3D Cozy Room also work offline!"
-                            connectivityStatus.tier == ConnectivityTier.CELLULAR_DATA && !connectivityStatus.allowMobileDataForAi ->
-                                "On mobile data right now 📱. Core habits, timers, 3D Cozy Room, and saved books work offline, while heavy Cloud AI waits for Wi-Fi (a parent can enable cellular AI in Guardian Mode 🔒)."
-                            connectivityStatus.tier == ConnectivityTier.CELLULAR_DATA ->
-                                "Mobile data AI is allowed by Guardian Mode 📱. Connect to Wi-Fi anytime for fastest story & artwork generation."
-                            else ->
-                                "You are offline ✈️. Daily habits, 3D Cozy Room, saved storybooks, and buddy chat still work smoothly!"
-                        }
-                        Text(
-                            text = bodyMsg,
+                            text = "${scoreText}Active Streak: ${streakState.currentStreakDays}d • Freeze Shields: ${streakState.freezeShieldCount}\n" +
+                                "Earn $STRICT_DAILY_HEALTH_THRESHOLD+ points across Hydration (30), Routines (25), Movement (25), and Sleep/Screen balance (20) each day.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -227,7 +197,7 @@ fun ChildSettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(
@@ -235,7 +205,18 @@ fun ChildSettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("My Colors & Style 🎨", style = MaterialTheme.typography.titleMedium)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = LucideIcons.Palette,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text("Colors & Style", style = MaterialTheme.typography.titleMedium)
+                            }
                             if (!profile.allowChildThemeChange) {
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
@@ -247,7 +228,7 @@ fun ChildSettingsScreen(
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Lock,
+                                            imageVector = LucideIcons.Lock,
                                             contentDescription = "Parent locked",
                                             modifier = Modifier.size(14.dp)
                                         )
@@ -282,7 +263,6 @@ fun ChildSettingsScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            Text(tid.emoji)
                                             Text(
                                                 text = tid.displayName,
                                                 style = MaterialTheme.typography.labelLarge,
@@ -324,7 +304,11 @@ fun ChildSettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null)
+                                    Icon(
+                                        imageVector = LucideIcons.Volume2,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                     Text("Playful Sound Effects")
                                 }
                                 Switch(
@@ -334,106 +318,10 @@ fun ChildSettingsScreen(
                             }
                         } else {
                             Text(
-                                text = "Your parent has locked theme settings for now. Ask them in Guardian Mode if you'd like to change colors!",
+                                text = "Theme settings are managed in Guardian Mode.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                    }
-                }
-            }
-
-            item {
-                Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = palette.waterSoft),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text("Home Screen Widget Studio 🎨", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = "Pick a colorful gradient theme, mascot badge, greeting, and stats for your Android home screen widget!",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Button(
-                            onClick = onOpenWidgetStudio,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("settings_open_widget_studio_button")
-                        ) {
-                            Text("Customize & Pin Widget ✨")
-                        }
-                    }
-                }
-            }
-
-            item {
-                Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text("Routines & Alerts Status 🔔", style = MaterialTheme.typography.titleMedium)
-                        StatusChipRow(
-                            iconOk = systemHealth.notificationsGranted,
-                            label = if (systemHealth.notificationsGranted) "Reminders & notifications enabled" else "Notifications need permission"
-                        )
-                        StatusChipRow(
-                            iconOk = systemHealth.exactAlarmAllowed,
-                            label = if (systemHealth.exactAlarmAllowed) "Exact morning alarms ready" else "Exact alarms need approval"
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null)
-                                Column {
-                                    Text("Buddy Voice Cheer 🔊", style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        text = "Offline spoken cheers on water & move breaks (pauses at bedtime 🌙)",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Switch(
-                                checked = voiceCheerEnabled,
-                                onCheckedChange = onToggleVoiceCheer,
-                                modifier = Modifier.testTag("voice_cheer_switch")
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            FilledTonalButton(
-                                onClick = onOpenBedtime,
-                                modifier = Modifier.weight(1f).height(48.dp)
-                            ) {
-                                Icon(Icons.Rounded.Bedtime, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Bedtime Prep")
-                            }
-                            FilledTonalButton(
-                                onClick = onRefreshHealth,
-                                modifier = Modifier.weight(1f).height(48.dp)
-                            ) {
-                                Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Check Status")
-                            }
                         }
                     }
                 }
@@ -446,18 +334,18 @@ fun ChildSettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Rounded.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text("Parent & Guardian Mode 🛡️", style = MaterialTheme.typography.titleMedium)
+                            Icon(LucideIcons.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text("Parent & Guardian Mode", style = MaterialTheme.typography.titleMedium)
                         }
                         Text(
-                            text = "Adjust hydration reminders, morning alarms, bedtime schedule, cup-photo rules, themes, and backup settings behind a parent PIN.",
+                            text = "Manage water schedules, morning alarms, bedtime locks, and family backups behind a parent PIN.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -468,35 +356,234 @@ fun ChildSettingsScreen(
                                 .height(52.dp)
                                 .testTag("settings_open_guardian_button")
                         ) {
-                            Icon(Icons.Rounded.Lock, contentDescription = null)
+                            Icon(LucideIcons.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Open Guardian Mode 🔒")
+                            Text("Open Guardian Mode")
                         }
                     }
                 }
             }
 
-            item {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+            item(key = "voice_studio_settings_drawer") {
+                SettingsCollapsibleDrawerHeader(
+                    icon = LucideIcons.Mic,
+                    title = "Buddy Voice & Own Recordings",
+                    subtitle = "${voicePrefs.selectedPersona.title} • ${voicePrefs.customClips.size} custom clip(s)",
+                    expanded = showVoiceDrawer,
+                    onClick = { showVoiceDrawer = !showVoiceDrawer },
+                    testTag = "settings_voice_drawer_toggle"
+                )
+                AnimatedVisibility(visible = showVoiceDrawer) {
+                    Spacer(Modifier.height(10.dp))
+                    VoiceStudioCard(
+                        voicePrefs = voicePrefs,
+                        voiceCheerEnabled = voiceCheerEnabled,
+                        onToggleVoiceCheer = onToggleVoiceCheer,
+                        onSelectPersona = onSelectVoicePersona,
+                        onPreviewPersona = onPreviewVoicePersona,
+                        onTogglePreferCustom = onTogglePreferCustomVoice,
+                        onCreateVoiceTarget = onCreateVoiceTarget,
+                        onSaveCustomClip = onSaveCustomVoiceClip,
+                        onPlayCustomClip = onPlayCustomVoiceClip,
+                        onDeleteCustomClip = onDeleteCustomVoiceClip,
+                        modifier = Modifier.padding(top = 10.dp)
+                    )
+                }
+            }
+
+            item(key = "settings_more_drawer") {
+                SettingsCollapsibleDrawerHeader(
+                    icon = LucideIcons.Sliders,
+                    title = "Widgets, Alerts, Sync & Privacy",
+                    subtitle = "Home widget, notification checks, account backup, privacy promise",
+                    expanded = showExtrasDrawer,
+                    onClick = { showExtrasDrawer = !showExtrasDrawer },
+                    testTag = "settings_extras_drawer_toggle"
+                )
+                AnimatedVisibility(visible = showExtrasDrawer) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.padding(top = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("Privacy & Safety Promise 🌿", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = "• Water cup photos stay strictly inside private device storage and are never uploaded or analyzed by AI.\n" +
-                                "• Alarms follow your Android system volume & Do Not Disturb settings.\n" +
-                                "• LifeBuddy supports positive routines without calorie counting, weight tracking, or harsh penalties.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Card(
+                            shape = RoundedCornerShape(22.dp),
+                            colors = CardDefaults.cardColors(containerColor = palette.waterSoft),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("Home Screen Widget Studio", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = "Customize gradient theme, mascot badge, greeting, and stats for your home screen widget.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Button(
+                                    onClick = onOpenWidgetStudio,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("settings_open_widget_studio_button")
+                                ) {
+                                    Icon(LucideIcons.Sparkles, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Customize & Pin Widget")
+                                }
+                            }
+                        }
+
+                        Card(
+                            shape = RoundedCornerShape(22.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text("Routines & Alerts Status", style = MaterialTheme.typography.titleMedium)
+                                StatusChipRow(
+                                    iconOk = systemHealth.notificationsGranted,
+                                    label = if (systemHealth.notificationsGranted) "Reminders & notifications enabled" else "Notifications need permission"
+                                )
+                                StatusChipRow(
+                                    iconOk = systemHealth.exactAlarmAllowed,
+                                    label = if (systemHealth.exactAlarmAllowed) "Exact morning alarms ready" else "Exact alarms need approval"
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    FilledTonalButton(
+                                        onClick = onOpenBedtime,
+                                        modifier = Modifier.weight(1f).height(48.dp)
+                                    ) {
+                                        Icon(LucideIcons.Moon, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Bedtime Prep")
+                                    }
+                                    FilledTonalButton(
+                                        onClick = onRefreshHealth,
+                                        modifier = Modifier.weight(1f).height(48.dp)
+                                    ) {
+                                        Icon(LucideIcons.Bell, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Check Status")
+                                    }
+                                }
+                            }
+                        }
+
+                        Card(
+                            shape = RoundedCornerShape(22.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("account_mode_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = if (isGuestMode) "Saved on This Device" else "Synced with Google",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = if (isGuestMode) {
+                                        "Sign in with Google anytime to back up routines and stories."
+                                    } else {
+                                        "Your schedules, routines, and progress are backed up to your Google account."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (isGuestMode) {
+                                    if (!syncError.isNullOrBlank()) {
+                                        Text(
+                                            text = syncError!!,
+                                            color = MaterialTheme.colorScheme.error,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                    GoogleSignInButton(
+                                        onAuthSuccess = {
+                                            syncError = null
+                                            onGoogleSyncSuccess()
+                                        },
+                                        onAuthError = { syncError = it }
+                                    )
+                                }
+                            }
+                        }
+
+                        Card(
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text("Privacy & Safety Promise", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = "• Water cup photos stay strictly inside private device storage.\n" +
+                                        "• Alarms follow your Android system volume & Do Not Disturb settings.\n" +
+                                        "• LifeBuddy supports positive routines without calorie counting or harsh penalties.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCollapsibleDrawerHeader(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    expanded: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                imageVector = if (expanded) LucideIcons.ChevronUp else LucideIcons.ChevronDown,
+                contentDescription = if (expanded) "Collapse" else "Expand"
+            )
         }
     }
 }
@@ -508,7 +595,7 @@ private fun StatusChipRow(iconOk: Boolean, label: String) {
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(
-            imageVector = if (iconOk) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+            imageVector = if (iconOk) LucideIcons.CircleCheck else LucideIcons.CircleAlert,
             contentDescription = null,
             tint = if (iconOk) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
             modifier = Modifier.size(18.dp)
@@ -520,3 +607,4 @@ private fun StatusChipRow(iconOk: Boolean, label: String) {
         )
     }
 }
+

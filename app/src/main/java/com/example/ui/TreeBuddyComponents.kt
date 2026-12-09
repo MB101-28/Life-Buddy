@@ -17,10 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Videocam
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -166,15 +163,15 @@ fun TreeBuddyReminderBanner(
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = if (isPending) "Little Tree Buddy Popped Up! 🌱💧" else "Little Tree Buddy is Blooming! 🌳✨",
+                        text = if (isPending) "Little Tree Buddy Needs Water" else "Little Tree Buddy Is Thriving",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = if (isPending) {
-                            "Pause other apps, drink a full glass of water until empty, then enter your Water Passcode!"
+                            "Pause other apps, drink a full glass of water until empty, then enter your Water Passcode."
                         } else {
-                            "Water break complete! Little Tree Buddy is cheering you on today."
+                            "Water break complete. Little Tree Buddy is cheering you on today."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -188,12 +185,23 @@ fun TreeBuddyReminderBanner(
                     color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "🔑 Passcode ready from your full glass: $earnedPasscode",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = LucideIcons.Key,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Passcode ready from your full glass: $earnedPasscode",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                 }
             }
 
@@ -210,7 +218,7 @@ fun TreeBuddyReminderBanner(
                             .height(48.dp)
                             .testTag("tree_buddy_drink_button")
                     ) {
-                        Icon(Icons.Rounded.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(LucideIcons.Video, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Drink Cup")
                     }
@@ -221,7 +229,7 @@ fun TreeBuddyReminderBanner(
                             .height(48.dp)
                             .testTag("tree_buddy_passcode_button")
                     ) {
-                        Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(LucideIcons.Key, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Passcode")
                     }
@@ -234,9 +242,9 @@ fun TreeBuddyReminderBanner(
                         .height(48.dp)
                         .testTag("summon_tree_buddy_button")
                 ) {
-                    Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(LucideIcons.Bell, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Pop Up Tree Buddy Water Break 🌱")
+                    Text("Start Tree Buddy Water Break")
                 }
             }
         }
@@ -255,7 +263,7 @@ fun TreeBuddyPasscodeDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Little Tree Buddy Focus Gate 🌱") },
+        title = { Text("Little Tree Buddy Focus Gate") },
         text = {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -272,12 +280,23 @@ fun TreeBuddyPasscodeDialog(
                         color = MaterialTheme.colorScheme.secondaryContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = "🔑 Earned Water Passcode: $earnedPasscode",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(12.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = LucideIcons.Key,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Earned Water Passcode: $earnedPasscode",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 } else {
                     FilledTonalButton(
@@ -286,7 +305,7 @@ fun TreeBuddyPasscodeDialog(
                             .fillMaxWidth()
                             .height(48.dp)
                     ) {
-                        Icon(Icons.Rounded.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(LucideIcons.Video, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Drink Full Glass Video to Get Passcode")
                     }
@@ -329,7 +348,7 @@ fun TreeBuddyPasscodeDialog(
                 enabled = code.length == 4,
                 modifier = Modifier.testTag("tree_buddy_passcode_submit")
             ) {
-                Text("Unlock 🌱")
+                Text("Unlock")
             }
         },
         dismissButton = {

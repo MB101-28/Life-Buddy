@@ -29,23 +29,13 @@ data class ConnectivityStatus(
         get() = tier == ConnectivityTier.WIFI_CONNECTED
 
     val isCloudAiAllowed: Boolean
-        get() = tier == ConnectivityTier.WIFI_CONNECTED ||
-            (tier == ConnectivityTier.CELLULAR_DATA && allowMobileDataForAi)
+        get() = isOnline
 
     val pillEmoji: String
-        get() = when (tier) {
-            ConnectivityTier.WIFI_CONNECTED -> "📶"
-            ConnectivityTier.CELLULAR_DATA -> "📱"
-            ConnectivityTier.OFFLINE -> "✈️"
-        }
+        get() = if (isOnline) "" else ""
 
     val pillLabel: String
-        get() = when {
-            tier == ConnectivityTier.WIFI_CONNECTED -> "Wi-Fi Ready"
-            tier == ConnectivityTier.CELLULAR_DATA && allowMobileDataForAi -> "Data AI On"
-            tier == ConnectivityTier.CELLULAR_DATA -> "Wi-Fi Needed for AI"
-            else -> "Offline Mode"
-        }
+        get() = if (isOnline) "Online" else "Offline Mode"
 }
 
 class NetworkMonitor(context: Context) {

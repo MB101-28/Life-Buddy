@@ -804,7 +804,7 @@ data class MascotConfig(
 
 const val DEFAULT_SLEEP_LOCK_START_HOUR = 23
 const val DEFAULT_SLEEP_LOCK_START_MINUTE = 0
-const val DEFAULT_SLEEP_LOCK_DURATION_HOURS = 9
+const val DEFAULT_SLEEP_LOCK_DURATION_HOURS = 8
 const val MIN_SLEEP_LOCK_DURATION_HOURS = 6
 const val MAX_SLEEP_LOCK_DURATION_HOURS = 12
 
@@ -833,11 +833,15 @@ data class SleepLockConfig(
     val startHour: Int = DEFAULT_SLEEP_LOCK_START_HOUR,
     val startMinute: Int = DEFAULT_SLEEP_LOCK_START_MINUTE,
     val durationHours: Int = DEFAULT_SLEEP_LOCK_DURATION_HOURS,
-    val overrideUntilMillis: Long = 0L
+    val overrideUntilMillis: Long = 0L,
+    val manualLockStartMillis: Long = 0L,
+    val manualLockUntilMillis: Long = 0L,
+    val manualLockDurationHours: Int = DEFAULT_SLEEP_LOCK_DURATION_HOURS
 ) {
     val clampedStartHour: Int get() = startHour.coerceIn(0, 23)
     val clampedStartMinute: Int get() = startMinute.coerceIn(0, 59)
     val clampedDurationHours: Int get() = durationHours.coerceIn(MIN_SLEEP_LOCK_DURATION_HOURS, MAX_SLEEP_LOCK_DURATION_HOURS)
+    val clampedManualDurationHours: Int get() = manualLockDurationHours.coerceIn(1, MAX_SLEEP_LOCK_DURATION_HOURS)
 
     fun unlockHour(): Int = (clampedStartHour + clampedDurationHours) % 24
     fun unlockMinute(): Int = clampedStartMinute
@@ -856,7 +860,8 @@ data class SleepLockStatus(
     val unlockTimeFormatted: String,
     val durationHours: Int,
     val isTamperLocked: Boolean = false,
-    val tamperReason: String = ""
+    val tamperReason: String = "",
+    val isManualLockActive: Boolean = false
 )
 
 data class SleepLockAnchor(
@@ -914,6 +919,41 @@ fun evaluateSleepLockWindow(
         }
     }
 
+    val manualActive = config.manualLockUntilMillis > nowMillis &&
+        config.manualLockUntilMillis > config.overrideUntilMillis
+    val overriddenTonight = inWindow && config.overrideUntilMillis > nowMillis
+    val scheduledLockedNow = config.enabled && inWindow && !overriddenTonight
+
+    if (manualActive && (!scheduledLockedNow || config.manualLockUntilMillis >= windowEnd)) {
+        val manualHours = config.clampedManualDurationHours
+        val manualStart = if (config.manualLockStartMillis in 1 until config.manualLockUntilMillis) {
+            config.manualLockStartMillis
+        } else {
+            config.manualLockUntilMillis - manualHours * 3_600_000L
+        }
+        val startCal = java.util.Calendar.getInstance().apply { timeInMillis = manualStart }
+        val endCal = java.util.Calendar.getInstance().apply { timeInMillis = config.manualLockUntilMillis }
+        val manualStartFmt = formatClockTime(
+            startCal.get(java.util.Calendar.HOUR_OF_DAY),
+            startCal.get(java.util.Calendar.MINUTE)
+        )
+        val manualUnlockFmt = formatClockTime(
+            endCal.get(java.util.Calendar.HOUR_OF_DAY),
+            endCal.get(java.util.Calendar.MINUTE)
+        )
+        return SleepLockStatus(
+            isLocked = true,
+            isOverriddenTonight = false,
+            activeWindowStartMillis = manualStart,
+            activeWindowEndMillis = config.manualLockUntilMillis,
+            remainingMillis = (config.manualLockUntilMillis - nowMillis).coerceAtLeast(0L),
+            startTimeFormatted = manualStartFmt,
+            unlockTimeFormatted = manualUnlockFmt,
+            durationHours = manualHours,
+            isManualLockActive = true
+        )
+    }
+
     if (!config.enabled) {
         return SleepLockStatus(
             isLocked = false,
@@ -927,8 +967,7 @@ fun evaluateSleepLockWindow(
         )
     }
 
-    val overriddenTonight = inWindow && config.overrideUntilMillis > nowMillis
-    val lockedNow = inWindow && !overriddenTonight
+    val lockedNow = scheduledLockedNow
     val remaining = if (lockedNow) (windowEnd - nowMillis).coerceAtLeast(0L) else 0L
 
     return SleepLockStatus(
@@ -952,7 +991,7 @@ fun evaluateSleepLockSecure(
 ): SleepLockEvaluationResult {
     val wallStatus = evaluateSleepLockWindow(config, nowWallMillis)
 
-    if (!config.enabled) {
+    if (!config.enabled && !wallStatus.isLocked && !anchor.activeLockSaved) {
         return SleepLockEvaluationResult(
             status = wallStatus,
             updatedAnchor = SleepLockAnchor(
@@ -1032,18 +1071,20 @@ fun evaluateSleepLockSecure(
                     activeWindowEndMillis = anchor.lockedWindowEndMillis.takeIf { it > 0L } ?: wallStatus.activeWindowEndMillis,
                     remainingMillis = monotonicRemaining,
                     isTamperLocked = isTamperActive,
-                    tamperReason = resolvedReason
+                    tamperReason = resolvedReason,
+                    isManualLockActive = wallStatus.isManualLockActive
                 ),
                 updatedAnchor = nextAnchor
             )
         } else {
-            // 9 real hours finished cleanly with zero tampering
+            // Sleep Lock duration finished cleanly with zero tampering
             return SleepLockEvaluationResult(
                 status = wallStatus.copy(
                     isLocked = false,
                     remainingMillis = 0L,
                     isTamperLocked = false,
-                    tamperReason = ""
+                    tamperReason = "",
+                    isManualLockActive = false
                 ),
                 updatedAnchor = SleepLockAnchor(
                     activeLockSaved = false,
@@ -1227,7 +1268,9 @@ fun personalizeStoryText(raw: String, childName: String, mascotName: String): St
     val cleanMascot = mascotName.trim().ifBlank { "Sprout" }
     return raw
         .replace("{child}", cleanChild)
+        .replace("[CHILD]", cleanChild)
         .replace("{mascot}", cleanMascot)
+        .replace("[MASCOT]", cleanMascot)
 }
 
 data class BedtimeStory(
@@ -1459,7 +1502,8 @@ enum class TamperEventType(val label: String, val emoji: String) {
     DUPLICATE_PHOTO("Reused Cup Photo Blocked", "📸"),
     QUICK_COOLDOWN("Quick Habit Cooldown", "⏳"),
     HABIT_LOCKDOWN("Habit Lockdown Triggered", "🔐"),
-    EMAIL_PASSCODE_SENT("Unlock Code Emailed", "📧");
+    EMAIL_PASSCODE_SENT("Unlock Code Emailed", "📧"),
+    APP_GUARD_BYPASS_ATTEMPT("App Guard Bypass Attempt", "🛡️");
 
     companion object {
         fun fromRaw(raw: String?): TamperEventType =
@@ -2098,7 +2142,7 @@ const val DEFAULT_MISSED_LOCKDOWN_THRESHOLD = 2
 data class HabitLockdownConfig(
     val enabled: Boolean = true,
     val missedThreshold: Int = DEFAULT_MISSED_LOCKDOWN_THRESHOLD,
-    val guardianEmail: String = "",
+    val guardianEmail: String = DEFAULT_PARENT_GUARDIAN_EMAIL,
     val gmailConnected: Boolean = false
 ) {
     val clampedThreshold: Int get() = missedThreshold.coerceIn(1, 5)

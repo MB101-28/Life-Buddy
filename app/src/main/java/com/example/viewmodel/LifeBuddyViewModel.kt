@@ -22,14 +22,25 @@ import com.example.data.PhotoPrivacyManager
 import com.example.data.StorybookStorageAndPdf
 import com.example.email.EmailSendResult
 import com.example.email.GuardianEmailSender
+import com.example.guard.AppGuardManager
+import com.example.guard.AppGuardOverlayController
+import com.example.guard.InstalledLaunchableApp
 import com.example.model.AchievementBadge
+import com.example.model.AppGuardConfig
+import com.example.model.AppGuardPermissionStatus
 import com.example.model.BedtimeStory
 import com.example.model.BuddyRewardItem
+import com.example.model.BuddyVoicePersona
 import com.example.model.CheckInPhotoRecord
 import com.example.model.CozyRoomState
+import com.example.model.CustomVoiceClip
+import com.example.model.CustomVoiceSlot
 import com.example.model.DEFAULT_KID_ID
+import com.example.model.DEFAULT_PARENT_GUARDIAN_EMAIL
+import com.example.model.DEFAULT_SLEEP_LOCK_DURATION_HOURS
 import com.example.model.DEFAULT_STARTER_RUG_ID
 import com.example.model.DailyHabitLog
+import com.example.model.DailyHealthAssessment
 import com.example.model.DailyQuest
 import com.example.model.DailyScreenTimeState
 import com.example.model.DreamCheckInEntry
@@ -38,11 +49,15 @@ import com.example.model.FamilyLeaderboardEntry
 import com.example.model.FamilyRegistry
 import com.example.model.FontScaleLevel
 import com.example.model.GeneratedStorybook
+import com.example.model.GuardianPasscodeVaultRecord
 import com.example.model.HabitIntegrityState
 import com.example.model.HabitLockdownConfig
 import com.example.model.HabitLockdownState
+import com.example.model.HydrationStreakState
+import com.example.model.LockScope
 import com.example.model.QuickHabitKind
 import com.example.model.evaluateHabitClockIntegrity
+import com.example.model.evaluateHydrationStreak
 import com.example.model.evaluateQuickHabitClaim
 import com.example.model.MAX_DAILY_SCREEN_TIME_MINUTES
 import com.example.model.MascotAccessory
@@ -58,12 +73,16 @@ import com.example.model.MascotTreat
 import com.example.model.MetricType
 import com.example.model.MorningMood
 import com.example.model.MorningSummaryState
+import com.example.model.PasscodeRotationReason
+import com.example.model.PasscodeVerifyResult
 import com.example.model.RoomFurnitureItem
 import com.example.model.RoomViewMode
+import com.example.model.RotatingPasscodeState
 import com.example.model.RoutineCategory
 import com.example.model.RoutineTask
 import com.example.model.ScheduleItem
 import com.example.model.ScheduleType
+import com.example.model.ScheduleType.HYDRATION
 import com.example.model.ScreenResetActivity
 import com.example.model.SleepAmbientTrack
 import com.example.model.SleepLockAnchor
@@ -78,6 +97,7 @@ import com.example.model.SystemHealthSnapshot
 import com.example.model.TamperEvent
 import com.example.model.TamperEventType
 import com.example.model.UserProfile
+import com.example.model.VoicePreferencesState
 import com.example.model.WidgetSnapshotData
 import com.example.model.WidgetStyleConfig
 import com.example.model.applyMascotPet
@@ -87,12 +107,15 @@ import com.example.model.bringPlacedFurnitureToFront
 import com.example.model.buyOrPlaceRoomFurniture
 import com.example.model.claimDailyQuestReward
 import com.example.model.evaluateBedtimeWarningWindow
+import com.example.model.evaluateDailyHealthAssessment
 import com.example.model.evaluateDailyStreakRollover
 import com.example.model.evaluateMissedCheckInLockdown
 import com.example.model.evaluateSleepLockSecure
 import com.example.model.evaluateSleepLockWindow
+import com.example.model.evaluateStrictDailyStreakRollover
 import com.example.model.generateSixDigitLockdownCode
 import com.example.model.isValidEmailFormat
+import com.example.model.maskEmailAddress
 import com.example.model.mergeCozyRoomCatalog
 import com.example.model.movePlacedRoomFurniture
 import com.example.model.purchaseAndEquipAccessory
@@ -104,15 +127,20 @@ import com.example.model.purchaseAndEquipRoomEffect
 import com.example.model.purchaseFreezeShield
 import com.example.model.recordStreakGoalMet
 import com.example.model.refreshDailyTreatTokensIfNeeded
+import com.example.model.rotatePasscodeState
 import com.example.model.sha256Hex
 import com.example.model.stowPlacedFurniture
 import com.example.model.syncDailyQuestsProgress
 import com.example.model.togglePlacedFurnitureFlip
+import com.example.model.verifyAndRotateOnAttempt
 import com.example.model.verifyLockdownPasscode
 import com.example.widget.LifeBuddyWidgetUpdater
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -302,6 +330,11 @@ class LifeBuddyViewModel(
         .flatMapLatest { kidId -> localStore.kidVoiceCheerFlow(kidId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), true)
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val voicePrefs: StateFlow<VoicePreferencesState> = localStore.activeKidIdFlow
+        .flatMapLatest { kidId -> localStore.kidVoicePrefsFlow(kidId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), VoicePreferencesState())
+
     private val sleepAudioEngine = SleepAudioEngine(appContext)
     val sleepAudioState: StateFlow<SleepAudioPlaybackState> = sleepAudioEngine.state
 
@@ -352,6 +385,36 @@ class LifeBuddyViewModel(
 
     val widgetStyleConfig: StateFlow<WidgetStyleConfig> = localStore.widgetStyleConfigFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), WidgetStyleConfig())
+
+    val rotatingPasscodeState: StateFlow<RotatingPasscodeState> = localStore.rotatingPasscodeStateFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), RotatingPasscodeState())
+
+    val appGuardConfig: StateFlow<AppGuardConfig> = localStore.appGuardConfigFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), AppGuardConfig())
+
+    private val _appGuardPermissions = MutableStateFlow(AppGuardManager.getPermissionStatus(appContext))
+    val appGuardPermissions: StateFlow<AppGuardPermissionStatus> = _appGuardPermissions.asStateFlow()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val parentVaultRecord: StateFlow<GuardianPasscodeVaultRecord?> = if (isGuestMode) {
+        MutableStateFlow<GuardianPasscodeVaultRecord?>(null).asStateFlow()
+    } else {
+        isOnline.flatMapLatest { online ->
+            if (!online) {
+                kotlinx.coroutines.flow.flowOf(null)
+            } else {
+                repository.observeGuardianPasscodeVault(currentUserId)
+                    .catch { error ->
+                        val firestoreError = unwrapFirestoreError(error)
+                        if (firestoreError == null && error is CancellationException) throw error
+                        Log.w(TAG, "Error observing guardianVault", firestoreError ?: error)
+                        emit(null)
+                    }
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
+    }
+
+    private var isRetryingPendingPasscodeEmail = false
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val profileState: StateFlow<UiState<UserProfile>> = localStore.activeKidIdFlow.flatMapLatest { kidId ->
@@ -574,12 +637,87 @@ class LifeBuddyViewModel(
                 syncCozyRoomCatalog(userTriggered = false)
             }
             val currentLockCfg = localStore.getHabitLockdownConfig()
-            val emailToPrefill = signedInEmail?.trim().orEmpty()
-            if (currentLockCfg.guardianEmail.isBlank() && isValidEmailFormat(emailToPrefill)) {
-                localStore.saveHabitLockdownConfig(currentLockCfg.copy(guardianEmail = emailToPrefill))
+            val resolvedEmail = when {
+                isValidEmailFormat(currentLockCfg.guardianEmail) -> currentLockCfg.guardianEmail.trim()
+                isValidEmailFormat(signedInEmail.orEmpty()) -> signedInEmail!!.trim()
+                else -> DEFAULT_PARENT_GUARDIAN_EMAIL
+            }
+            if (currentLockCfg.guardianEmail.trim() != resolvedEmail) {
+                localStore.saveHabitLockdownConfig(currentLockCfg.copy(guardianEmail = resolvedEmail))
+            }
+            val currentPasscodeState = localStore.getRotatingPasscodeState()
+            if (currentPasscodeState.activeCodeHash.isBlank()) {
+                rotateAndDeliverPasscode(
+                    reason = PasscodeRotationReason.INITIAL_SETUP,
+                    lockScope = LockScope.NONE,
+                    lockTitle = "Parent Standby Passcode",
+                    details = "Initial rotating parent passcode generated for ${maskEmailAddress(resolvedEmail)}."
+                )
+            } else if (currentPasscodeState.recipientEmail != resolvedEmail && currentPasscodeState.recipientEmail.isBlank()) {
+                localStore.saveRotatingPasscodeState(currentPasscodeState.copy(recipientEmail = resolvedEmail))
+            }
+        }
+        viewModelScope.launch {
+            isOnline.collect { online ->
+                val passState = localStore.getRotatingPasscodeState()
+                if (online &&
+                    passState.pendingEmailDelivery &&
+                    passState.pendingEmailCode.length == 6 &&
+                    !isRetryingPendingPasscodeEmail
+                ) {
+                    retryPendingPasscodeEmail()
+                }
+            }
+        }
+        val guardBoundaryTicker = kotlinx.coroutines.flow.flow {
+            while (true) {
+                emit(System.currentTimeMillis())
+                kotlinx.coroutines.delay(30_000L)
+            }
+        }
+        viewModelScope.launch {
+            combine(
+                sleepLockConfig,
+                sleepLockAnchor,
+                habitLockdownState,
+                appGuardConfig,
+                guardBoundaryTicker
+            ) { lockCfg, anchor, habitState, guardCfg, nowWall ->
+                val nowElapsed = SystemClock.elapsedRealtime()
+                val eval = evaluateSleepLockSecure(
+                    config = lockCfg,
+                    anchor = anchor,
+                    nowWallMillis = nowWall,
+                    nowElapsedMs = nowElapsed,
+                    isAutoTimeEnabled = AlarmScheduler.isDeviceAutoTimeEnabled(appContext)
+                )
+                Triple(eval.status, habitState.isLocked, guardCfg)
+            }.collect { (sleepStatus, habitLocked, guardCfg) ->
+                val shouldRunGuard = sleepStatus.isLocked ||
+                    habitLocked ||
+                    (guardCfg.enabled && guardCfg.lockedExtraPackages.isNotEmpty())
+                if (shouldRunGuard) {
+                    AppGuardManager.evaluateActiveSnapshot(appContext, localStore)
+                } else {
+                    AppGuardManager.invalidateCachedSnapshot()
+                }
+                AppGuardManager.syncServiceState(appContext, shouldRun = shouldRunGuard)
+                if (sleepStatus.isLocked && rotatingPasscodeState.value.lockScope != LockScope.SLEEP_LOCK) {
+                    rotateAndDeliverPasscode(
+                        reason = PasscodeRotationReason.SLEEP_LOCK_START,
+                        lockScope = LockScope.SLEEP_LOCK,
+                        lockTitle = "Bedtime Sleep Lock",
+                        details = "Whole-phone Sleep Lock started until ${sleepStatus.unlockTimeFormatted}."
+                    )
+                }
             }
         }
         sleepAudioEngine.setOnStoryCompletedListener { onBedtimeStoryCompleted() }
+        viewModelScope.launch {
+            voicePrefs.collect { prefs ->
+                sleepAudioEngine.updateVoicePreferences(prefs)
+            }
+        }
         viewModelScope.launch {
             combine(profileState, mascotConfig) { pState, mascot ->
                 val child = (pState as? UiState.Success)?.data?.childName ?: "Buddy"
@@ -598,6 +736,20 @@ class LifeBuddyViewModel(
                 val refreshed = refreshDailyTreatTokensIfNeeded(bond, todayKey)
                 if (refreshed != bond) {
                     localStore.saveKidMascotBond(kidId, refreshed)
+                }
+                val existingBooks = localStore.kidStorybooksFlow(kidId).first()
+                val mascotName = localStore.kidMascotConfigFlow(kidId).first().name
+                val childName = localStore.kidProfileFlow(kidId, currentUserId, displayName ?: "Buddy").first().childName
+                val seeded = withContext(Dispatchers.IO) {
+                    StorybookStorageAndPdf.ensurePrebuiltBooksSeeded(
+                        context = appContext,
+                        existingBooks = existingBooks,
+                        childName = childName,
+                        mascotName = mascotName
+                    )
+                }
+                if (seeded != null) {
+                    localStore.saveKidStorybooks(kidId, seeded)
                 }
             }
         }
@@ -703,6 +855,59 @@ class LifeBuddyViewModel(
         }
     }
 
+    val dailyHealthAssessment: StateFlow<DailyHealthAssessment> = combine(
+        habitLogsState,
+        schedulesState,
+        routinesState,
+        screenTimeState,
+        mascotConfig
+    ) { hState, sState, rState, screen, mascot ->
+        val logs = (hState as? UiState.Success)?.data ?: emptyList()
+        val schedules = (sState as? UiState.Success)?.data ?: emptyList()
+        val routines = (rState as? UiState.Success)?.data ?: emptyList()
+        val today = LifeBuddyRepository.todayDateKey()
+        val todayLog = logs.firstOrNull { it.dateKey == today }
+        val waterTarget = schedules.count { it.resolvedType() == ScheduleType.HYDRATION && it.enabled }.coerceAtLeast(3)
+        val enabledRoutines = routines.filter { it.enabled }
+        val routinesDone = enabledRoutines.count { it.isCompletedOn(today) }
+        evaluateDailyHealthAssessment(
+            todayLog = todayLog,
+            waterTarget = waterTarget,
+            routinesDone = routinesDone,
+            routinesTotal = enabledRoutines.size,
+            screenState = screen,
+            mascotName = mascot.name
+        )
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000L),
+        evaluateDailyHealthAssessment(
+            todayLog = null,
+            waterTarget = 3,
+            routinesDone = 0,
+            routinesTotal = 0,
+            screenState = DailyScreenTimeState(dateKey = LifeBuddyRepository.todayDateKey())
+        )
+    )
+
+    val hydrationStreakState: StateFlow<HydrationStreakState> = combine(
+        habitLogsState,
+        schedulesState
+    ) { hState, sState ->
+        val logs = (hState as? UiState.Success)?.data ?: emptyList()
+        val schedules = (sState as? UiState.Success)?.data ?: emptyList()
+        val waterTarget = schedules.count { it.resolvedType() == HYDRATION && it.enabled }.coerceAtLeast(3)
+        evaluateHydrationStreak(
+            logs = logs,
+            todayKey = LifeBuddyRepository.todayDateKey(),
+            dailyTargetCups = waterTarget
+        )
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000L),
+        HydrationStreakState()
+    )
+
     fun setLivePreviewProfile(profile: UserProfile?) {
         _previewProfile.value = profile
     }
@@ -728,7 +933,7 @@ class LifeBuddyViewModel(
                 localStore.saveCachedProfile(updated)
                 localStore.saveKidProfile(DEFAULT_KID_ID, updated)
                 _previewProfile.value = null
-                if (showToast) _statusBanner.value = "Settings saved offline (syncs when online) ✈️"
+                if (showToast) _statusBanner.value = "Settings saved on device (syncs when online)"
                 viewModelScope.launch { runCatching { repository.updateUserProfile(updated) } }
             } else {
                 val res = repository.updateUserProfile(updated)
@@ -839,11 +1044,7 @@ class LifeBuddyViewModel(
     fun setAllowMobileDataForAi(enabled: Boolean) {
         viewModelScope.launch {
             localStore.setAllowMobileDataForAi(enabled)
-            _statusBanner.value = if (enabled) {
-                "Mobile data Cloud AI enabled by Guardian 📱📶"
-            } else {
-                "Cloud AI set to Wi-Fi only (saves mobile data!) 📶✨"
-            }
+            _statusBanner.value = "AI connection preference updated."
         }
     }
 
@@ -962,7 +1163,10 @@ class LifeBuddyViewModel(
                     markStreakGoalMetForKid(kidId)
                     refreshDailyQuestsForKid(kidId, waterDelta = 1)
                     _statusBanner.value = "Awesome! Water check-in complete +${StarEarnReason.WATER_CHECKIN.stars}⭐ 💧✨"
-                    speakDaytimeCheer("Way to go ${currentProfileOrDefault().childName}! Awesome water check in!")
+                    speakReminderSlotCheer(
+                        CustomVoiceSlot.WATER_REMINDER,
+                        "Way to go ${currentProfileOrDefault().childName}! Awesome water check in!"
+                    )
                 } else {
                     triggerMissedCheckInLockdownForKid(
                         kidId = kidId,
@@ -1014,7 +1218,10 @@ class LifeBuddyViewModel(
                 markStreakGoalMetForKid(kidId)
                 refreshDailyQuestsForKid(kidId, movementDelta = 1)
                 _statusBanner.value = "Great movement break! +${StarEarnReason.MOVEMENT_BREAK.stars}⭐ 🏃✨"
-                speakDaytimeCheer("Awesome move break ${currentProfileOrDefault().childName}! High five!")
+                speakReminderSlotCheer(
+                    CustomVoiceSlot.MOVEMENT_CHEER,
+                    "Awesome move break ${currentProfileOrDefault().childName}! High five!"
+                )
                 evaluateBadges()
             }
         }
@@ -1417,6 +1624,89 @@ class LifeBuddyViewModel(
         sleepAudioEngine.speakBuddyCheer(message, quietHoursActive = quietHours)
     }
 
+    fun speakReminderSlotCheer(slot: CustomVoiceSlot, fallbackMessage: String) {
+        val profile = currentProfileOrDefault()
+        if (!voiceCheerEnabled.value || !profile.soundEffectsEnabled) return
+        val lockCfg = sleepLockConfig.value
+        val quietHours = evaluateBedtimeWarningWindow(lockCfg).isActive ||
+            evaluateSleepLockWindow(lockCfg).isLocked
+        sleepAudioEngine.speakReminderWithOptionalCustomVoice(
+            slot = slot,
+            fallbackText = fallbackMessage,
+            quietHoursActive = quietHours
+        )
+    }
+
+    fun selectVoicePersona(persona: BuddyVoicePersona) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val cur = localStore.kidVoicePrefsFlow(kidId).first()
+            localStore.saveKidVoicePrefs(kidId, cur.copy(selectedPersona = persona))
+            _statusBanner.value = "${persona.emoji} Voice set to ${persona.title}!"
+        }
+    }
+
+    fun previewVoicePersona(persona: BuddyVoicePersona) {
+        sleepAudioEngine.previewVoicePersona(
+            persona = persona,
+            childName = currentProfileOrDefault().childName,
+            mascotName = mascotConfig.value.name
+        )
+    }
+
+    fun setPreferCustomVoiceRecordings(prefer: Boolean) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val cur = localStore.kidVoicePrefsFlow(kidId).first()
+            localStore.saveKidVoicePrefs(kidId, cur.copy(preferCustomRecordings = prefer))
+        }
+    }
+
+    fun createCustomVoiceTarget(slot: CustomVoiceSlot): File {
+        val dir = File(appContext.filesDir, "custom_voices").apply { mkdirs() }
+        val kidId = activeKidId.value
+        return File(dir, slot.fileNameForKid(kidId))
+    }
+
+    fun saveCustomVoiceClip(slot: CustomVoiceSlot, filePath: String) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val cur = localStore.kidVoicePrefsFlow(kidId).first()
+            val updated = cur.copy(
+                customClips = cur.customClips + (
+                    slot to CustomVoiceClip(
+                        slot = slot,
+                        filePath = filePath,
+                        recordedAtMillis = System.currentTimeMillis()
+                    )
+                )
+            )
+            localStore.saveKidVoicePrefs(kidId, updated)
+            _statusBanner.value = "${slot.emoji} Saved your custom voice for ${slot.title}!"
+        }
+    }
+
+    fun playCustomVoiceClip(slot: CustomVoiceSlot) {
+        val clip = voicePrefs.value.clipFor(slot) ?: return
+        val played = sleepAudioEngine.playCustomVoiceClip(clip.filePath)
+        if (!played) {
+            _statusBanner.value = "Couldn't play that recording — try recording again! 🎙️"
+        }
+    }
+
+    fun deleteCustomVoiceClip(slot: CustomVoiceSlot) {
+        viewModelScope.launch {
+            val kidId = localStore.getActiveKidId()
+            val cur = localStore.kidVoicePrefsFlow(kidId).first()
+            val old = cur.customClips[slot]
+            if (old != null) {
+                runCatching { File(old.filePath).delete() }
+            }
+            localStore.saveKidVoicePrefs(kidId, cur.copy(customClips = cur.customClips - slot))
+            _statusBanner.value = "${slot.emoji} Removed custom recording for ${slot.title}"
+        }
+    }
+
     private fun onBedtimeStoryCompleted() {
         viewModelScope.launch {
             val kidId = localStore.getActiveKidId()
@@ -1469,7 +1759,7 @@ class LifeBuddyViewModel(
             }
             if (!networkMonitor.isOnlineNow()) {
                 if (userTriggered) {
-                    _statusBanner.value = "✈️ Offline mode — Starter & cached Cozy Room items ready!"
+                    _statusBanner.value = "Offline mode — Starter & cached Cozy Room items ready!"
                 }
                 return@launch
             }
@@ -1636,6 +1926,17 @@ class LifeBuddyViewModel(
         }
     }
 
+    fun downloadStorybookPdf(book: GeneratedStorybook) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                StorybookStorageAndPdf.savePdfToDownloads(appContext, book)
+            }
+            _statusBanner.value = result.getOrElse {
+                it.localizedMessage ?: "Couldn't save storybook PDF to Downloads."
+            }
+        }
+    }
+
     fun feedMascotTreat(treat: MascotTreat) {
         viewModelScope.launch {
             val kidId = localStore.getActiveKidId()
@@ -1774,6 +2075,39 @@ class LifeBuddyViewModel(
         sleepAudioEngine.release()
     }
 
+    fun startManualSleepLockNow(durationHours: Int = DEFAULT_SLEEP_LOCK_DURATION_HOURS) {
+        viewModelScope.launch {
+            refreshAppGuardPermissions()
+            val perms = _appGuardPermissions.value
+            val nowWall = System.currentTimeMillis()
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val updated = localStore.startManualSleepLock(nowWall, durationHours)
+            localStore.resetSleepLockAnchor(nowWall, nowElapsed)
+            val eval = evaluateSleepLockWindow(updated, nowWall)
+            alarmScheduler.rescheduleSleepLock(updated, nowWall, eval)
+            NotificationHelper.showSleepLockPopupNotification(appContext, updated, eval)
+            AppGuardManager.evaluateActiveSnapshot(appContext, localStore)
+            AppGuardManager.syncServiceState(appContext, shouldRun = true)
+            val finalized = rotateAndDeliverPasscode(
+                reason = PasscodeRotationReason.SLEEP_LOCK_START,
+                lockScope = LockScope.SLEEP_LOCK,
+                lockTitle = "8-Hour Bedtime Sleep Lock",
+                details = "Manual ${eval.durationHours}-hour Sleep Lock started until ${eval.unlockTimeFormatted}."
+            )
+            AppGuardManager.evaluateActiveSnapshot(appContext, localStore)
+            val emailSummary = if (finalized.isEmailDeliveredForCurrentCode) {
+                "Code #${finalized.rotationSequence} emailed to ${maskEmail(finalized.resolvedRecipientEmail)}."
+            } else {
+                "Email status: ${finalized.lastEmailStatus}"
+            }
+            _statusBanner.value = if (perms.canBlockOtherAppsReliably) {
+                "🌙 8h Sleep Lock active until ${eval.unlockTimeFormatted}! $emailSummary"
+            } else {
+                "🌙 In-app Sleep Lock active until ${eval.unlockTimeFormatted} (enable Overlay & Accessibility to block other apps). $emailSummary"
+            }
+        }
+    }
+
     fun updateSleepLockConfig(updated: SleepLockConfig) {
         viewModelScope.launch {
             val nowWall = System.currentTimeMillis()
@@ -1781,8 +2115,12 @@ class LifeBuddyViewModel(
             localStore.saveSleepLockConfig(updated)
             localStore.resetSleepLockAnchor(nowWall, nowElapsed)
             alarmScheduler.rescheduleSleepLock(updated, nowWall)
-            if (!updated.enabled) {
+            val snap = AppGuardManager.evaluateActiveSnapshot(appContext, localStore)
+            if (!updated.enabled && updated.manualLockUntilMillis <= nowWall) {
                 NotificationHelper.cancelSleepLockNotification(appContext)
+                AppGuardOverlayController.dismiss(appContext)
+            } else if (snap.isSleepLocked) {
+                AppGuardManager.syncServiceState(appContext, shouldRun = true)
             }
             _statusBanner.value = if (updated.enabled) {
                 "🌙 Sleep Lock set: ${updated.formattedStartTime()} → ${updated.formattedUnlockTime()} (${updated.clampedDurationHours}h)"
@@ -1793,20 +2131,47 @@ class LifeBuddyViewModel(
     }
 
     fun unlockSleepLockWithParentPin(enteredPin: String): Boolean {
-        if (!verifyGuardianPin(enteredPin)) return false
+        return verifySleepLockUnlock(enteredPin) is PasscodeVerifyResult.Valid
+    }
+
+    fun verifySleepLockUnlock(enteredCode: String): PasscodeVerifyResult {
+        val current = rotatingPasscodeState.value
+        val result = verifyAndRotateOnAttempt(
+            enteredCode = enteredCode,
+            current = current,
+            reasonOnUnlock = PasscodeRotationReason.POST_UNLOCK_ROTATION,
+            nextScopeOnUnlock = LockScope.NONE
+        )
         viewModelScope.launch {
-            val nowWall = System.currentTimeMillis()
-            val nowElapsed = SystemClock.elapsedRealtime()
-            val config = sleepLockConfig.value
-            val wallStatus = evaluateSleepLockWindow(config, nowWall)
-            if (wallStatus.isLocked || wallStatus.remainingMillis > 0L || nowWall in wallStatus.activeWindowStartMillis until wallStatus.activeWindowEndMillis) {
-                localStore.setSleepLockOverrideUntil(wallStatus.activeWindowEndMillis)
+            val delivered = handleVerifyOutcome(
+                result = result,
+                lockTitleOnFailure = "Bedtime Sleep Lock",
+                detailsOnUnlock = "Sleep Lock unlocked tonight; rotated to fresh standby passcode."
+            )
+            if (result is PasscodeVerifyResult.Valid) {
+                val nowWall = System.currentTimeMillis()
+                val nowElapsed = SystemClock.elapsedRealtime()
+                val config = sleepLockConfig.value
+                localStore.clearManualSleepLock()
+                val scheduledOnly = evaluateSleepLockWindow(
+                    config.copy(manualLockStartMillis = 0L, manualLockUntilMillis = 0L),
+                    nowWall
+                )
+                if (scheduledOnly.isLocked || nowWall in scheduledOnly.activeWindowStartMillis until scheduledOnly.activeWindowEndMillis) {
+                    localStore.setSleepLockOverrideUntil(scheduledOnly.activeWindowEndMillis)
+                }
+                localStore.resetSleepLockAnchor(nowWall, nowElapsed)
+                AppGuardManager.invalidateCachedSnapshot()
+                NotificationHelper.cancelSleepLockNotification(appContext)
+                AppGuardOverlayController.dismiss(appContext)
+                _statusBanner.value = if (delivered?.isEmailDeliveredForCurrentCode == true) {
+                    "Sleep Lock unlocked — new code #${delivered.rotationSequence} emailed to ${maskEmail(delivered.resolvedRecipientEmail)}"
+                } else {
+                    "Sleep Lock unlocked — rotated to code #${delivered?.rotationSequence ?: result.rotatedState.rotationSequence} (${delivered?.lastEmailStatus ?: "email pending setup"})"
+                }
             }
-            localStore.resetSleepLockAnchor(nowWall, nowElapsed)
-            NotificationHelper.cancelSleepLockNotification(appContext)
-            _statusBanner.value = "🔓 Sleep Lock unlocked for tonight by parent"
         }
-        return true
+        return result
     }
 
     fun rearmSleepLockTonight() {
@@ -1817,6 +2182,19 @@ class LifeBuddyViewModel(
             localStore.resetSleepLockAnchor(nowWall, nowElapsed)
             val refreshed = localStore.getSleepLockConfig()
             alarmScheduler.rescheduleSleepLock(refreshed, nowWall)
+            val eval = evaluateSleepLockWindow(refreshed, nowWall)
+            AppGuardManager.invalidateCachedSnapshot()
+            if (eval.isLocked) {
+                AppGuardManager.evaluateActiveSnapshot(appContext, localStore)
+                AppGuardManager.syncServiceState(appContext, shouldRun = true)
+                rotateAndDeliverPasscode(
+                    reason = PasscodeRotationReason.SLEEP_LOCK_START,
+                    lockScope = LockScope.SLEEP_LOCK,
+                    lockTitle = "Bedtime Sleep Lock",
+                    details = "Sleep Lock re-armed until ${eval.unlockTimeFormatted}."
+                )
+                AppGuardManager.evaluateActiveSnapshot(appContext, localStore)
+            }
             _statusBanner.value = "🌙 Night Sleep Lock re-armed"
         }
     }
@@ -2084,8 +2462,72 @@ class LifeBuddyViewModel(
 
     fun saveHabitLockdownConfig(config: HabitLockdownConfig) {
         viewModelScope.launch {
-            localStore.saveHabitLockdownConfig(config.copy(guardianEmail = config.guardianEmail.trim()))
-            _statusBanner.value = "🔐 Habit Lockdown rules saved!"
+            val cleanEmail = config.guardianEmail.trim().ifBlank { DEFAULT_PARENT_GUARDIAN_EMAIL }
+            localStore.saveHabitLockdownConfig(config.copy(guardianEmail = cleanEmail))
+            val curPass = localStore.getRotatingPasscodeState()
+            if (isValidEmailFormat(cleanEmail) && curPass.recipientEmail != cleanEmail) {
+                localStore.saveRotatingPasscodeState(curPass.copy(recipientEmail = cleanEmail))
+            }
+            _statusBanner.value = "Habit Lockdown & parent email saved"
+        }
+    }
+
+    fun refreshAppGuardPermissions() {
+        _appGuardPermissions.value = AppGuardManager.getPermissionStatus(appContext)
+    }
+
+    fun getInstalledLaunchableApps(): List<InstalledLaunchableApp> =
+        AppGuardManager.queryInstalledLaunchableApps(appContext)
+
+    fun saveAppGuardConfig(config: AppGuardConfig) {
+        viewModelScope.launch {
+            localStore.saveAppGuardConfig(config)
+            AppGuardManager.invalidateCachedSnapshot()
+            AppGuardManager.evaluateActiveSnapshot(appContext, localStore)
+            _statusBanner.value = if (config.enabled) {
+                "Whole-Phone App Guard updated"
+            } else {
+                "Whole-Phone App Guard paused"
+            }
+        }
+    }
+
+    fun canUnlockGuardianWithParentAccount(): Boolean =
+        !isGuestMode && !signedInEmail.isNullOrBlank()
+
+    fun verifyGuardianModeAccess(enteredCode: String): PasscodeVerifyResult {
+        val current = rotatingPasscodeState.value
+        val result = verifyAndRotateOnAttempt(
+            enteredCode = enteredCode,
+            current = current,
+            reasonOnUnlock = PasscodeRotationReason.POST_UNLOCK_ROTATION,
+            nextScopeOnUnlock = current.lockScope
+        )
+        viewModelScope.launch {
+            handleVerifyOutcome(
+                result = result,
+                lockTitleOnFailure = "Guardian Mode Verification",
+                detailsOnUnlock = "Guardian Mode accessed; standby passcode rotated automatically."
+            )
+        }
+        return result
+    }
+
+    fun manualRotateAndEmailPasscode() {
+        viewModelScope.launch {
+            val cur = localStore.getRotatingPasscodeState()
+            val scopeTitle = if (cur.lockScope == LockScope.NONE) "Guardian Standby Passcode" else cur.lockScope.label
+            val finalized = rotateAndDeliverPasscode(
+                reason = PasscodeRotationReason.MANUAL_ROTATE,
+                lockScope = cur.lockScope,
+                lockTitle = scopeTitle,
+                details = "New one-time rotating passcode requested for ${maskEmailAddress(cur.resolvedRecipientEmail)}."
+            )
+            _statusBanner.value = if (finalized.isEmailDeliveredForCurrentCode) {
+                "✅ ${finalized.lastEmailStatus}"
+            } else {
+                "⏳ ${finalized.lastEmailStatus}"
+            }
         }
     }
 
@@ -2095,7 +2537,8 @@ class LifeBuddyViewModel(
                 is EmailSendResult.Sent -> {
                     val cfg = localStore.getHabitLockdownConfig()
                     localStore.saveHabitLockdownConfig(cfg.copy(gmailConnected = true))
-                    _statusBanner.value = "✅ Gmail auto-send connected for passcode emails!"
+                    _statusBanner.value = "Gmail auto-send connected for rotating passcode emails"
+                    retryPendingPasscodeEmail()
                 }
                 is EmailSendResult.NeedsConsent -> {
                     _pendingEmailConsentIntent.value = res.pendingIntent
@@ -2117,14 +2560,10 @@ class LifeBuddyViewModel(
             if (granted) {
                 val cfg = localStore.getHabitLockdownConfig()
                 localStore.saveHabitLockdownConfig(cfg.copy(gmailConnected = true))
-                _statusBanner.value = "✅ Gmail auto-send ready!"
-                val kidId = localStore.getActiveKidId()
-                val lockState = localStore.getKidHabitLockdownState(kidId)
-                if (lockState.isLocked) {
-                    resendLockdownPasscodeEmail()
-                }
+                _statusBanner.value = "Gmail auto-send ready"
+                retryPendingPasscodeEmail()
             } else {
-                _statusBanner.value = "Gmail permission skipped — 4-Digit Parent PIN works offline anytime 🔐"
+                _statusBanner.value = "Gmail permission skipped — rotating codes remain available in Parent Cloud Vault"
             }
         }
     }
@@ -2139,44 +2578,72 @@ class LifeBuddyViewModel(
     fun resendLockdownPasscodeEmail() {
         viewModelScope.launch {
             val kidId = localStore.getActiveKidId()
-            val config = localStore.getHabitLockdownConfig()
             val state = localStore.getKidHabitLockdownState(kidId)
-            if (!state.isLocked) return@launch
-            val freshCode = generateSixDigitLockdownCode()
-            val updatedState = state.copy(passcodeHash = sha256Hex(freshCode))
-            localStore.saveKidHabitLockdownState(kidId, updatedState)
-            sendLockdownCodeEmailAndRecordStatus(
-                kidId = kidId,
-                config = config,
-                state = updatedState,
-                code = freshCode
+            val lockScope = if (state.isLocked) LockScope.HABIT_LOCKDOWN else rotatingPasscodeState.value.lockScope
+            val lockTitle = if (state.isLocked) "Habit Lockdown & App Guard" else "Sleep Lock & App Guard"
+            val rotated = rotateAndDeliverPasscode(
+                reason = PasscodeRotationReason.MANUAL_ROTATE,
+                lockScope = lockScope,
+                lockTitle = lockTitle,
+                details = "Fresh one-time passcode requested."
             )
+            if (state.isLocked) {
+                localStore.saveKidHabitLockdownState(
+                    kidId,
+                    state.copy(
+                        passcodeHash = rotated.activeCodeHash,
+                        lastEmailSentTo = rotated.lastEmailSentTo,
+                        lastEmailStatus = rotated.lastEmailStatus,
+                        lastCodeSentMillis = rotated.lastEmailSentMillis
+                    )
+                )
+            }
         }
     }
 
     fun unlockHabitLockdownWithCode(enteredCode: String): Boolean {
-        val current = habitLockdownState.value
-        if (!verifyLockdownPasscode(enteredCode, current)) return false
-        viewModelScope.launch {
-            val kidId = localStore.getActiveKidId()
-            clearHabitLockdownForKid(kidId, "🔓 LifeBuddy unlocked with guardian email passcode!")
-        }
-        return true
+        return verifyHabitLockdownUnlock(enteredCode) is PasscodeVerifyResult.Valid
     }
 
-    fun unlockHabitLockdownWithParentPin(enteredPin: String): Boolean {
-        if (!verifyGuardianPin(enteredPin)) return false
+    fun verifyHabitLockdownUnlock(enteredCode: String): PasscodeVerifyResult {
+        val current = rotatingPasscodeState.value
+        val result = verifyAndRotateOnAttempt(
+            enteredCode = enteredCode,
+            current = current,
+            reasonOnUnlock = PasscodeRotationReason.POST_UNLOCK_ROTATION,
+            nextScopeOnUnlock = LockScope.NONE
+        )
         viewModelScope.launch {
-            val kidId = localStore.getActiveKidId()
-            clearHabitLockdownForKid(kidId, "🔓 LifeBuddy unlocked with Parent 4-Digit PIN!")
+            val delivered = handleVerifyOutcome(
+                result = result,
+                lockTitleOnFailure = "Habit Lockdown & App Guard",
+                detailsOnUnlock = "Habit Lockdown unlocked; passcode rotated automatically."
+            )
+            if (result is PasscodeVerifyResult.Valid) {
+                val kidId = localStore.getActiveKidId()
+                val msg = if (delivered?.isEmailDeliveredForCurrentCode == true) {
+                    "LifeBuddy unlocked — new passcode #${delivered.rotationSequence} emailed to ${maskEmail(delivered.resolvedRecipientEmail)}"
+                } else {
+                    "LifeBuddy unlocked — rotated to code #${delivered?.rotationSequence ?: result.rotatedState.rotationSequence} (${delivered?.lastEmailStatus ?: "email pending"})"
+                }
+                clearHabitLockdownForKid(kidId, msg)
+                AppGuardOverlayController.dismiss(appContext)
+            }
         }
-        return true
+        return result
     }
 
     fun unlockHabitLockdownFromGuardian() {
         viewModelScope.launch {
             val kidId = localStore.getActiveKidId()
-            clearHabitLockdownForKid(kidId, "🔓 Habit Lockdown cleared by Guardian!")
+            clearHabitLockdownForKid(kidId, "Habit Lockdown cleared by Guardian")
+            AppGuardOverlayController.dismiss(appContext)
+            rotateAndDeliverPasscode(
+                reason = PasscodeRotationReason.POST_UNLOCK_ROTATION,
+                lockScope = LockScope.NONE,
+                lockTitle = "Standby Parent Passcode",
+                details = "Habit Lockdown cleared by guardian; passcode rotated."
+            )
         }
     }
 
@@ -2190,6 +2657,7 @@ class LifeBuddyViewModel(
                 isLocked = false
             )
         )
+        AppGuardManager.invalidateCachedSnapshot()
         _statusBanner.value = banner
     }
 
@@ -2203,83 +2671,213 @@ class LifeBuddyViewModel(
             todayKey = today,
             reason = reason
         )
-        localStore.saveKidHabitLockdownState(kidId, nextState)
         if (generatedCode != null) {
+            val rotated = rotateAndDeliverPasscode(
+                reason = PasscodeRotationReason.HABIT_LOCKDOWN_START,
+                lockScope = LockScope.HABIT_LOCKDOWN,
+                lockTitle = "Habit Lockdown & App Guard",
+                details = nextState.lockReason
+            )
+            localStore.saveKidHabitLockdownState(
+                kidId,
+                nextState.copy(
+                    passcodeHash = rotated.activeCodeHash,
+                    lastEmailSentTo = rotated.lastEmailSentTo,
+                    lastEmailStatus = rotated.lastEmailStatus,
+                    lastCodeSentMillis = rotated.lastEmailSentMillis
+                )
+            )
+            AppGuardManager.evaluateActiveSnapshot(appContext, localStore)
             localStore.recordTamperEvent(
                 type = TamperEventType.HABIT_LOCKDOWN,
                 message = nextState.lockReason
             )
-            sendLockdownCodeEmailAndRecordStatus(
-                kidId = kidId,
-                config = config,
-                state = nextState,
-                code = generatedCode
-            )
         } else {
+            localStore.saveKidHabitLockdownState(kidId, nextState)
             _statusBanner.value = if (config.enabled) {
-                "⚠️ Missed check-in (${nextState.missedCountToday}/${config.clampedThreshold}) — next skip locks app until Parent unlocks!"
+                "Missed check-in (${nextState.missedCountToday}/${config.clampedThreshold}) — next skip locks device until Parent unlocks!"
             } else {
                 "Logged gently — another water break will come later 💧"
             }
         }
     }
 
-    private suspend fun sendLockdownCodeEmailAndRecordStatus(
-        kidId: String,
-        config: HabitLockdownConfig,
-        state: HabitLockdownState,
-        code: String
-    ) {
-        if (!isValidEmailFormat(config.guardianEmail)) {
-            localStore.saveKidHabitLockdownState(
-                kidId,
-                state.copy(lastEmailStatus = "No guardian email saved — unlock offline with Parent 4-Digit PIN 🔐")
-            )
-            return
+    private suspend fun handleVerifyOutcome(
+        result: PasscodeVerifyResult,
+        lockTitleOnFailure: String,
+        detailsOnUnlock: String
+    ): RotatingPasscodeState? {
+        return when (result) {
+            is PasscodeVerifyResult.Valid -> {
+                localStore.saveRotatingPasscodeState(result.rotatedState)
+                AppGuardManager.invalidateCachedSnapshot()
+                deliverSpecificRotatedCode(
+                    state = result.rotatedState,
+                    code = result.newStandbyCode,
+                    lockTitle = "Standby Parent Passcode",
+                    details = detailsOnUnlock
+                )
+            }
+            is PasscodeVerifyResult.Invalid -> {
+                localStore.saveRotatingPasscodeState(result.updatedState)
+                AppGuardManager.invalidateCachedSnapshot()
+                result.updatedState
+            }
+            is PasscodeVerifyResult.Cooldown -> null
+            is PasscodeVerifyResult.AutoRotatedAfterFailures -> {
+                localStore.saveRotatingPasscodeState(result.rotatedState)
+                AppGuardManager.invalidateCachedSnapshot()
+                localStore.recordTamperEvent(
+                    type = TamperEventType.APP_GUARD_BYPASS_ATTEMPT,
+                    message = "5 wrong passcode attempts — rotated code #${result.rotatedState.rotationSequence} for ${maskEmailAddress(result.rotatedState.resolvedRecipientEmail)}"
+                )
+                deliverSpecificRotatedCode(
+                    state = result.rotatedState,
+                    code = result.newCode,
+                    lockTitle = lockTitleOnFailure,
+                    details = "5 failed unlock attempts detected. Passcode rotated automatically."
+                )
+            }
         }
+    }
+
+    private suspend fun rotateAndDeliverPasscode(
+        reason: PasscodeRotationReason,
+        lockScope: LockScope,
+        lockTitle: String,
+        details: String
+    ): RotatingPasscodeState {
+        val current = localStore.getRotatingPasscodeState()
+        val configuredEmail = localStore.getHabitLockdownConfig().guardianEmail.trim()
+            .takeIf { isValidEmailFormat(it) } ?: current.resolvedRecipientEmail
+        val (rotated, newCode) = rotatePasscodeState(
+            current = current.copy(recipientEmail = configuredEmail),
+            reason = reason,
+            lockScope = lockScope,
+            nowMillis = System.currentTimeMillis()
+        )
+        localStore.saveRotatingPasscodeState(rotated)
+        AppGuardManager.invalidateCachedSnapshot()
+        return deliverSpecificRotatedCode(
+            state = rotated,
+            code = newCode,
+            lockTitle = lockTitle,
+            details = details
+        )
+    }
+
+    private suspend fun deliverSpecificRotatedCode(
+        state: RotatingPasscodeState,
+        code: String,
+        lockTitle: String,
+        details: String
+    ): RotatingPasscodeState {
+        val kidId = localStore.getActiveKidId()
         val childName = familyRegistry.value.kids.firstOrNull { it.id == kidId }?.name
             ?: currentProfileOrDefault().childName
-        when (val res = GuardianEmailSender.sendLockdownPasscodeEmail(
-            context = appContext,
-            recipientEmail = config.guardianEmail,
-            childName = childName,
-            passcode = code,
-            reason = state.lockReason
-        )) {
+
+        val vaultSynced = if (!isGuestMode && networkMonitor.isOnlineNow()) {
+            repository.upsertGuardianPasscodeVault(
+                recipientEmail = state.resolvedRecipientEmail,
+                activeCode = code,
+                activeCodeHash = state.activeCodeHash,
+                rotationSequence = state.rotationSequence,
+                reason = state.lastRotationReason,
+                lockScope = state.lockScope,
+                emailDelivered = false
+            ).isSuccess
+        } else {
+            false
+        }
+
+        val emailResult = if (isValidEmailFormat(state.resolvedRecipientEmail)) {
+            GuardianEmailSender.sendRotatingPasscodeEmail(
+                context = appContext,
+                recipientEmail = state.resolvedRecipientEmail,
+                childName = childName,
+                passcode = code,
+                reason = details,
+                lockTitle = lockTitle,
+                rotationSequence = state.rotationSequence
+            )
+        } else {
+            EmailSendResult.Failed("Invalid parent email")
+        }
+
+        val finalized = when (emailResult) {
             is EmailSendResult.Sent -> {
-                val now = System.currentTimeMillis()
-                localStore.saveKidHabitLockdownState(
-                    kidId,
-                    state.copy(
-                        lastEmailSentTo = res.recipientEmail,
-                        lastEmailStatus = "✅ 6-digit unlock passcode sent to ${maskEmail(res.recipientEmail)}",
-                        lastCodeSentMillis = now
-                    )
-                )
+                if (!isGuestMode && networkMonitor.isOnlineNow()) {
+                    runCatching {
+                        repository.upsertGuardianPasscodeVault(
+                            recipientEmail = state.resolvedRecipientEmail,
+                            activeCode = code,
+                            activeCodeHash = state.activeCodeHash,
+                            rotationSequence = state.rotationSequence,
+                            reason = state.lastRotationReason,
+                            lockScope = state.lockScope,
+                            emailDelivered = true
+                        )
+                    }
+                }
                 localStore.recordTamperEvent(
                     type = TamperEventType.EMAIL_PASSCODE_SENT,
-                    message = "Passcode emailed to ${maskEmail(res.recipientEmail)}"
+                    message = "Passcode #${state.rotationSequence} emailed via ${emailResult.viaChannel} to ${maskEmail(emailResult.recipientEmail)}"
+                )
+                state.copy(
+                    lastEmailSentTo = emailResult.recipientEmail,
+                    lastEmailStatus = "One-time code #${state.rotationSequence} emailed via ${emailResult.viaChannel} to ${maskEmail(emailResult.recipientEmail)}",
+                    lastEmailSentMillis = System.currentTimeMillis(),
+                    pendingEmailDelivery = false,
+                    pendingEmailCode = "",
+                    vaultCodeSynced = vaultSynced
                 )
             }
             is EmailSendResult.NeedsConsent -> {
-                _pendingEmailConsentIntent.value = res.pendingIntent
-                localStore.saveKidHabitLockdownState(
-                    kidId,
-                    state.copy(
-                        lastEmailSentTo = config.guardianEmail.trim(),
-                        lastEmailStatus = "📧 Gmail permission needed — use Parent 4-Digit PIN to unlock offline"
-                    )
+                _pendingEmailConsentIntent.value = emailResult.pendingIntent
+                state.copy(
+                    lastEmailSentTo = state.resolvedRecipientEmail,
+                    lastEmailStatus = emailResult.message,
+                    pendingEmailDelivery = true,
+                    vaultCodeSynced = vaultSynced
                 )
             }
-            is EmailSendResult.Failed -> {
-                localStore.saveKidHabitLockdownState(
-                    kidId,
-                    state.copy(
-                        lastEmailSentTo = config.guardianEmail.trim(),
-                        lastEmailStatus = res.message
-                    )
+            is EmailSendResult.Failed -> state.copy(
+                lastEmailSentTo = state.resolvedRecipientEmail,
+                lastEmailStatus = emailResult.message,
+                pendingEmailDelivery = true,
+                vaultCodeSynced = vaultSynced
+            )
+        }
+        localStore.saveRotatingPasscodeState(finalized)
+        if (habitLockdownState.value.isLocked) {
+            localStore.saveKidHabitLockdownState(
+                kidId,
+                habitLockdownState.value.copy(
+                    passcodeHash = finalized.activeCodeHash,
+                    lastEmailSentTo = finalized.lastEmailSentTo,
+                    lastEmailStatus = finalized.lastEmailStatus,
+                    lastCodeSentMillis = finalized.lastEmailSentMillis
+                )
+            )
+        }
+        return finalized
+    }
+
+    private suspend fun retryPendingPasscodeEmail() {
+        if (isRetryingPendingPasscodeEmail) return
+        isRetryingPendingPasscodeEmail = true
+        try {
+            val cur = localStore.getRotatingPasscodeState()
+            if (cur.pendingEmailDelivery && cur.pendingEmailCode.length == 6 && networkMonitor.isOnlineNow()) {
+                deliverSpecificRotatedCode(
+                    state = cur,
+                    code = cur.pendingEmailCode,
+                    lockTitle = if (cur.lockScope == LockScope.NONE) "Standby Parent Passcode" else cur.lockScope.label,
+                    details = "Delivered automatically after reconnecting (${cur.lastRotationReason.label})."
                 )
             }
+        } finally {
+            isRetryingPendingPasscodeEmail = false
         }
     }
 
@@ -2287,12 +2885,22 @@ class LifeBuddyViewModel(
         val today = LifeBuddyRepository.todayDateKey()
         val yesterday = yesterdayDateKey()
         val logs = localStore.kidHabitLogsFlow(kidId, currentUserId).first()
+        val schedules = localStore.kidSchedulesFlow(kidId, currentUserId).first()
+        val waterTarget = schedules.count { it.resolvedType() == ScheduleType.HYDRATION && it.enabled }.coerceAtLeast(3)
         val current = localStore.kidStreakStateFlow(kidId).first()
-        val rolled = evaluateDailyStreakRollover(current, logs, today, yesterday)
+        val rolled = evaluateStrictDailyStreakRollover(
+            state = current,
+            logs = logs,
+            todayKey = today,
+            yesterdayKey = yesterday,
+            waterTarget = waterTarget
+        )
         if (rolled != current) {
             localStore.saveKidStreakState(kidId, rolled)
             if (rolled.autoProtectedDateKey == yesterday && rolled.autoProtectedDateKey != current.autoProtectedDateKey) {
                 _statusBanner.value = "🛡️ Freeze Shield protected your ${rolled.currentStreakDays}-day streak!"
+            } else if (rolled.currentStreakDays == 0 && current.currentStreakDays > 0) {
+                _statusBanner.value = "💪 Yesterday missed 55+ health points — let's build a stronger streak starting today!"
             }
         }
     }

@@ -19,17 +19,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,16 +50,16 @@ import com.example.ui.theme.LocalWellnessPalette
 import com.example.viewmodel.MuscleCoachState
 
 private data class MovementSuggestion(
-    val emoji: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
     val title: String,
     val detail: String
 )
 
 private val gentleMovementIdeas = listOf(
-    MovementSuggestion("🙆", "Stand Up & Stretch", "Reach both arms toward the sky like a tall tree for 20 seconds."),
-    MovementSuggestion("🚶", "Take a Short Walk", "Walk around your room, porch, or hallway to wake up your legs."),
-    MovementSuggestion("👀", "Take a Screen Break", "Look out a window at something far away for 20 seconds to rest your eyes."),
-    MovementSuggestion("🌳", "Time Outdoors", "Step outside for fresh air, sunshine, and a gentle nature look.")
+    MovementSuggestion(LucideIcons.Sun, "Stand Up & Stretch", "Reach both arms toward the sky like a tall tree for 20 seconds."),
+    MovementSuggestion(LucideIcons.Activity, "Take a Short Walk", "Walk around your room, porch, or hallway to wake up your legs."),
+    MovementSuggestion(LucideIcons.Eye, "Take a Screen Break", "Look out a window at something far away for 20 seconds to rest your eyes."),
+    MovementSuggestion(LucideIcons.TreePine, "Time Outdoors", "Step outside for fresh air, sunshine, and a gentle nature look.")
 )
 
 @Composable
@@ -113,7 +109,7 @@ fun RoutinesAndMovementScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("Daily Routines ✅", style = MaterialTheme.typography.headlineSmall)
+                        Text("Daily Routines", style = MaterialTheme.typography.headlineSmall)
                         Text(
                             text = "$doneCount of ${filteredRoutines.size} steps checked off today",
                             style = MaterialTheme.typography.bodyMedium,
@@ -130,12 +126,9 @@ fun RoutinesAndMovementScreen(
             }
 
             item {
-                LinearProgressIndicator(
-                    progress = { ratio },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                WellnessShimmerProgressBar(
+                    progress = ratio,
+                    height = 10.dp
                 )
             }
 
@@ -145,21 +138,23 @@ fun RoutinesAndMovementScreen(
                         FilterChip(
                             selected = selectedTab == "ALL",
                             onClick = { selectedTab = "ALL" },
-                            label = { Text("All ✨") }
+                            leadingIcon = { Icon(LucideIcons.Sparkles, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text("All") }
                         )
                     }
                     items(RoutineCategory.entries) { cat ->
                         FilterChip(
                             selected = selectedTab == cat.name,
                             onClick = { selectedTab = cat.name },
-                            label = { Text("${cat.emoji} ${cat.label}") }
+                            label = { Text(cat.label) }
                         )
                     }
                     item {
                         FilterChip(
                             selected = selectedTab == "WORKOUTS",
                             onClick = { selectedTab = "WORKOUTS" },
-                            label = { Text("💪 Muscles") },
+                            leadingIcon = { Icon(LucideIcons.Dumbbell, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text("Muscles") },
                             modifier = Modifier.testTag("filter_muscles_tab")
                         )
                     }
@@ -167,7 +162,8 @@ fun RoutinesAndMovementScreen(
                         FilterChip(
                             selected = selectedTab == "MOVEMENT",
                             onClick = { selectedTab = "MOVEMENT" },
-                            label = { Text("🏃 Move") }
+                            leadingIcon = { Icon(LucideIcons.Activity, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text("Move") }
                         )
                     }
                 }
@@ -239,7 +235,7 @@ fun RoutinesAndMovementScreen(
                                     )
                                 }
                                 Icon(
-                                    imageVector = if (completed) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                    imageVector = if (completed) LucideIcons.CircleCheck else LucideIcons.Circle,
                                     contentDescription = if (completed) "Completed" else "Not completed",
                                     tint = if (completed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                                     modifier = Modifier.size(28.dp)
@@ -280,7 +276,7 @@ fun RoutinesAndMovementScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column {
-                                    Text("Gentle Movement Breaks 🏃", style = MaterialTheme.typography.titleLarge)
+                                    Text("Gentle Movement Breaks", style = MaterialTheme.typography.titleLarge)
                                     Text(
                                         text = "${todayLog.movementCount} break(s) logged today",
                                         style = MaterialTheme.typography.bodyMedium,
@@ -294,7 +290,12 @@ fun RoutinesAndMovementScreen(
                                     verticalAlignment = Alignment.Top,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Text(idea.emoji, style = MaterialTheme.typography.titleMedium)
+                                    Icon(
+                                        imageVector = idea.icon,
+                                        contentDescription = idea.title,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp).padding(top = 2.dp)
+                                    )
                                     Column {
                                         Text(idea.title, style = MaterialTheme.typography.titleMedium)
                                         Text(
@@ -321,9 +322,9 @@ fun RoutinesAndMovementScreen(
                                     .height(52.dp)
                                     .testTag("log_movement_break_button")
                             ) {
-                                Icon(Icons.AutoMirrored.Rounded.DirectionsRun, contentDescription = null)
+                                Icon(LucideIcons.Activity, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text("I Took a Movement Break! 🏃")
+                                Text("Log a Movement Break")
                             }
                         }
                     }

@@ -67,43 +67,45 @@ class AlarmScheduler(private val context: Context) {
         resolvedStatus: SleepLockStatus? = null
     ) {
         cancelSleepLockAlarms()
-        if (!config.enabled) return
-
-        val nextStartMillis = computeNextSleepLockStartMillis(config, nowMillis)
-        if (nextStartMillis != null) {
-            val startIntent = Intent(context, ReminderAlarmReceiver::class.java).apply {
-                action = ReminderAlarmReceiver.ACTION_TRIGGER_SLEEP_LOCK
-                putExtra(ReminderAlarmReceiver.EXTRA_SCHEDULE_ID, SLEEP_LOCK_START_ID)
-            }
-            val startReq = stableRequestCode(SLEEP_LOCK_START_ID)
-            val startPending = PendingIntent.getBroadcast(
-                context,
-                startReq,
-                startIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            scheduleExactAlarmOrClock(
-                triggerAtMillis = nextStartMillis,
-                pending = startPending,
-                showRoute = "sleep_lock",
-                showReqCode = startReq + 10000
-            )
-        }
-
         val status = resolvedStatus ?: evaluateSleepLockWindow(config, nowMillis)
-        val nextWarningMillis = computeNextBedtimeWarningMillis(config, nowMillis)
-        if (nextWarningMillis != null && !status.isLocked) {
-            val warnIntent = Intent(context, ReminderAlarmReceiver::class.java).apply {
-                action = ReminderAlarmReceiver.ACTION_BEDTIME_WARNING
-                putExtra(ReminderAlarmReceiver.EXTRA_SCHEDULE_ID, SLEEP_LOCK_WARNING_ID)
+        if (!config.enabled && !status.isLocked) return
+
+        if (config.enabled) {
+            val nextStartMillis = computeNextSleepLockStartMillis(config, nowMillis)
+            if (nextStartMillis != null) {
+                val startIntent = Intent(context, ReminderAlarmReceiver::class.java).apply {
+                    action = ReminderAlarmReceiver.ACTION_TRIGGER_SLEEP_LOCK
+                    putExtra(ReminderAlarmReceiver.EXTRA_SCHEDULE_ID, SLEEP_LOCK_START_ID)
+                }
+                val startReq = stableRequestCode(SLEEP_LOCK_START_ID)
+                val startPending = PendingIntent.getBroadcast(
+                    context,
+                    startReq,
+                    startIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                scheduleExactAlarmOrClock(
+                    triggerAtMillis = nextStartMillis,
+                    pending = startPending,
+                    showRoute = "sleep_lock",
+                    showReqCode = startReq + 10000
+                )
             }
-            val warnPending = PendingIntent.getBroadcast(
-                context,
-                stableRequestCode(SLEEP_LOCK_WARNING_ID),
-                warnIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            scheduleExactSimple(nextWarningMillis, warnPending)
+
+            val nextWarningMillis = computeNextBedtimeWarningMillis(config, nowMillis)
+            if (nextWarningMillis != null && !status.isLocked) {
+                val warnIntent = Intent(context, ReminderAlarmReceiver::class.java).apply {
+                    action = ReminderAlarmReceiver.ACTION_BEDTIME_WARNING
+                    putExtra(ReminderAlarmReceiver.EXTRA_SCHEDULE_ID, SLEEP_LOCK_WARNING_ID)
+                }
+                val warnPending = PendingIntent.getBroadcast(
+                    context,
+                    stableRequestCode(SLEEP_LOCK_WARNING_ID),
+                    warnIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                scheduleExactSimple(nextWarningMillis, warnPending)
+            }
         }
 
         if (status.isLocked && status.remainingMillis > 1500L) {

@@ -32,17 +32,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Stop
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -79,7 +72,9 @@ import com.example.data.ConnectivityStatus
 import com.example.model.AchievementBadge
 import com.example.model.AiGenerated3dProp
 import com.example.model.BuddyRewardItem
+import com.example.model.BuddyVoicePersona
 import com.example.model.CozyRoomState
+import com.example.model.CustomVoiceSlot
 import com.example.model.DailyHabitLog
 import com.example.model.DreamCheckInEntry
 import com.example.model.FamilyLeaderboardEntry
@@ -102,6 +97,7 @@ import com.example.model.StarRewardsState
 import com.example.model.StorybookArtStyle
 import com.example.model.StreakState
 import com.example.model.UserProfile
+import com.example.model.VoicePreferencesState
 import com.example.model.offlineStarterRoomCatalog
 import com.example.ui.theme.LocalWellnessPalette
 import com.example.viewmodel.AiSculptUiState
@@ -114,6 +110,7 @@ import com.example.viewmodel.LiveVoiceState
 import com.example.viewmodel.MascotImageGenState
 import com.example.viewmodel.MascotUpdateState
 import com.example.viewmodel.StorybookGenState
+import java.io.File
 
 @Composable
 fun ProgressAndBuddyScreen(
@@ -199,10 +196,28 @@ fun ProgressAndBuddyScreen(
     onStartLiveVoice: () -> Unit = {},
     onStopLiveVoice: () -> Unit = {},
     onDismissLiveVoiceError: () -> Unit = {},
+    voicePrefs: VoicePreferencesState = VoicePreferencesState(),
+    voiceCheerEnabled: Boolean = true,
+    onToggleVoiceCheer: (Boolean) -> Unit = {},
+    onSelectVoicePersona: (BuddyVoicePersona) -> Unit = {},
+    onPreviewVoicePersona: (BuddyVoicePersona) -> Unit = {},
+    onTogglePreferCustomVoice: (Boolean) -> Unit = {},
+    onCreateVoiceTarget: (CustomVoiceSlot) -> File = { File("") },
+    onSaveCustomVoiceClip: (CustomVoiceSlot, String) -> Unit = { _, _ -> },
+    onPlayCustomVoiceClip: (CustomVoiceSlot) -> Unit = {},
+    onDeleteCustomVoiceClip: (CustomVoiceSlot) -> Unit = {},
+    onDownloadStorybookPdf: (GeneratedStorybook) -> Unit = {},
     onRedeemRewardWithPin: (BuddyRewardItem, String) -> Boolean = { _, _ -> false },
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab) }
+    var showMoreStudios by remember(initialTab) { mutableStateOf(initialTab in setOf(0, 4, 5, 6, 7)) }
+
+    LaunchedEffect(selectedTab) {
+        if (selectedTab in setOf(0, 4, 5, 6, 7)) {
+            showMoreStudios = true
+        }
+    }
 
     Column(
         modifier = modifier.fillMaxSize(),
@@ -217,16 +232,10 @@ fun ProgressAndBuddyScreen(
         ) {
             item {
                 FilterChip(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    label = { Text("Progress 🌟") }
-                )
-            }
-            item {
-                FilterChip(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    label = { Text("Mascot Studio 🐾") },
+                    leadingIcon = { Icon(LucideIcons.Cat, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Mascot 3D") },
                     modifier = Modifier.testTag("mascot_studio_tab")
                 )
             }
@@ -234,7 +243,8 @@ fun ProgressAndBuddyScreen(
                 FilterChip(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    label = { Text("Cozy Room 🛋️") },
+                    leadingIcon = { Icon(LucideIcons.Armchair, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Cozy Room") },
                     modifier = Modifier.testTag("cozy_room_tab")
                 )
             }
@@ -242,41 +252,80 @@ fun ProgressAndBuddyScreen(
                 FilterChip(
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
-                    label = { Text("Storybooks 📖") },
+                    leadingIcon = { Icon(LucideIcons.BookOpen, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Storybooks") },
                     modifier = Modifier.testTag("storybook_studio_tab")
                 )
             }
             item {
                 FilterChip(
-                    selected = selectedTab == 4,
-                    onClick = { selectedTab = 4 },
-                    label = { Text("Star Boutique 🛍️") },
-                    modifier = Modifier.testTag("mascot_boutique_tab")
+                    selected = selectedTab == 8,
+                    onClick = { selectedTab = 8 },
+                    leadingIcon = { Icon(LucideIcons.Mic, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Voice") },
+                    modifier = Modifier.testTag("voice_studio_tab")
                 )
             }
             item {
                 FilterChip(
-                    selected = selectedTab == 5,
-                    onClick = { selectedTab = 5 },
-                    label = { Text("LifeBuddy Chat 💬") },
-                    modifier = Modifier.testTag("buddy_chat_tab")
+                    selected = showMoreStudios,
+                    onClick = { showMoreStudios = !showMoreStudios },
+                    trailingIcon = {
+                        Icon(
+                            imageVector = if (showMoreStudios) LucideIcons.ChevronUp else LucideIcons.ChevronDown,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = { Text(if (showMoreStudios) "Less" else "More") },
+                    modifier = Modifier.testTag("studio_more_toggle")
                 )
             }
-            item {
-                FilterChip(
-                    selected = selectedTab == 6,
-                    onClick = { selectedTab = 6 },
-                    label = { Text("Rewards 🎁⭐") },
-                    modifier = Modifier.testTag("rewards_shop_tab")
-                )
-            }
-            item {
-                FilterChip(
-                    selected = selectedTab == 7,
-                    onClick = { selectedTab = 7 },
-                    label = { Text("Docs & Art 📄🎨") },
-                    modifier = Modifier.testTag("docs_art_tab")
-                )
+            if (showMoreStudios) {
+                item {
+                    FilterChip(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        leadingIcon = { Icon(LucideIcons.Award, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("Progress") }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = selectedTab == 4,
+                        onClick = { selectedTab = 4 },
+                        leadingIcon = { Icon(LucideIcons.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("Boutique") },
+                        modifier = Modifier.testTag("mascot_boutique_tab")
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = selectedTab == 7,
+                        onClick = { selectedTab = 7 },
+                        leadingIcon = { Icon(LucideIcons.Palette, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("Docs & Art") },
+                        modifier = Modifier.testTag("docs_art_tab")
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = selectedTab == 5,
+                        onClick = { selectedTab = 5 },
+                        leadingIcon = { Icon(LucideIcons.MessageCircle, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("Buddy Chat") },
+                        modifier = Modifier.testTag("buddy_chat_tab")
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = selectedTab == 6,
+                        onClick = { selectedTab = 6 },
+                        leadingIcon = { Icon(LucideIcons.Gift, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("Rewards") },
+                        modifier = Modifier.testTag("rewards_shop_tab")
+                    )
+                }
             }
         }
 
@@ -370,6 +419,7 @@ fun ProgressAndBuddyScreen(
                 onResetGenState = onResetStorybookGen,
                 onDeleteStorybook = onDeleteStorybook,
                 onShareStorybookPdf = onShareStorybookPdf,
+                onDownloadPdf = onDownloadStorybookPdf,
                 onReadAloud = onReadStorybookAloud,
                 onStopAloud = onStopStorybookAloud,
                 connectivityStatus = connectivityStatus,
@@ -380,6 +430,28 @@ fun ProgressAndBuddyScreen(
                     .widthIn(max = 640.dp)
                     .fillMaxSize()
             )
+            8 -> LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                item {
+                    VoiceStudioCard(
+                        voicePrefs = voicePrefs,
+                        voiceCheerEnabled = voiceCheerEnabled,
+                        onToggleVoiceCheer = onToggleVoiceCheer,
+                        onSelectPersona = onSelectVoicePersona,
+                        onPreviewPersona = onPreviewVoicePersona,
+                        onTogglePreferCustom = onTogglePreferCustomVoice,
+                        onCreateVoiceTarget = onCreateVoiceTarget,
+                        onSaveCustomClip = onSaveCustomVoiceClip,
+                        onPlayCustomClip = onPlayCustomVoiceClip,
+                        onDeleteCustomClip = onDeleteCustomVoiceClip
+                    )
+                }
+            }
             4 -> MascotBoutiqueContent(
                 mascot = mascot,
                 mood = mascotMood,
@@ -494,7 +566,13 @@ private fun ProgressOverviewContent(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Positive Habit Summary 🌿", style = MaterialTheme.typography.titleLarge)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(LucideIcons.Heart, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        Text("Positive Habit Summary", style = MaterialTheme.typography.titleLarge)
+                    }
                     Text(
                         text = "Every healthy step counts—never worry if you miss a day!",
                         style = MaterialTheme.typography.bodyMedium,
@@ -504,10 +582,10 @@ private fun ProgressOverviewContent(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        StatBadgeBox("💧", "$totalWater", "Water", Modifier.weight(1f))
-                        StatBadgeBox("☀️", "$totalMorning", "Mornings", Modifier.weight(1f))
-                        StatBadgeBox("🏃", "$totalMovement", "Moves", Modifier.weight(1f))
-                        StatBadgeBox("🌙", "$totalBedtime", "Bedtimes", Modifier.weight(1f))
+                        StatBadgeBox(LucideIcons.Droplet, "$totalWater", "Water", Modifier.weight(1f))
+                        StatBadgeBox(LucideIcons.Sun, "$totalMorning", "Mornings", Modifier.weight(1f))
+                        StatBadgeBox(LucideIcons.Activity, "$totalMovement", "Moves", Modifier.weight(1f))
+                        StatBadgeBox(LucideIcons.Moon, "$totalBedtime", "Bedtimes", Modifier.weight(1f))
                     }
                 }
             }
@@ -523,7 +601,13 @@ private fun ProgressOverviewContent(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("7-Day Hydration & Activity Rhythm 📊", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(LucideIcons.Activity, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Text("7-Day Hydration & Activity Rhythm", style = MaterialTheme.typography.titleMedium)
+                    }
                     val barColor = MaterialTheme.colorScheme.primary
                     val trackColor = MaterialTheme.colorScheme.surfaceVariant
                     Canvas(
@@ -583,7 +667,7 @@ private fun ProgressOverviewContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("🎁", style = MaterialTheme.typography.headlineMedium)
+                        Icon(LucideIcons.Gift, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
                         Column {
                             Text("Family Goal Reward (${profile.weeklyGoalDays} days)", style = MaterialTheme.typography.titleMedium)
                             Text(profile.familyRewardText, style = MaterialTheme.typography.bodyMedium)
@@ -615,7 +699,12 @@ private fun ProgressOverviewContent(
 }
 
 @Composable
-private fun StatBadgeBox(emoji: String, value: String, label: String, modifier: Modifier = Modifier) {
+private fun StatBadgeBox(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier
+) {
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -623,9 +712,10 @@ private fun StatBadgeBox(emoji: String, value: String, label: String, modifier: 
     ) {
         Column(
             modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(emoji, style = MaterialTheme.typography.titleMedium)
+            Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
             Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -736,14 +826,14 @@ private fun BuddyChatContent(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isOnline) "LifeBuddy Wellness Chat ✨" else "LifeBuddy Chat (Offline Buddy ✈️)",
+                        text = if (isOnline) "LifeBuddy Wellness Chat" else "LifeBuddy Offline Chat",
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
                         text = if (isOnline) {
                             "Friendly text & Live Voice buddy for $childName"
                         } else {
-                            "Offline Text & Device Voice Buddy ready for $childName 🎙️"
+                            "Offline Text & Device Voice Buddy ready for $childName"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -764,12 +854,12 @@ private fun BuddyChatContent(
                         .testTag("buddy_live_voice_button")
                 ) {
                     Icon(
-                        imageVector = if (isVoiceOn) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                        imageVector = if (isVoiceOn) LucideIcons.Square else LucideIcons.Mic,
                         contentDescription = if (isVoiceOn) "Stop Live Voice" else "Start Live Voice",
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text(if (isVoiceOn) "End" else "Voice 🎙️")
+                    Text(if (isVoiceOn) "End" else "Voice")
                 }
             }
         }
@@ -806,10 +896,10 @@ private fun BuddyChatContent(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                            Text(
-                                text = "Connecting Live Voice Buddy... 🎙️✨",
-                                style = MaterialTheme.typography.bodyMedium,
+                            BuddyLoadingVisual(
+                                kind = BuddyLoadingKind.VOICE_WAVE,
+                                label = "Connecting Voice Buddy...",
+                                compact = true,
                                 modifier = Modifier.weight(1f)
                             )
                             OutlinedButton(onClick = onStopLiveVoice) {
@@ -848,15 +938,15 @@ private fun BuddyChatContent(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.GraphicEq,
+                                        imageVector = LucideIcons.Activity,
                                         contentDescription = "Live Voice Active",
                                         tint = MaterialTheme.colorScheme.primary.copy(alpha = pulseAlpha)
                                     )
                                     Text(
                                         text = if (liveVoiceState.isOfflineMode) {
-                                            "Offline Voice Buddy Active ✈️🎙️"
+                                            "Offline Voice Buddy Active"
                                         } else {
-                                            "Live Voice Active 🎙️"
+                                            "Live Voice Active"
                                         },
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
@@ -927,22 +1017,18 @@ private fun BuddyChatContent(
                 selected = useLiveFacts,
                 onClick = { useLiveFacts = !useLiveFacts },
                 leadingIcon = {
-                    Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(LucideIcons.Globe, contentDescription = null, modifier = Modifier.size(16.dp))
                 },
-                label = { Text("🌐 Live Facts (Search)") },
+                label = { Text("Live Facts (Search)") },
                 modifier = Modifier.testTag("buddy_chat_live_facts_chip")
             )
-            Text(
-                text = if (useLiveFacts && !connectivityStatus.isCloudAiAllowed) {
-                    "Wi-Fi needed 📶"
-                } else if (useLiveFacts) {
-                    "Google Search on ✨"
-                } else {
-                    "Fast Flash-Lite ⚡"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (useLiveFacts) {
+                Text(
+                    text = "Safe Search On",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
         }
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -950,7 +1036,7 @@ private fun BuddyChatContent(
                 SuggestionChip(
                     onClick = {
                         if (!isSending) {
-                            val searchHint = useLiveFacts || prompt.contains("🌐")
+                            val searchHint = useLiveFacts || prompt.contains("sea otters", ignoreCase = true)
                             onSend(prompt, searchHint)
                         }
                     },
@@ -1011,7 +1097,7 @@ private fun BuddyChatContent(
                                         modifier = Modifier.height(34.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                                            imageVector = LucideIcons.Volume2,
                                             contentDescription = "Read reply aloud",
                                             modifier = Modifier.size(16.dp)
                                         )
@@ -1066,7 +1152,7 @@ private fun BuddyChatContent(
                 onValueChange = { draft = it },
                 placeholder = {
                     Text(
-                        if (useLiveFacts) "Ask for a live kid-safe fact... 🌐"
+                        if (useLiveFacts) "Ask for a live kid-safe fact..."
                         else "Ask LifeBuddy anything healthy..."
                     )
                 },
@@ -1077,7 +1163,7 @@ private fun BuddyChatContent(
             )
             VoiceTranscribeMicButton(
                 target = AudioTranscribeTarget.CHAT,
-                isCloudAllowed = connectivityStatus.isCloudAiAllowed,
+                isCloudAllowed = true,
                 audioTranscribeState = audioTranscribeState,
                 onRecordedAudio = onTranscribeAudio,
                 modifier = Modifier.testTag("buddy_chat_voice_mic")
@@ -1094,9 +1180,12 @@ private fun BuddyChatContent(
                     .testTag("buddy_chat_send")
             ) {
                 if (isChatSendingOrLoading(isSending)) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    BuddyInlineLoadingSpinner(
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        size = 20.dp
+                    )
                 } else {
-                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send message")
+                    Icon(LucideIcons.Send, contentDescription = "Send message")
                 }
             }
         }

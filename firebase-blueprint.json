@@ -163,6 +163,39 @@
       "required": [
         "userId", "ownedItemIds", "placedItems", "wallpaperId", "createdAt", "updatedAt"
       ]
+    },
+    "GuardianPasscodeVault": {
+      "title": "GuardianPasscodeVault",
+      "description": "Owner-only cloud vault storing the active rotating 6-digit parent unlock code and rotation metadata for parent-signed sync.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "recipientEmail": { "type": "string" },
+        "activeCode": { "type": "string" },
+        "activeCodeHash": { "type": "string" },
+        "rotationSequence": { "type": "integer" },
+        "lastRotationReason": {
+          "type": "string",
+          "enum": [
+            "INITIAL_SETUP",
+            "SLEEP_LOCK_START",
+            "HABIT_LOCKDOWN_START",
+            "APP_GUARD_TRIGGER",
+            "POST_UNLOCK_ROTATION",
+            "FAILED_ATTEMPTS_ROTATION",
+            "MANUAL_ROTATE"
+          ]
+        },
+        "lockScope": { "type": "string", "enum": ["NONE", "SLEEP_LOCK", "HABIT_LOCKDOWN", "APP_GUARD"] },
+        "emailDelivered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "recipientEmail", "activeCode", "activeCodeHash",
+        "rotationSequence", "lastRotationReason", "lockScope",
+        "emailDelivered", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -189,6 +222,10 @@
     "/users/{userId}/cozyRoom/{roomId}": {
       "schema": { "$ref": "#/entities/CozyRoomState" },
       "description": "User's cozy mascot room furniture unlocks and free drag-and-drop placement layout."
+    },
+    "/users/{userId}/guardianVault/{vaultId}": {
+      "schema": { "$ref": "#/entities/GuardianPasscodeVault" },
+      "description": "Owner-scoped rotating parent passcode vault synced across parent-signed devices."
     },
     "/roomCatalog/{itemId}": {
       "schema": { "$ref": "#/entities/RoomCatalogItem" },

@@ -8,10 +8,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountCircle
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import com.example.ui.BuddyInlineLoadingSpinner
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -121,14 +120,13 @@ fun GoogleSignInButton(
             .testTag("google_sign_in_button")
     ) {
         if (isLoading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(24.dp),
-                color = MaterialTheme.colorScheme.onPrimary,
-                strokeWidth = 2.5.dp
+            BuddyInlineLoadingSpinner(
+                tint = MaterialTheme.colorScheme.onPrimary,
+                size = 24.dp
             )
         } else {
             Icon(
-                imageVector = Icons.Rounded.AccountCircle,
+                imageVector = LucideIcons.User,
                 contentDescription = "Google account",
                 modifier = Modifier.size(22.dp)
             )

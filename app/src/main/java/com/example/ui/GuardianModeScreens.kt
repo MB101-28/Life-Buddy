@@ -17,13 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -52,7 +46,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import com.example.guard.InstalledLaunchableApp
 import com.example.model.AchievementBadge
+import com.example.model.AppGuardConfig
+import com.example.model.AppGuardPermissionStatus
 import com.example.model.BuddyRewardItem
 import com.example.model.CheckInPhotoRecord
 import com.example.model.DEFAULT_SLEEP_LOCK_DURATION_HOURS
@@ -61,12 +60,15 @@ import com.example.model.DEFAULT_SLEEP_LOCK_START_MINUTE
 import com.example.model.DailyScreenTimeState
 import com.example.model.FamilyLeaderboardEntry
 import com.example.model.FamilyRegistry
+import com.example.model.GuardianPasscodeVaultRecord
 import com.example.model.HabitLockdownConfig
 import com.example.model.HabitLockdownState
 import com.example.model.MAX_DAILY_SCREEN_TIME_MINUTES
 import com.example.model.MAX_SLEEP_LOCK_DURATION_HOURS
 import com.example.model.MIN_SLEEP_LOCK_DURATION_HOURS
 import com.example.model.MetricType
+import com.example.model.PasscodeVerifyResult
+import com.example.model.RotatingPasscodeState
 import com.example.model.RoutineCategory
 import com.example.model.RoutineTask
 import com.example.model.ScheduleItem
@@ -81,36 +83,52 @@ import com.example.model.WeeklyWellnessReport
 import com.example.model.evaluateSleepLockWindow
 import com.example.model.formatClockTime
 import com.example.model.formatMinutesAsHoursAndMinutes
+import com.example.model.maskEmailAddress
 import com.example.ui.theme.LocalWellnessPalette
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 @Composable
 fun GuardianPinDialog(
-    onVerifyPin: (String) -> Boolean,
+    rotatingPasscodeState: RotatingPasscodeState = RotatingPasscodeState(),
+    canUnlockWithParentAccount: Boolean = false,
+    onVerifyRotatingCode: (String) -> PasscodeVerifyResult = { PasscodeVerifyResult.Cooldown(15) },
+    onResendRotateCode: () -> Unit = {},
+    onUnlockWithParentAccount: () -> Unit = {},
     onUnlocked: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var pin by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var resendCooldownSec by remember { mutableIntStateOf(0) }
+    val maskedEmail = maskEmailAddress(rotatingPasscodeState.resolvedRecipientEmail)
+
+    androidx.compose.runtime.LaunchedEffect(resendCooldownSec) {
+        if (resendCooldownSec > 0) {
+            delay(1_000L)
+            resendCooldownSec -= 1
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Guardian Mode 🔒") },
+        title = { Text("Guardian Mode") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Enter your 4-digit parent PIN to edit schedules, review photos, or check System Health. (Default PIN: 1234)",
+                    text = "Enter the 6-digit rotating parent passcode (#${rotatingPasscodeState.rotationSequence}) sent to $maskedEmail to manage schedules, App Guard, and privacy.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 OutlinedTextField(
-                    value = pin,
+                    value = code,
                     onValueChange = { input ->
-                        if (input.length <= 4 && input.all { it.isDigit() }) {
-                            pin = input
+                        if (input.length <= 6 && input.all { it.isDigit() }) {
+                            code = input
                             error = null
                         }
                     },
-                    label = { Text("4-Digit PIN") },
+                    label = { Text("6-Digit Rotating Passcode") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier
@@ -124,18 +142,63 @@ fun GuardianPinDialog(
                         style = MaterialTheme.typography.labelMedium
                     )
                 }
+                OutlinedButton(
+                    onClick = {
+                        onResendRotateCode()
+                        resendCooldownSec = 30
+                        error = "New passcode rotated & sent to $maskedEmail."
+                    },
+                    enabled = resendCooldownSec == 0,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("guardian_dialog_resend_code_button")
+                ) {
+                    Icon(LucideIcons.Mail, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (resendCooldownSec > 0) {
+                            "Rotate & Email in ${resendCooldownSec}s"
+                        } else {
+                            "Rotate & Email New Code"
+                        }
+                    )
+                }
+                if (canUnlockWithParentAccount) {
+                    TextButton(
+                        onClick = {
+                            onUnlockWithParentAccount()
+                            onUnlocked()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("guardian_account_unlock_button")
+                    ) {
+                        Text("Continue with Signed-In Parent Account")
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    if (onVerifyPin(pin)) {
-                        onUnlocked()
-                    } else {
-                        error = "Incorrect PIN. Try again."
+                    when (val res = onVerifyRotatingCode(code)) {
+                        is PasscodeVerifyResult.Valid -> onUnlocked()
+                        is PasscodeVerifyResult.Invalid -> {
+                            code = ""
+                            error = "Wrong code (${res.attemptsRemaining} tries left before auto-rotation)."
+                        }
+                        is PasscodeVerifyResult.Cooldown -> {
+                            code = ""
+                            error = "Cooldown active — wait ${res.remainingSeconds}s and check $maskedEmail."
+                        }
+                        is PasscodeVerifyResult.AutoRotatedAfterFailures -> {
+                            code = ""
+                            error = "Auto-rotated after 5 tries — check $maskedEmail."
+                        }
                     }
                 },
-                enabled = pin.length == 4,
+                enabled = code.length == 6,
                 modifier = Modifier.testTag("guardian_pin_submit")
             ) {
                 Text("Unlock")
@@ -166,13 +229,28 @@ fun GuardianDashboardScreen(
     familyLeaderboard: List<FamilyLeaderboardEntry> = emptyList(),
     habitLockdownConfig: HabitLockdownConfig = HabitLockdownConfig(),
     habitLockdownState: HabitLockdownState = HabitLockdownState(),
+    appGuardConfig: AppGuardConfig = AppGuardConfig(),
+    appGuardPermissions: AppGuardPermissionStatus = AppGuardPermissionStatus(),
+    installedApps: List<InstalledLaunchableApp> = emptyList(),
+    rotatingPasscodeState: RotatingPasscodeState = RotatingPasscodeState(),
+    parentVaultRecord: GuardianPasscodeVaultRecord? = null,
     allowMobileDataForAi: Boolean = false,
     onSetAllowMobileDataForAi: (Boolean) -> Unit = {},
     onLivePreviewProfile: (UserProfile?) -> Unit,
     onSaveProfile: (UserProfile) -> Unit,
     onUpdateScreenTimeLimit: (Int) -> Unit,
     onUpdateSleepLockConfig: (SleepLockConfig) -> Unit = {},
+    onStartManualSleepLockNow: () -> Unit = {},
     onRearmSleepLockTonight: () -> Unit = {},
+    onSaveAppGuardConfig: (AppGuardConfig) -> Unit = {},
+    onOpenOverlaySettings: () -> Unit = {},
+    onOpenUsageSettings: () -> Unit = {},
+    onOpenAccessibilitySettings: () -> Unit = {},
+    onOpenNotificationSettings: () -> Unit = {},
+    onOpenExactAlarmSettings: () -> Unit = {},
+    onOpenBatterySettings: () -> Unit = {},
+    onRefreshAppGuardPermissions: () -> Unit = {},
+    onManualRotatePasscode: () -> Unit = {},
     onClearTamperEvents: () -> Unit = {},
     onSaveRewardItem: (BuddyRewardItem) -> Unit = {},
     onDeleteRewardItem: (String) -> Unit = {},
@@ -207,12 +285,12 @@ fun GuardianDashboardScreen(
     }
 
     var sectionTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("⏰ Schedules", "✅ Routines", "🎨 Customize", "🔒 Privacy", "🩺 Health", "📊 Digest")
+    val tabs = listOf("Schedules", "Routines", "Customize", "Privacy", "Health", "Digest")
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Guardian Mode 🛡️") },
+                title = { Text("Guardian Mode") },
                 navigationIcon = {
                     IconButton(
                         onClick = {
@@ -221,7 +299,7 @@ fun GuardianDashboardScreen(
                         },
                         modifier = Modifier.size(48.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Exit Guardian Mode")
+                        Icon(LucideIcons.ArrowLeft, contentDescription = "Exit Guardian Mode")
                     }
                 }
             )
@@ -258,8 +336,20 @@ fun GuardianDashboardScreen(
                     userId = profile.userId,
                     schedules = schedules,
                     sleepLockConfig = sleepLockConfig,
+                    appGuardConfig = appGuardConfig,
+                    appGuardPermissions = appGuardPermissions,
+                    installedApps = installedApps,
                     onUpdateSleepLockConfig = onUpdateSleepLockConfig,
+                    onStartManualSleepLockNow = onStartManualSleepLockNow,
                     onRearmSleepLockTonight = onRearmSleepLockTonight,
+                    onSaveAppGuardConfig = onSaveAppGuardConfig,
+                    onOpenOverlaySettings = onOpenOverlaySettings,
+                    onOpenUsageSettings = onOpenUsageSettings,
+                    onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                    onOpenNotificationSettings = onOpenNotificationSettings,
+                    onOpenExactAlarmSettings = onOpenExactAlarmSettings,
+                    onOpenBatterySettings = onOpenBatterySettings,
+                    onRefreshAppGuardPermissions = onRefreshAppGuardPermissions,
                     onSaveSchedule = onSaveSchedule,
                     onDeleteSchedule = onDeleteSchedule,
                     modifier = Modifier
@@ -325,6 +415,8 @@ fun GuardianDashboardScreen(
                     familyLeaderboard = familyLeaderboard,
                     habitLockdownConfig = habitLockdownConfig,
                     habitLockdownState = habitLockdownState,
+                    rotatingPasscodeState = rotatingPasscodeState,
+                    parentVaultRecord = parentVaultRecord,
                     onClearTamperEvents = onClearTamperEvents,
                     onSaveRewardItem = onSaveRewardItem,
                     onDeleteRewardItem = onDeleteRewardItem,
@@ -333,6 +425,7 @@ fun GuardianDashboardScreen(
                     onDeleteKid = onDeleteKid,
                     onSaveHabitLockdownConfig = onSaveHabitLockdownConfig,
                     onConnectGmailAutoSend = onConnectGmailAutoSend,
+                    onManualRotatePasscode = onManualRotatePasscode,
                     onTriggerMissedHabitTest = onTriggerMissedHabitTest,
                     onUnlockHabitLockdown = onUnlockHabitLockdown,
                     modifier = Modifier
@@ -349,8 +442,20 @@ private fun GuardianSchedulesTab(
     userId: String,
     schedules: List<ScheduleItem>,
     sleepLockConfig: SleepLockConfig,
+    appGuardConfig: AppGuardConfig,
+    appGuardPermissions: AppGuardPermissionStatus,
+    installedApps: List<InstalledLaunchableApp>,
     onUpdateSleepLockConfig: (SleepLockConfig) -> Unit,
+    onStartManualSleepLockNow: () -> Unit,
     onRearmSleepLockTonight: () -> Unit,
+    onSaveAppGuardConfig: (AppGuardConfig) -> Unit,
+    onOpenOverlaySettings: () -> Unit,
+    onOpenUsageSettings: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onOpenExactAlarmSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+    onRefreshAppGuardPermissions: () -> Unit,
     onSaveSchedule: (ScheduleItem) -> Unit,
     onDeleteSchedule: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -386,7 +491,7 @@ private fun GuardianSchedulesTab(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "🌙 Night Sleep Lock",
+                                text = "Night Sleep Lock",
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
@@ -415,7 +520,7 @@ private fun GuardianSchedulesTab(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "🔓 Unlocked early for tonight",
+                                text = "Unlocked early for tonight",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -428,6 +533,24 @@ private fun GuardianSchedulesTab(
                         }
                     }
 
+                    Button(
+                        onClick = onStartManualSleepLockNow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("start_8h_sleep_lock_now_button")
+                    ) {
+                        Icon(LucideIcons.Moon, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (sleepLockStatus.isManualLockActive) {
+                                "🌙 Reset & Lock All Apps for 8 Hours Now"
+                            } else {
+                                "🌙 Start 8-Hour Sleep Lock Now"
+                            }
+                        )
+                    }
+
                     OutlinedButton(
                         onClick = { editingSleepLock = true },
                         modifier = Modifier
@@ -435,12 +558,28 @@ private fun GuardianSchedulesTab(
                             .height(48.dp)
                             .testTag("edit_sleep_lock_button")
                     ) {
-                        Icon(Icons.Rounded.Edit, contentDescription = null)
+                        Icon(LucideIcons.Pencil, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Edit Sleep Lock Time & Duration")
                     }
                 }
             }
+        }
+
+        item {
+            GuardianAppGuardCard(
+                appGuardConfig = appGuardConfig,
+                permissions = appGuardPermissions,
+                installedApps = installedApps,
+                onUpdateConfig = onSaveAppGuardConfig,
+                onOpenOverlaySettings = onOpenOverlaySettings,
+                onOpenUsageSettings = onOpenUsageSettings,
+                onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                onOpenNotificationSettings = onOpenNotificationSettings,
+                onOpenExactAlarmSettings = onOpenExactAlarmSettings,
+                onOpenBatterySettings = onOpenBatterySettings,
+                onRefreshPermissions = onRefreshAppGuardPermissions
+            )
         }
 
         item {
@@ -451,7 +590,7 @@ private fun GuardianSchedulesTab(
                         userId = userId,
                         type = ScheduleType.HYDRATION.name,
                         label = "Water Break",
-                        message = "Time for a refreshing water break! 💧",
+                        message = "Time for a refreshing water break!",
                         hour = 13L,
                         minute = 0L
                     )
@@ -461,7 +600,7 @@ private fun GuardianSchedulesTab(
                     .height(50.dp)
                     .testTag("add_schedule_button")
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = null)
+                Icon(LucideIcons.Plus, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Add Reminder / Alarm")
             }
@@ -482,7 +621,7 @@ private fun GuardianSchedulesTab(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${item.resolvedType().emoji} ${item.label}",
+                            text = item.label,
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
@@ -497,10 +636,10 @@ private fun GuardianSchedulesTab(
                             onCheckedChange = { onSaveSchedule(item.copy(enabled = it)) }
                         )
                         IconButton(onClick = { editingItem = item }, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "Edit schedule")
+                            Icon(LucideIcons.Pencil, contentDescription = "Edit schedule", modifier = Modifier.size(18.dp))
                         }
                         IconButton(onClick = { onDeleteSchedule(item.id) }, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Delete schedule")
+                            Icon(LucideIcons.Trash2, contentDescription = "Delete schedule", modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -548,7 +687,7 @@ private fun SleepLockEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Configure Night Sleep Lock 🌙") },
+        title = { Text("Configure Night Sleep Lock") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
@@ -612,7 +751,7 @@ private fun SleepLockEditorDialog(
                         durationHours = DEFAULT_SLEEP_LOCK_DURATION_HOURS
                     }
                 ) {
-                    Text("Reset to Default (11:00 PM for 9 hours)")
+                    Text("Reset to Default (11:00 PM for 8 hours)")
                 }
             }
         },
@@ -668,7 +807,7 @@ private fun ScheduleEditorDialog(
                             FilterChip(
                                 selected = type == st,
                                 onClick = { type = st },
-                                label = { Text("${st.emoji} ${st.label}") }
+                                label = { Text(st.label) }
                             )
                         }
                     }
@@ -838,7 +977,7 @@ private fun GuardianRoutinesAndGoalsTab(
                             FilterChip(
                                 selected = newTaskCat == cat,
                                 onClick = { newTaskCat = cat },
-                                label = { Text("${cat.emoji} ${cat.label}") }
+                                label = { Text(cat.label) }
                             )
                         }
                     }
@@ -878,7 +1017,7 @@ private fun GuardianRoutinesAndGoalsTab(
                         enabled = newTaskTitle.isNotBlank(),
                         modifier = Modifier.fillMaxWidth().height(48.dp)
                     ) {
-                        Text("Add Task ✅")
+                        Text("Add Task")
                     }
                 }
             }
@@ -899,7 +1038,7 @@ private fun GuardianRoutinesAndGoalsTab(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("${task.emoji} ${task.title}", style = MaterialTheme.typography.titleMedium)
+                        Text(task.title, style = MaterialTheme.typography.titleMedium)
                         Text(task.resolvedCategory().label, style = MaterialTheme.typography.labelMedium)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -913,7 +1052,7 @@ private fun GuardianRoutinesAndGoalsTab(
                             },
                             enabled = index > 0
                         ) {
-                            Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up")
+                            Icon(LucideIcons.ArrowUp, contentDescription = "Move up")
                         }
                         IconButton(
                             onClick = {
@@ -925,14 +1064,14 @@ private fun GuardianRoutinesAndGoalsTab(
                             },
                             enabled = index < sortedRoutines.lastIndex
                         ) {
-                            Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down")
+                            Icon(LucideIcons.ArrowDown, contentDescription = "Move down")
                         }
                         Switch(
                             checked = task.enabled,
                             onCheckedChange = { onSaveRoutine(task.copy(enabled = it)) }
                         )
                         IconButton(onClick = { onDeleteRoutine(task.id) }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Delete task")
+                            Icon(LucideIcons.Trash2, contentDescription = "Delete task", modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -949,7 +1088,7 @@ private fun GuardianRoutinesAndGoalsTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Goals, Encouragement & Family Rewards 🌟", style = MaterialTheme.typography.titleMedium)
+                    Text("Goals, Encouragement & Family Rewards", style = MaterialTheme.typography.titleMedium)
                     Text("Weekly Goal: $weeklyGoal day(s)", style = MaterialTheme.typography.labelMedium)
                     Slider(
                         value = weeklyGoal.toFloat(),
@@ -996,14 +1135,14 @@ private fun GuardianRoutinesAndGoalsTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Daily Screen Time Cap (Max 5 Hours) ⏳", style = MaterialTheme.typography.titleMedium)
+                    Text("Daily Screen Time Cap (Max 5 Hours)", style = MaterialTheme.typography.titleMedium)
                     Text(
                         text = "Current cap: ${formatMinutesAsHoursAndMinutes(screenLimitMinutes)} / ${formatMinutesAsHoursAndMinutes(MAX_DAILY_SCREEN_TIME_MINUTES)} (5h max)",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "LifeBuddy enforces a hard 5-hour daily ceiling. When reached, the child can clear today's counter with a 10-minute healthy activity + short Gemini check-in clip! 🎬✨",
+                        text = "LifeBuddy enforces a hard 5-hour daily ceiling. When reached, the child can clear today's counter with a 10-minute healthy activity + short Gemini check-in clip.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1024,7 +1163,7 @@ private fun GuardianRoutinesAndGoalsTab(
                             .height(48.dp)
                             .testTag("save_screen_limit_button")
                     ) {
-                        Text("Save Screen Time Cap ⏳")
+                        Text("Save Screen Time Cap")
                     }
                 }
             }
@@ -1040,7 +1179,7 @@ private fun GuardianRoutinesAndGoalsTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Add Achievement Badge 🏆", style = MaterialTheme.typography.titleMedium)
+                    Text("Add Achievement Badge", style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(
                         value = newBadgeTitle,
                         onValueChange = { newBadgeTitle = it.take(60) },
@@ -1099,7 +1238,7 @@ private fun GuardianRoutinesAndGoalsTab(
                         Text(badge.rewardNote.ifBlank { badge.description }, style = MaterialTheme.typography.bodyMedium)
                     }
                     IconButton(onClick = { onDeleteAchievement(badge.id) }) {
-                        Icon(Icons.Rounded.Delete, contentDescription = "Delete badge")
+                        Icon(LucideIcons.Trash2, contentDescription = "Delete badge", modifier = Modifier.size(18.dp))
                     }
                 }
             }

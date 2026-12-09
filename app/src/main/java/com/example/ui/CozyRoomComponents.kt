@@ -28,17 +28,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.ShoppingBag
-import androidx.compose.material.icons.rounded.Star
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -169,7 +162,7 @@ fun CozyRoomDecoratorSection(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${mascot.name}'s Cozy Room 🛋️✨",
+                                text = "${mascot.name}'s Cozy Room",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold
                             )
@@ -190,7 +183,7 @@ fun CozyRoomDecoratorSection(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Star,
+                                    imageVector = LucideIcons.Star,
                                     contentDescription = "Buddy Stars",
                                     tint = palette.sunAccent,
                                     modifier = Modifier.size(18.dp)
@@ -209,61 +202,37 @@ fun CozyRoomDecoratorSection(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = if (isOnline) palette.waterSoft else MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isOnline) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = if (isOnline) {
-                                        "Cloud Shop Synced ☁️"
-                                    } else {
-                                        "Offline Starters Ready 🌿"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
                         FilledTonalButton(
                             onClick = onSyncCatalog,
                             enabled = !isSyncingCatalog,
                             contentPadding = PaddingValues(horizontal = 12.dp),
                             modifier = Modifier
+                                .weight(1f)
                                 .height(48.dp)
                                 .testTag("cozy_room_sync_button")
                         ) {
                             if (isSyncingCatalog) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                BuddyInlineLoadingSpinner(size = 16.dp)
                             } else {
-                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(LucideIcons.RefreshCw, contentDescription = null, modifier = Modifier.size(16.dp))
                             }
-                            Spacer(Modifier.width(4.dp))
-                            Text("Sync ☁️", maxLines = 1)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Refresh Gear", maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = {
                                 selectedPlacedInstanceId = null
                                 onTidyRoom()
                             },
-                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp),
                             modifier = Modifier
+                                .weight(1f)
                                 .height(48.dp)
                                 .testTag("cozy_room_tidy_button")
                         ) {
-                            Text("Tidy 🧹", maxLines = 1)
+                            Icon(LucideIcons.Sparkles, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Tidy Room", maxLines = 1)
                         }
                     }
 
@@ -275,13 +244,15 @@ fun CozyRoomDecoratorSection(
                         FilterChip(
                             selected = roomState.viewMode == RoomViewMode.VIEW_2D,
                             onClick = { onSetRoomViewMode(RoomViewMode.VIEW_2D) },
-                            label = { Text("📐 2D Room") },
+                            leadingIcon = { Icon(LucideIcons.Armchair, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text("2D Room") },
                             modifier = Modifier.testTag("cozy_room_mode_2d")
                         )
                         FilterChip(
                             selected = roomState.viewMode == RoomViewMode.VIEW_3D,
                             onClick = { onSetRoomViewMode(RoomViewMode.VIEW_3D) },
-                            label = { Text("🧊 3D OpenGL") },
+                            leadingIcon = { Icon(LucideIcons.Cube, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text("3D OpenGL") },
                             modifier = Modifier.testTag("cozy_room_mode_3d")
                         )
                     }
@@ -345,12 +316,18 @@ fun CozyRoomDecoratorSection(
                                     .padding(10.dp)
                                     .testTag("cozy_room_bond_pill")
                             ) {
-                                Text(
-                                    text = "💕 Bond Lv.${bondState.bondLevel} (${bondState.xpIntoLevel}/${bondState.xpPerLevel} XP)",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(LucideIcons.Heart, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                                    Text(
+                                        text = "Bond Lv.${bondState.bondLevel} (${bondState.xpIntoLevel}/${bondState.xpPerLevel} XP)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     } else {
@@ -467,12 +444,18 @@ fun CozyRoomDecoratorSection(
                                     .padding(10.dp)
                                     .testTag("cozy_room_bond_pill")
                             ) {
-                                Text(
-                                    text = "💕 Bond Lv.${bondState.bondLevel} (${bondState.xpIntoLevel}/${bondState.xpPerLevel} XP)",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(LucideIcons.Heart, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                                    Text(
+                                        text = "Bond Lv.${bondState.bondLevel} (${bondState.xpIntoLevel}/${bondState.xpPerLevel} XP)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
 
                             Surface(
@@ -483,7 +466,7 @@ fun CozyRoomDecoratorSection(
                                     .padding(10.dp)
                             ) {
                                 Text(
-                                    text = "📐 2D • ${roomState.placedItems.size} items",
+                                    text = "2D • ${roomState.placedItems.size} items",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -506,7 +489,7 @@ fun CozyRoomDecoratorSection(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Editing: ${selectedMeta?.emoji ?: "🛋️"} ${selectedMeta?.title ?: "Furniture"} — drag on room to move!",
+                                    text = "Editing: ${selectedMeta?.title ?: "Furniture"} — drag on room to move",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -522,7 +505,9 @@ fun CozyRoomDecoratorSection(
                                             .height(48.dp)
                                             .testTag("room_action_front")
                                     ) {
-                                        Text("Front ⬆️", maxLines = 1)
+                                        Icon(LucideIcons.ArrowUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Front", maxLines = 1)
                                     }
                                     FilledTonalButton(
                                         onClick = { onFlipFurniture(selectedPlacedItem.instanceId) },
@@ -532,7 +517,9 @@ fun CozyRoomDecoratorSection(
                                             .height(48.dp)
                                             .testTag("room_action_flip")
                                     ) {
-                                        Text("Flip ↔️", maxLines = 1)
+                                        Icon(LucideIcons.FlipHorizontal, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Flip", maxLines = 1)
                                     }
                                     OutlinedButton(
                                         onClick = {
@@ -546,7 +533,9 @@ fun CozyRoomDecoratorSection(
                                             .height(48.dp)
                                             .testTag("room_action_stow")
                                     ) {
-                                        Text("Put Away 📦", maxLines = 1)
+                                        Icon(LucideIcons.Trash2, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Stow", maxLines = 1)
                                     }
                                 }
                             }
@@ -557,7 +546,7 @@ fun CozyRoomDecoratorSection(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "💡 Tip: Tap any furniture item to flip/layer it, drag it anywhere, or tap/rub ${mascot.name} to pet!",
+                                text = "Tip: Tap any furniture item to flip or layer it, drag it anywhere, or tap ${mascot.name} to pet.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
@@ -578,7 +567,7 @@ fun CozyRoomDecoratorSection(
                     FilterChip(
                         selected = selectedCategory == null,
                         onClick = { selectedCategory = null },
-                        label = { Text("All Cozy Gear ✨") },
+                        label = { Text("All Cozy Gear") },
                         modifier = Modifier.testTag("room_cat_all")
                     )
                 }
@@ -755,17 +744,6 @@ private fun CozyRoomCatalogCard(
                         Text(item.emoji, style = MaterialTheme.typography.headlineSmall)
                     }
                 }
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = if (item.isOfflineStarter) palette.waterSoft else MaterialTheme.colorScheme.secondaryContainer
-                ) {
-                    Text(
-                        text = if (item.isOfflineStarter) "Offline 🌿" else "Cloud ☁️",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -794,9 +772,9 @@ private fun CozyRoomCatalogCard(
                         .height(48.dp)
                         .testTag("room_catalog_action_${item.id}")
                 ) {
-                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(LucideIcons.CircleCheck, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("In Room ✓", maxLines = 1)
+                    Text("In Room", maxLines = 1)
                 }
             } else {
                 Button(
@@ -808,13 +786,13 @@ private fun CozyRoomCatalogCard(
                         .height(48.dp)
                         .testTag("room_catalog_action_${item.id}")
                 ) {
-                    Icon(Icons.Rounded.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(LucideIcons.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(
                         text = when {
-                            isOwned -> "Place 🛋️"
-                            canAfford -> "Buy ${item.starCost} ⭐"
-                            else -> "Need ${item.starCost - starBalance}⭐"
+                            isOwned -> "Place"
+                            canAfford -> "Buy ${item.starCost} Stars"
+                            else -> "Need ${item.starCost - starBalance}"
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

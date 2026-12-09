@@ -9,6 +9,9 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.media.MediaMetadataRetriever
+import android.net.Uri
+import com.example.performance.BitmapMemoryHelper
+import com.example.performance.PerformanceRuntime
 import java.io.File
 import java.security.MessageDigest
 import kotlin.math.roundToInt
@@ -95,37 +98,105 @@ object WaterVideoFingerprintEngine {
     ): FastVideoCheckBundle {
         val sha256 = sha256Hex(videoBytes)
         if (videoBytes.isEmpty()) {
-            return FastVideoCheckBundle(
-                fingerprint = WaterClipFingerprint(
-                    sha256 = sha256,
-                    frameHashes = emptyList(),
-                    durationMs = 0L
-                ),
-                storyboardBitmap = null,
-                offlineSamples = emptyList(),
-                durationMs = 0L
-            )
+            return emptyBundle(sha256)
         }
 
         val tempFile = File(context.cacheDir, "fp_water_${System.currentTimeMillis()}.mp4")
+        return try {
+            tempFile.writeBytes(videoBytes)
+            extractBundleFromRetriever(
+                sha256 = sha256,
+                buildStoryboard = buildStoryboard,
+                panelLabels = panelLabels
+            ) { retriever ->
+                retriever.setDataSource(tempFile.absolutePath)
+            }
+        } catch (_: Exception) {
+            emptyBundle(sha256)
+        } finally {
+            runCatching { tempFile.delete() }
+        }
+    }
+
+    fun extractFastCheckBundleFromFile(
+        context: Context,
+        filePath: String,
+        deleteAfterExtract: Boolean = false,
+        buildStoryboard: Boolean = true,
+        panelLabels: List<String> = listOf("1 START", "2 MID", "3 DRINK", "4 END")
+    ): FastVideoCheckBundle {
+        val file = File(filePath)
+        if (!file.exists() || !file.isFile || file.length() <= 0L) {
+            if (deleteAfterExtract) runCatching { file.delete() }
+            return emptyBundle("")
+        }
+        val sha256 = BitmapMemoryHelper.sha256HexFromFile(file)
+        return try {
+            extractBundleFromRetriever(
+                sha256 = sha256,
+                buildStoryboard = buildStoryboard,
+                panelLabels = panelLabels
+            ) { retriever ->
+                retriever.setDataSource(file.absolutePath)
+            }
+        } catch (_: Exception) {
+            emptyBundle(sha256)
+        } finally {
+            if (deleteAfterExtract) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
+    fun extractFastCheckBundleFromUri(
+        context: Context,
+        uri: Uri,
+        buildStoryboard: Boolean = true,
+        panelLabels: List<String> = listOf("1 START", "2 MID", "3 DRINK", "4 END")
+    ): FastVideoCheckBundle {
+        val sha256 = BitmapMemoryHelper.sha256HexFromUri(context, uri)
+        return try {
+            extractBundleFromRetriever(
+                sha256 = sha256,
+                buildStoryboard = buildStoryboard,
+                panelLabels = panelLabels
+            ) { retriever ->
+                retriever.setDataSource(context, uri)
+            }
+        } catch (_: Exception) {
+            emptyBundle(sha256)
+        }
+    }
+
+    private fun emptyBundle(sha256: String): FastVideoCheckBundle {
+        return FastVideoCheckBundle(
+            fingerprint = WaterClipFingerprint(
+                sha256 = sha256,
+                frameHashes = emptyList(),
+                durationMs = 0L
+            ),
+            storyboardBitmap = null,
+            offlineSamples = emptyList(),
+            durationMs = 0L
+        )
+    }
+
+    private fun extractBundleFromRetriever(
+        sha256: String,
+        buildStoryboard: Boolean,
+        panelLabels: List<String>,
+        configureSource: (MediaMetadataRetriever) -> Unit
+    ): FastVideoCheckBundle {
+        val profile = PerformanceRuntime.currentProfile
+        val cellPx = profile.maxStoryboardCellPx
         val retriever = MediaMetadataRetriever()
         val panelFrames = mutableListOf<Bitmap>()
         return try {
-            tempFile.writeBytes(videoBytes)
-            retriever.setDataSource(tempFile.absolutePath)
+            configureSource(retriever)
             val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull() ?: 0L
             if (durationMs <= 0L) {
-                return FastVideoCheckBundle(
-                    fingerprint = WaterClipFingerprint(
-                        sha256 = sha256,
-                        frameHashes = emptyList(),
-                        durationMs = 0L
-                    ),
-                    storyboardBitmap = null,
-                    offlineSamples = emptyList(),
-                    durationMs = 0L
-                )
+                return emptyBundle(sha256)
             }
 
             val hashes = mutableListOf<String>()
@@ -144,7 +215,7 @@ object WaterVideoFingerprintEngine {
                     if (scaledSample !== rawBitmap) scaledSample.recycle()
 
                     if (buildStoryboard && index in setOf(0, 2, 3, 5)) {
-                        val panel = Bitmap.createScaledBitmap(rawBitmap, 384, 384, true)
+                        val panel = Bitmap.createScaledBitmap(rawBitmap, cellPx, cellPx, true)
                         panelFrames.add(panel)
                         if (panel !== rawBitmap) rawBitmap.recycle()
                     } else {
@@ -154,7 +225,12 @@ object WaterVideoFingerprintEngine {
             }
 
             val storyboard = if (buildStoryboard && panelFrames.size >= 2) {
-                buildStoryboardGrid(panelFrames, panelLabels)
+                buildStoryboardGrid(
+                    panels = panelFrames,
+                    labels = panelLabels,
+                    cellPx = cellPx,
+                    preferRgb565 = profile.preferRgb565
+                )
             } else {
                 null
             }
@@ -170,30 +246,24 @@ object WaterVideoFingerprintEngine {
                 durationMs = durationMs
             )
         } catch (_: Exception) {
-            FastVideoCheckBundle(
-                fingerprint = WaterClipFingerprint(
-                    sha256 = sha256,
-                    frameHashes = emptyList(),
-                    durationMs = 0L
-                ),
-                storyboardBitmap = null,
-                offlineSamples = emptyList(),
-                durationMs = 0L
-            )
+            emptyBundle(sha256)
         } finally {
             panelFrames.forEach { runCatching { if (!it.isRecycled) it.recycle() } }
             runCatching { retriever.release() }
-            runCatching { tempFile.delete() }
         }
     }
 
     private fun buildStoryboardGrid(
         panels: List<Bitmap>,
-        labels: List<String> = listOf("1 START", "2 MID", "3 DRINK", "4 END")
+        labels: List<String> = listOf("1 START", "2 MID", "3 DRINK", "4 END"),
+        cellPx: Int = 384,
+        preferRgb565: Boolean = false
     ): Bitmap {
         val selectedIndices = pickFourPanelIndices(panels.size)
-        val cell = 384
-        val grid = Bitmap.createBitmap(cell * 2, cell * 2, Bitmap.Config.ARGB_8888)
+        val cell = cellPx.coerceIn(192, 512)
+        val uiScale = cell.toFloat() / 384f
+        val config = if (preferRgb565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+        val grid = Bitmap.createBitmap(cell * 2, cell * 2, config)
         val canvas = Canvas(grid)
         canvas.drawColor(Color.rgb(245, 249, 247))
 
@@ -203,7 +273,7 @@ object WaterVideoFingerprintEngine {
         }
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 24f
+            textSize = 24f * uiScale
             isFakeBoldText = true
         }
         val defaultLabels = listOf("1 START", "2 MID", "3 ACTION", "4 END")
@@ -219,14 +289,14 @@ object WaterVideoFingerprintEngine {
             val dst = slots[slotIdx]
             canvas.drawBitmap(bmp, null, dst, null)
             val badgeRect = RectF(
-                dst.left + 12f,
-                dst.top + 12f,
-                dst.left + 156f,
-                dst.top + 50f
+                dst.left + 12f * uiScale,
+                dst.top + 12f * uiScale,
+                dst.left + 156f * uiScale,
+                dst.top + 50f * uiScale
             )
-            canvas.drawRoundRect(badgeRect, 14f, 14f, pillPaint)
+            canvas.drawRoundRect(badgeRect, 14f * uiScale, 14f * uiScale, pillPaint)
             val labelText = labels.getOrElse(slotIdx) { defaultLabels[slotIdx] }
-            canvas.drawText(labelText, dst.left + 22f, dst.top + 39f, textPaint)
+            canvas.drawText(labelText, dst.left + 22f * uiScale, dst.top + 39f * uiScale, textPaint)
         }
         return grid
     }
@@ -345,20 +415,16 @@ object WaterVideoFingerprintEngine {
 
     fun computePhotoFingerprint(filePath: String): WaterClipFingerprint? {
         val file = File(filePath)
-        if (!file.exists() || !file.isFile) return null
-        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
-        if (bytes.isEmpty()) return null
-        val sha256 = sha256Hex(bytes)
+        if (!file.exists() || !file.isFile || file.length() <= 0L) return null
+        val sha256 = BitmapMemoryHelper.sha256HexFromFile(file)
+        if (sha256.isBlank()) return null
 
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(filePath, bounds)
-        val maxDim = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
-        var sampleSize = 1
-        while (maxDim / sampleSize > 512) {
-            sampleSize *= 2
-        }
-        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        val decoded = BitmapFactory.decodeFile(filePath, opts) ?: return WaterClipFingerprint(
+        val profile = PerformanceRuntime.currentProfile
+        val decoded = BitmapMemoryHelper.decodeSampledBitmapFromFile(
+            filePath = filePath,
+            maxDimPx = 256,
+            preferRgb565 = profile.preferRgb565
+        ) ?: return WaterClipFingerprint(
             sha256 = sha256,
             frameHashes = emptyList(),
             durationMs = 0L

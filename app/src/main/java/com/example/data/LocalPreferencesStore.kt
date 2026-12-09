@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.ai.WaterClipFingerprint
 import com.example.model.AchievementBadge
 import com.example.model.AgeGroup
+import com.example.model.AppGuardConfig
 import com.example.model.BuddyRewardItem
 import com.example.model.CozyRoomState
 import com.example.model.DailyHabitLog
@@ -32,12 +33,14 @@ import com.example.model.MascotRoomEffect
 import com.example.model.MascotSpecies
 import com.example.model.MetricType
 import com.example.model.RoomFurnitureItem
+import com.example.model.RotatingPasscodeState
 import com.example.model.RoutineCategory
 import com.example.model.RoutineTask
 import com.example.model.DEFAULT_KID_ID
 import com.example.model.DEFAULT_SLEEP_LOCK_DURATION_HOURS
 import com.example.model.DEFAULT_SLEEP_LOCK_START_HOUR
 import com.example.model.DEFAULT_SLEEP_LOCK_START_MINUTE
+import com.example.model.MAX_SLEEP_LOCK_DURATION_HOURS
 import com.example.model.DailyQuest
 import com.example.model.DreamCheckInEntry
 import com.example.model.FamilyKidProfile
@@ -62,6 +65,7 @@ import com.example.model.TamperEventType
 import com.example.model.ThemeId
 import com.example.model.ThemeMode
 import com.example.model.UserProfile
+import com.example.model.VoicePreferencesState
 import com.example.model.WidgetCornerStyle
 import com.example.model.WidgetSnapshotData
 import com.example.model.WidgetStyleConfig
@@ -120,6 +124,8 @@ class LocalPreferencesStore(private val context: Context) {
         val WIDGET_SNAPSHOT_JSON = stringPreferencesKey("widget_snapshot_json")
         val FAMILY_REGISTRY_JSON = stringPreferencesKey("family_registry_json")
         val HABIT_LOCKDOWN_CONFIG_JSON = stringPreferencesKey("habit_lockdown_config_json")
+        val ROTATING_PASSCODE_STATE_JSON = stringPreferencesKey("rotating_passcode_state_json")
+        val APP_GUARD_CONFIG_JSON = stringPreferencesKey("app_guard_config_json")
         val CACHED_ROOM_CATALOG_JSON = stringPreferencesKey("cached_room_catalog_json")
         val ALLOW_MOBILE_DATA_FOR_AI = booleanPreferencesKey("allow_mobile_data_for_ai")
         val ACTIVITY_CLIP_FINGERPRINTS_JSON = stringPreferencesKey("activity_clip_fingerprints_json")
@@ -214,6 +220,16 @@ class LocalPreferencesStore(private val context: Context) {
     val habitLockdownConfigFlow: Flow<HabitLockdownConfig> = context.lifeBuddyDataStore.data.map { prefs ->
         FamilyDataCodecs.decodeHabitLockdownConfigJson(prefs[Keys.HABIT_LOCKDOWN_CONFIG_JSON])
             ?: HabitLockdownConfig()
+    }
+
+    val rotatingPasscodeStateFlow: Flow<RotatingPasscodeState> = context.lifeBuddyDataStore.data.map { prefs ->
+        FamilyDataCodecs.decodeRotatingPasscodeStateJson(prefs[Keys.ROTATING_PASSCODE_STATE_JSON])
+            ?: RotatingPasscodeState()
+    }
+
+    val appGuardConfigFlow: Flow<AppGuardConfig> = context.lifeBuddyDataStore.data.map { prefs ->
+        FamilyDataCodecs.decodeAppGuardConfigJson(prefs[Keys.APP_GUARD_CONFIG_JSON])
+            ?: AppGuardConfig()
     }
 
     val familyLeaderboardFlow: Flow<List<FamilyLeaderboardEntry>> = context.lifeBuddyDataStore.data.map { prefs ->
@@ -725,11 +741,48 @@ class LocalPreferencesStore(private val context: Context) {
         }
     }
 
+    suspend fun startManualSleepLock(
+        nowMillis: Long,
+        durationHours: Int = DEFAULT_SLEEP_LOCK_DURATION_HOURS
+    ): SleepLockConfig {
+        val safeHours = durationHours.coerceIn(1, MAX_SLEEP_LOCK_DURATION_HOURS)
+        val endMillis = nowMillis + safeHours * 3_600_000L
+        var resultConfig = SleepLockConfig()
+        context.lifeBuddyDataStore.edit { prefs ->
+            val current = decodeSleepLockConfigJson(prefs[Keys.SLEEP_LOCK_CONFIG_JSON]) ?: SleepLockConfig()
+            val updated = current.copy(
+                overrideUntilMillis = 0L,
+                manualLockStartMillis = nowMillis,
+                manualLockUntilMillis = endMillis,
+                manualLockDurationHours = safeHours
+            )
+            resultConfig = updated
+            prefs[Keys.SLEEP_LOCK_CONFIG_JSON] = encodeSleepLockConfigJson(updated)
+        }
+        return resultConfig
+    }
+
+    suspend fun clearManualSleepLock() {
+        context.lifeBuddyDataStore.edit { prefs ->
+            val current = decodeSleepLockConfigJson(prefs[Keys.SLEEP_LOCK_CONFIG_JSON]) ?: SleepLockConfig()
+            prefs[Keys.SLEEP_LOCK_CONFIG_JSON] = encodeSleepLockConfigJson(
+                current.copy(
+                    manualLockStartMillis = 0L,
+                    manualLockUntilMillis = 0L
+                )
+            )
+        }
+    }
+
     suspend fun setSleepLockOverrideUntil(untilMillis: Long) {
         context.lifeBuddyDataStore.edit { prefs ->
             val current = decodeSleepLockConfigJson(prefs[Keys.SLEEP_LOCK_CONFIG_JSON]) ?: SleepLockConfig()
             prefs[Keys.SLEEP_LOCK_CONFIG_JSON] = encodeSleepLockConfigJson(
-                current.copy(overrideUntilMillis = untilMillis.coerceAtLeast(0L))
+                current.copy(
+                    overrideUntilMillis = untilMillis.coerceAtLeast(0L),
+                    manualLockStartMillis = 0L,
+                    manualLockUntilMillis = 0L
+                )
             )
         }
     }
@@ -1010,6 +1063,18 @@ class LocalPreferencesStore(private val context: Context) {
         }
     }
 
+    fun kidVoicePrefsFlow(kidId: String): Flow<VoicePreferencesState> =
+        context.lifeBuddyDataStore.data.map { prefs ->
+            FamilyDataCodecs.decodeVoicePrefsJson(prefs[Keys.kidKey(kidId, "voice_prefs")])
+                ?: VoicePreferencesState()
+        }
+
+    suspend fun saveKidVoicePrefs(kidId: String, state: VoicePreferencesState) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.kidKey(kidId, "voice_prefs")] = FamilyDataCodecs.encodeVoicePrefsJson(state)
+        }
+    }
+
     fun kidStarRewardsFlow(kidId: String): Flow<StarRewardsState> =
         context.lifeBuddyDataStore.data.map { prefs ->
             readKidStarRewards(prefs, kidId)
@@ -1236,6 +1301,30 @@ class LocalPreferencesStore(private val context: Context) {
     suspend fun saveKidHabitLockdownState(kidId: String, state: HabitLockdownState) {
         context.lifeBuddyDataStore.edit { prefs ->
             prefs[Keys.kidKey(kidId, "habit_lockdown_state")] = FamilyDataCodecs.encodeHabitLockdownStateJson(state)
+        }
+    }
+
+    suspend fun getRotatingPasscodeState(): RotatingPasscodeState {
+        val prefs = context.lifeBuddyDataStore.data.first()
+        return FamilyDataCodecs.decodeRotatingPasscodeStateJson(prefs[Keys.ROTATING_PASSCODE_STATE_JSON])
+            ?: RotatingPasscodeState()
+    }
+
+    suspend fun saveRotatingPasscodeState(state: RotatingPasscodeState) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.ROTATING_PASSCODE_STATE_JSON] = FamilyDataCodecs.encodeRotatingPasscodeStateJson(state)
+        }
+    }
+
+    suspend fun getAppGuardConfig(): AppGuardConfig {
+        val prefs = context.lifeBuddyDataStore.data.first()
+        return FamilyDataCodecs.decodeAppGuardConfigJson(prefs[Keys.APP_GUARD_CONFIG_JSON])
+            ?: AppGuardConfig()
+    }
+
+    suspend fun saveAppGuardConfig(config: AppGuardConfig) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.APP_GUARD_CONFIG_JSON] = FamilyDataCodecs.encodeAppGuardConfigJson(config)
         }
     }
 
@@ -1893,6 +1982,9 @@ class LocalPreferencesStore(private val context: Context) {
             put("startMinute", config.clampedStartMinute)
             put("durationHours", config.clampedDurationHours)
             put("overrideUntilMillis", config.overrideUntilMillis)
+            put("manualLockStartMillis", config.manualLockStartMillis)
+            put("manualLockUntilMillis", config.manualLockUntilMillis)
+            put("manualLockDurationHours", config.clampedManualDurationHours)
         }.toString()
 
         fun decodeSleepLockConfigJson(raw: String?): SleepLockConfig? {
@@ -1904,7 +1996,10 @@ class LocalPreferencesStore(private val context: Context) {
                     startHour = obj.optInt("startHour", DEFAULT_SLEEP_LOCK_START_HOUR),
                     startMinute = obj.optInt("startMinute", DEFAULT_SLEEP_LOCK_START_MINUTE),
                     durationHours = obj.optInt("durationHours", DEFAULT_SLEEP_LOCK_DURATION_HOURS),
-                    overrideUntilMillis = obj.optLong("overrideUntilMillis", 0L)
+                    overrideUntilMillis = obj.optLong("overrideUntilMillis", 0L),
+                    manualLockStartMillis = obj.optLong("manualLockStartMillis", 0L),
+                    manualLockUntilMillis = obj.optLong("manualLockUntilMillis", 0L),
+                    manualLockDurationHours = obj.optInt("manualLockDurationHours", DEFAULT_SLEEP_LOCK_DURATION_HOURS)
                 )
             } catch (_: Exception) {
                 null

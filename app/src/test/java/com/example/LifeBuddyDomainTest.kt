@@ -583,11 +583,11 @@ class LifeBuddyDomainTest {
     }
 
     @Test
-    fun `sleep lock activates at 11 PM spans midnight and auto-unlocks after 9 hours`() {
-        val defaultConfig = SleepLockConfig() // 23:00 for 9h -> 08:00
+    fun `sleep lock activates at 11 PM spans midnight and auto-unlocks after 8 hours`() {
+        val defaultConfig = SleepLockConfig() // 23:00 for 8h -> 07:00
         assertEquals("11:00 PM", defaultConfig.formattedStartTime())
-        assertEquals("8:00 AM", defaultConfig.formattedUnlockTime())
-        assertEquals("09:00:00", formatCountdownHms(9L * 3_600_000L))
+        assertEquals("7:00 AM", defaultConfig.formattedUnlockTime())
+        assertEquals("08:00:00", formatCountdownHms(8L * 3_600_000L))
         assertEquals("00:05:09", formatCountdownHms(309_000L))
 
         fun timeAt(day: Int, hour: Int, minute: Int): Long = Calendar.getInstance().apply {
@@ -599,18 +599,18 @@ class LifeBuddyDomainTest {
         val beforeLock = evaluateSleepLockWindow(defaultConfig, timeAt(10, 22, 59))
         assertFalse(beforeLock.isLocked)
 
-        // 11:00 PM -> Locked with 9h remaining
+        // 11:00 PM -> Locked with 8h remaining
         val lockStart = evaluateSleepLockWindow(defaultConfig, timeAt(10, 23, 0))
         assertTrue(lockStart.isLocked)
-        assertEquals(9L * 3_600_000L, lockStart.remainingMillis)
+        assertEquals(8L * 3_600_000L, lockStart.remainingMillis)
 
-        // 2:30 AM next morning -> Still locked with 5h30m remaining
+        // 2:30 AM next morning -> Still locked with 4h30m remaining
         val overnight = evaluateSleepLockWindow(defaultConfig, timeAt(11, 2, 30))
         assertTrue(overnight.isLocked)
-        assertEquals((5L * 60L + 30L) * 60_000L, overnight.remainingMillis)
+        assertEquals((4L * 60L + 30L) * 60_000L, overnight.remainingMillis)
 
-        // 8:00 AM -> Auto-unlocked after 9 hours!
-        val autoUnlock = evaluateSleepLockWindow(defaultConfig, timeAt(11, 8, 0))
+        // 7:00 AM -> Auto-unlocked after 8 hours!
+        val autoUnlock = evaluateSleepLockWindow(defaultConfig, timeAt(11, 7, 0))
         assertFalse(autoUnlock.isLocked)
         assertEquals(0L, autoUnlock.remainingMillis)
     }
@@ -625,7 +625,7 @@ class LifeBuddyDomainTest {
         val activeNight = evaluateSleepLockWindow(SleepLockConfig(), timeAt(10, 23, 15))
         assertTrue(activeNight.isLocked)
 
-        // Parent unlocks early -> override until activeWindowEndMillis (8:00 AM Nov 11)
+        // Parent unlocks early -> override until activeWindowEndMillis (7:00 AM Nov 11)
         val overriddenConfig = SleepLockConfig(overrideUntilMillis = activeNight.activeWindowEndMillis)
         val atMidnight = evaluateSleepLockWindow(overriddenConfig, timeAt(11, 0, 30))
         assertFalse(atMidnight.isLocked)
@@ -656,7 +656,7 @@ class LifeBuddyDomainTest {
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
 
-        val config = SleepLockConfig() // 11 PM for 9 hours
+        val config = SleepLockConfig() // 11 PM for 8 hours
 
         // 1. Lock activates normally at 11:00 PM (elapsedRealtime = 100s)
         val atLockStart = evaluateSleepLockSecure(
@@ -668,7 +668,7 @@ class LifeBuddyDomainTest {
         )
         assertTrue(atLockStart.status.isLocked)
         assertFalse(atLockStart.status.isTamperLocked)
-        assertEquals(9L * 3_600_000L, atLockStart.status.remainingMillis)
+        assertEquals(8L * 3_600_000L, atLockStart.status.remainingMillis)
 
         // 2. Child waits 5 real minutes and manually sets phone clock ahead to 9:30 AM next day!
         val afterCheatForward = evaluateSleepLockSecure(
@@ -680,8 +680,8 @@ class LifeBuddyDomainTest {
         )
         assertTrue(afterCheatForward.status.isLocked)
         assertTrue(afterCheatForward.status.isTamperLocked)
-        // Monotonic countdown MUST still show 8h 55m remaining (not 00:00:00!)
-        assertEquals((8L * 60L + 55L) * 60_000L, afterCheatForward.status.remainingMillis)
+        // Monotonic countdown MUST still show 7h 55m remaining (not 00:00:00!)
+        assertEquals((7L * 60L + 55L) * 60_000L, afterCheatForward.status.remainingMillis)
 
         // 3. Before 11 PM (at 10:50 PM), child disables auto-time and rolls clock back to 2:00 PM
         val normalDay = evaluateSleepLockSecure(
@@ -714,12 +714,12 @@ class LifeBuddyDomainTest {
         assertTrue(rebootManual.status.isLocked)
         assertTrue(rebootManual.status.isTamperLocked)
 
-        // 5. Genuine 9 hours pass without tampering -> unlocks cleanly!
+        // 5. Genuine 8 hours pass without tampering -> unlocks cleanly!
         val genuineMorning = evaluateSleepLockSecure(
             config = config,
             anchor = atLockStart.updatedAnchor,
-            nowWallMillis = timeAt(11, 8, 0),
-            nowElapsedMs = 100_000L + 9L * 3_600_000L,
+            nowWallMillis = timeAt(11, 7, 0),
+            nowElapsedMs = 100_000L + 8L * 3_600_000L,
             isAutoTimeEnabled = true
         )
         assertFalse(genuineMorning.status.isLocked)
@@ -1433,11 +1433,11 @@ class LifeBuddyDomainTest {
     }
 
     @Test
-    fun `ultra-hd 3d auto-switches by wifi vs offline and generates higher-poly uv geometry and sculpted mascots`() {
-        // 1. Quality auto-switch strictly enables Ultra-HD on Wi-Fi and Low-Poly offline/cellular
+    fun `ultra-hd 3d stays active across connectivity tiers and generates higher-poly uv geometry and sculpted mascots`() {
+        // 1. Unified Ultra-HD 3D quality across all connectivity states
         assertEquals(Mascot3dQualityTier.ULTRA_HD_CLOUD, resolveMascot3dQualityTier(ConnectivityTier.WIFI_CONNECTED))
-        assertEquals(Mascot3dQualityTier.LOW_POLY_OFFLINE, resolveMascot3dQualityTier(ConnectivityTier.CELLULAR_DATA))
-        assertEquals(Mascot3dQualityTier.LOW_POLY_OFFLINE, resolveMascot3dQualityTier(ConnectivityTier.OFFLINE))
+        assertEquals(Mascot3dQualityTier.ULTRA_HD_CLOUD, resolveMascot3dQualityTier(ConnectivityTier.CELLULAR_DATA))
+        assertEquals(Mascot3dQualityTier.ULTRA_HD_CLOUD, resolveMascot3dQualityTier(ConnectivityTier.OFFLINE))
 
         // 2. All 7 primitives (including CAPSULE) have 8-float UV stride and higher polygon density in Ultra-HD
         assertEquals(8, GlMesh.FLOATS_PER_VERTEX)

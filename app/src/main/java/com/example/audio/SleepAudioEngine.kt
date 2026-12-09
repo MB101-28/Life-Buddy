@@ -9,9 +9,12 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.example.model.BedtimeStory
+import com.example.model.BuddyVoicePersona
+import com.example.model.CustomVoiceSlot
 import com.example.model.SleepAmbientTrack
 import com.example.model.SleepTimerOption
 import com.example.model.StoryVoiceCadence
+import com.example.model.VoicePreferencesState
 import com.example.model.builtInBedtimeStories
 import com.example.model.personalizeStoryText
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.sin
@@ -42,6 +46,7 @@ data class SleepAudioPlaybackState(
     val timerOption: SleepTimerOption = SleepTimerOption.MIN_30,
     val timerRemainingSeconds: Int = 0,
     val ttsReady: Boolean = false,
+    val selectedVoicePersona: BuddyVoicePersona = BuddyVoicePersona.SUNNY_STORYTELLER,
     val statusNote: String = "100% offline calming audio ready ✨"
 ) {
     val isAnythingPlaying: Boolean get() = isAmbientPlaying || isStoryPlaying
@@ -69,10 +74,20 @@ class SleepAudioEngine(context: Context) {
     private var ttsInitialized = false
     private var pendingStoryPlay = false
     private var pendingCheerText: String? = null
+    private var pendingCheerPersona: BuddyVoicePersona? = null
     private var onStoryCompletedListener: (() -> Unit)? = null
+    private var voicePrefs: VoicePreferencesState = VoicePreferencesState()
+    private val customClipPlayer = VoiceClipPlayer()
 
     fun setOnStoryCompletedListener(listener: () -> Unit) {
         onStoryCompletedListener = listener
+    }
+
+    fun updateVoicePreferences(prefs: VoicePreferencesState) {
+        voicePrefs = prefs
+        if (_state.value.selectedVoicePersona != prefs.selectedPersona) {
+            _state.value = _state.value.copy(selectedVoicePersona = prefs.selectedPersona)
+        }
     }
 
     fun setStoryPersonalization(childName: String, mascotName: String) {
@@ -98,11 +113,54 @@ class SleepAudioEngine(context: Context) {
         val cleanSpeech = sanitizeForSpeech(rawMessage)
         if (cleanSpeech.isBlank()) return
         if (ttsInitialized && tts != null) {
-            speakCheerInternal(cleanSpeech)
+            speakCheerInternal(cleanSpeech, voicePrefs.selectedPersona)
         } else {
             pendingCheerText = cleanSpeech
+            pendingCheerPersona = voicePrefs.selectedPersona
             initTtsIfNeeded()
         }
+    }
+
+    fun speakReminderWithOptionalCustomVoice(
+        slot: CustomVoiceSlot,
+        fallbackText: String,
+        quietHoursActive: Boolean = false
+    ) {
+        if (quietHoursActive || _state.value.isStoryPlaying) return
+        val clip = voicePrefs.clipFor(slot)
+        if (voicePrefs.preferCustomRecordings && clip != null && File(clip.filePath).exists()) {
+            val played = customClipPlayer.playFile(
+                filePath = clip.filePath,
+                onError = { speakBuddyCheer(fallbackText, quietHoursActive = false) }
+            )
+            if (played) return
+        }
+        speakBuddyCheer(fallbackText, quietHoursActive = false)
+    }
+
+    fun previewVoicePersona(persona: BuddyVoicePersona, childName: String, mascotName: String) {
+        val sample = sanitizeForSpeech(
+            "Hi $childName! I'm $mascotName using the ${persona.title} voice. Let's stay hydrated and shine bright!"
+        )
+        if (ttsInitialized && tts != null) {
+            speakCheerInternal(sample, persona)
+        } else {
+            pendingCheerText = sample
+            pendingCheerPersona = persona
+            initTtsIfNeeded()
+        }
+    }
+
+    fun playCustomVoiceClip(filePath: String, onFinished: (() -> Unit)? = null): Boolean {
+        return customClipPlayer.playFile(
+            filePath = filePath,
+            onCompletion = onFinished,
+            onError = onFinished
+        )
+    }
+
+    fun stopCustomVoicePreview() {
+        customClipPlayer.stop()
     }
 
     fun selectAmbientTrack(track: SleepAmbientTrack) {
@@ -264,6 +322,33 @@ class SleepAudioEngine(context: Context) {
             currentParagraphIndex = 0,
             statusNote = "Narrating ${_state.value.selectedStory.emoji} $resolvedTitle..."
         )
+        val introClip = voicePrefs.clipFor(CustomVoiceSlot.STORY_INTRO)
+        if (voicePrefs.preferCustomRecordings && introClip != null && File(introClip.filePath).exists()) {
+            val startedIntro = customClipPlayer.playFile(
+                filePath = introClip.filePath,
+                onCompletion = {
+                    if (_state.value.isStoryPlaying) {
+                        if (ttsInitialized && tts != null) {
+                            speakStoryParagraph(0)
+                        } else {
+                            pendingStoryPlay = true
+                            initTtsIfNeeded()
+                        }
+                    }
+                },
+                onError = {
+                    if (_state.value.isStoryPlaying) {
+                        if (ttsInitialized && tts != null) {
+                            speakStoryParagraph(0)
+                        } else {
+                            pendingStoryPlay = true
+                            initTtsIfNeeded()
+                        }
+                    }
+                }
+            )
+            if (startedIntro) return
+        }
         if (ttsInitialized && tts != null) {
             speakStoryParagraph(0)
         } else {
@@ -282,6 +367,7 @@ class SleepAudioEngine(context: Context) {
 
     fun stopStory() {
         pendingStoryPlay = false
+        customClipPlayer.stop()
         runCatching { tts?.stop() }
         _state.value = _state.value.copy(
             isStoryPlaying = false,
@@ -310,6 +396,7 @@ class SleepAudioEngine(context: Context) {
         timerJob?.cancel()
         timerJob = null
         pendingStoryPlay = false
+        customClipPlayer.stop()
         runCatching { tts?.stop() }
         _state.value = _state.value.copy(
             isAmbientPlaying = false,
@@ -321,6 +408,7 @@ class SleepAudioEngine(context: Context) {
 
     fun release() {
         stopAll()
+        customClipPlayer.stop()
         runCatching { tts?.shutdown() }
         tts = null
         ttsInitialized = false
@@ -382,8 +470,10 @@ class SleepAudioEngine(context: Context) {
                         speakStoryParagraph(_state.value.currentParagraphIndex)
                     } else if (!pendingCheerText.isNullOrBlank()) {
                         val cheer = pendingCheerText!!
+                        val persona = pendingCheerPersona ?: voicePrefs.selectedPersona
                         pendingCheerText = null
-                        speakCheerInternal(cheer)
+                        pendingCheerPersona = null
+                        speakCheerInternal(cheer, persona)
                     }
                 } else {
                     _state.value = _state.value.copy(
@@ -404,19 +494,22 @@ class SleepAudioEngine(context: Context) {
         if (index !in story.paragraphs.indices) return
         val paragraph = _state.value.resolvedParagraph(index)
         val cadence = _state.value.storyCadence
+        val persona = voicePrefs.selectedPersona
         val params = Bundle()
         runCatching {
-            tts?.setSpeechRate(cadence.speechRate)
-            tts?.setPitch(cadence.pitch)
+            val blendedRate = ((cadence.speechRate + persona.ttsRate) * 0.5f).coerceIn(0.70f, 1.25f)
+            val blendedPitch = ((cadence.pitch + persona.ttsPitch) * 0.5f).coerceIn(0.75f, 1.30f)
+            tts?.setSpeechRate(blendedRate)
+            tts?.setPitch(blendedPitch)
             tts?.speak(paragraph, TextToSpeech.QUEUE_FLUSH, params, "story_p_$index")
         }
     }
 
-    private fun speakCheerInternal(cleanSpeech: String) {
+    private fun speakCheerInternal(cleanSpeech: String, persona: BuddyVoicePersona) {
         val params = Bundle()
         runCatching {
-            tts?.setSpeechRate(0.98f)
-            tts?.setPitch(1.08f)
+            tts?.setSpeechRate(persona.ttsRate.coerceIn(0.75f, 1.25f))
+            tts?.setPitch(persona.ttsPitch.coerceIn(0.75f, 1.30f))
             tts?.speak(cleanSpeech, TextToSpeech.QUEUE_FLUSH, params, "buddy_cheer_${System.currentTimeMillis()}")
         }
     }

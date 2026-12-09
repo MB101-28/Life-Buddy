@@ -1,27 +1,41 @@
 package com.example.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,11 +48,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.LocalWellnessPalette
+import com.example.ui.theme.LucideIcons
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -49,6 +66,123 @@ enum class BuddyLoadingKind {
     SCULPTING_3D,
     HEALTH_SYNC,
     VOICE_WAVE
+}
+
+private fun loadingTipsFor(kind: BuddyLoadingKind): List<String> = when (kind) {
+    BuddyLoadingKind.STORY_PAINTING -> listOf(
+        "Each illustrated page is saved locally so you can read offline anytime.",
+        "Tap Read Aloud inside any book to hear your chosen narrator voice.",
+        "You can export finished books to Downloads as a multi-page PDF."
+    )
+    BuddyLoadingKind.AI_THINKING -> listOf(
+        "Small daily check-ins build strong, lasting wellness streaks.",
+        "Drinking a glass of water refreshes focus faster than a snack.",
+        "Gentle movement breaks help your eyes and posture reset."
+    )
+    BuddyLoadingKind.SCULPTING_3D -> listOf(
+        "Drag across the 3D Cozy Room to orbit around your buddy and furniture.",
+        "Tap your companion in the 3D scene to pet and cheer them up.",
+        "Use flip orientation to view your companion from any angle."
+    )
+    BuddyLoadingKind.HEALTH_SYNC -> listOf(
+        "Show a clear full glass first, then drink smoothly until empty.",
+        "On-Device Cup Vision keeps photos private on your device.",
+        "Hitting 70+ daily Health Points keeps your wellness streak safe."
+    )
+    BuddyLoadingKind.VOICE_WAVE -> listOf(
+        "Choose a narrator tone or record your own custom story clip.",
+        "Clear, calm pacing works best for bedtime stories and reminders.",
+        "Your custom recordings are stored securely on this device."
+    )
+}
+
+@Composable
+fun WellnessShimmerProgressBar(
+    progress: Float?,
+    modifier: Modifier = Modifier,
+    height: Dp = 10.dp,
+    activeColor: Color = MaterialTheme.colorScheme.primary,
+    accentColor: Color = LocalWellnessPalette.current.sunAccent,
+    trackColor: Color = activeColor.copy(alpha = 0.14f)
+) {
+    val transition = rememberInfiniteTransition(label = "shimmerProgressTransition")
+    val shimmerOffset by transition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1550, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmerOffset"
+    )
+    val animatedDeterminate by animateFloatAsState(
+        targetValue = (progress ?: 0.35f).coerceIn(0f, 1f),
+        animationSpec = spring(stiffness = 220f),
+        label = "determinateProgress"
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(RoundedCornerShape(50))
+    ) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val radius = CornerRadius(size.height / 2f, size.height / 2f)
+            drawRoundRect(
+                color = trackColor,
+                cornerRadius = radius
+            )
+
+            if (progress != null) {
+                val safe = animatedDeterminate
+                if (safe > 0.005f) {
+                    val fillW = (size.width * safe).coerceAtLeast(size.height)
+                    clipRect(left = 0f, top = 0f, right = fillW, bottom = size.height) {
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(listOf(activeColor, accentColor)),
+                            size = Size(fillW, size.height),
+                            cornerRadius = radius
+                        )
+                        val bandStart = (shimmerOffset - 0.18f) * size.width
+                        val bandEnd = (shimmerOffset + 0.18f) * size.width
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.42f),
+                                    Color.Transparent
+                                ),
+                                start = Offset(bandStart, 0f),
+                                end = Offset(bandEnd, size.height)
+                            ),
+                            size = Size(fillW, size.height)
+                        )
+                    }
+                }
+            } else {
+                val segW = size.width * 0.36f
+                val left = ((shimmerOffset.coerceIn(-0.35f, 1.35f)) * size.width) - segW * 0.35f
+                clipRect(left = 0f, top = 0f, right = size.width, bottom = size.height) {
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                activeColor.copy(alpha = 0.4f),
+                                activeColor,
+                                accentColor,
+                                activeColor.copy(alpha = 0.4f)
+                            ),
+                            startX = left,
+                            endX = left + segW
+                        ),
+                        topLeft = Offset(left, 0f),
+                        size = Size(segW, size.height),
+                        cornerRadius = radius
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -72,6 +206,17 @@ fun BuddyLoadingVisual(
         BuddyLoadingKind.AI_THINKING -> palette.heroStart.copy(alpha = 0.38f)
     }
 
+    val stageMeta = when (kind) {
+        BuddyLoadingKind.STORY_PAINTING -> LucideIcons.Palette to "Illustrating"
+        BuddyLoadingKind.AI_THINKING -> LucideIcons.Sparkles to "Thinking"
+        BuddyLoadingKind.SCULPTING_3D -> LucideIcons.Cube to "Sculpting 3D"
+        BuddyLoadingKind.HEALTH_SYNC -> LucideIcons.Droplet to "Verifying"
+        BuddyLoadingKind.VOICE_WAVE -> LucideIcons.Mic to "Processing Audio"
+    }
+
+    val tips = remember(kind) { loadingTipsFor(kind) }
+    var tipIndex by remember(kind) { mutableIntStateOf(0) }
+
     val transition = rememberInfiniteTransition(label = "buddyLoadingTransition")
     val phase by transition.animateFloat(
         initialValue = 0f,
@@ -92,7 +237,7 @@ fun BuddyLoadingVisual(
         label = "breath"
     )
 
-    val orbSize = if (compact) 46.dp else 64.dp
+    val orbSize = if (compact) 48.dp else 66.dp
 
     Surface(
         shape = RoundedCornerShape(22.dp),
@@ -101,8 +246,8 @@ fun BuddyLoadingVisual(
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(if (compact) 12.dp else 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(if (compact) 14.dp else 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -117,7 +262,6 @@ fun BuddyLoadingVisual(
 
                     when (kind) {
                         BuddyLoadingKind.STORY_PAINTING -> {
-                            // Cozy glowing canvas card + sweeping rainbow brush stroke + sparkles
                             drawRoundRect(
                                 brush = Brush.linearGradient(
                                     listOf(
@@ -140,7 +284,6 @@ fun BuddyLoadingVisual(
                                 brush = Brush.horizontalGradient(listOf(primary, accent, secondary)),
                                 style = Stroke(width = w * 0.09f, cap = StrokeCap.Round)
                             )
-                            // Moving brush tip glow
                             drawCircle(
                                 color = accent,
                                 radius = w * (0.09f + breath * 0.03f),
@@ -154,7 +297,6 @@ fun BuddyLoadingVisual(
                         }
 
                         BuddyLoadingKind.AI_THINKING -> {
-                            // Radiant breathing wellness orb + 3 orbiting stars
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     listOf(
@@ -183,7 +325,6 @@ fun BuddyLoadingVisual(
                         }
 
                         BuddyLoadingKind.SCULPTING_3D -> {
-                            // Rotating isometric crystal prism & orbital halo
                             val spin = phase * 2f * PI.toFloat()
                             val rx = rad * 0.78f
                             val ry = rad * 0.46f
@@ -212,7 +353,6 @@ fun BuddyLoadingVisual(
                         }
 
                         BuddyLoadingKind.HEALTH_SYNC -> {
-                            // Liquid-filled droplet with animated rising wave
                             val dropPath = Path().apply {
                                 moveTo(cx, cy - rad * 0.92f)
                                 cubicTo(
@@ -251,7 +391,6 @@ fun BuddyLoadingVisual(
                         }
 
                         BuddyLoadingKind.VOICE_WAVE -> {
-                            // Equalizer wave bars pulsing harmoniously
                             val bars = 5
                             val gap = w * 0.16f
                             val startX = cx - ((bars - 1) * gap) / 2f
@@ -273,8 +412,31 @@ fun BuddyLoadingVisual(
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = stageMeta.first,
+                                contentDescription = null,
+                                tint = primary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = stageMeta.second,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = primary
+                            )
+                        }
+                    }
                     Text(
                         text = label,
                         style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
@@ -294,27 +456,52 @@ fun BuddyLoadingVisual(
                 }
             }
 
-            if (progress != null) {
-                val safeProgress = progress.coerceIn(0f, 1f)
-                Box(
+            WellnessShimmerProgressBar(
+                progress = progress,
+                height = if (compact) 8.dp else 10.dp
+            )
+
+            if (!compact) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(50))
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { tipIndex = (tipIndex + 1) % tips.size }
+                        .testTag("loading_interactive_tip_pill")
                 ) {
-                    Canvas(modifier = Modifier.matchParentSize()) {
-                        drawRoundRect(
-                            color = primary.copy(alpha = 0.16f),
-                            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = LucideIcons.Sparkles,
+                            contentDescription = "Cycle tip",
+                            tint = primary,
+                            modifier = Modifier.size(16.dp)
                         )
-                        val fillW = (size.width * safeProgress).coerceAtLeast(size.height)
-                        if (safeProgress > 0f) {
-                            drawRoundRect(
-                                brush = Brush.horizontalGradient(listOf(primary, accent)),
-                                size = Size(fillW, size.height),
-                                cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+                        AnimatedContent(
+                            targetState = tips[tipIndex],
+                            transitionSpec = { fadeIn() togetherWith fadeOut() },
+                            modifier = Modifier.weight(1f),
+                            label = "loadingTip"
+                        ) { currentTip ->
+                            Text(
+                                text = currentTip,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "${tipIndex + 1}/${tips.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = primary,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

@@ -21,10 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.PushPin
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -93,10 +90,10 @@ fun WidgetStudioScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Cozy Home Widget Studio 🎨") },
+                title = { Text("Home Widget Studio") },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(LucideIcons.ArrowLeft, contentDescription = "Back")
                     }
                 }
             )
@@ -141,7 +138,7 @@ fun WidgetStudioScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text("1. Cozy Pastel & Theme Gradients 🎨", style = MaterialTheme.typography.titleMedium)
+                            Text("1. Pastel & Theme Gradients", style = MaterialTheme.typography.titleMedium)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(WidgetThemePreset.entries) { preset ->
                                     val selected = draft.preset == preset
@@ -166,7 +163,7 @@ fun WidgetStudioScreen(
                                                 .padding(horizontal = 14.dp, vertical = 12.dp)
                                         ) {
                                             Text(
-                                                text = "${preset.emoji} ${preset.title}",
+                                                text = preset.title,
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.Bold,
                                                 color = if (preset.isDarkBackground) Color.White else Color(0xFF422110)
@@ -176,7 +173,7 @@ fun WidgetStudioScreen(
                                 }
                             }
 
-                            Text("2. Corner Shape ✨", style = MaterialTheme.typography.titleMedium)
+                            Text("2. Corner Shape", style = MaterialTheme.typography.titleMedium)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 WidgetCornerStyle.entries.forEach { corner ->
                                     FilterChip(
@@ -200,7 +197,7 @@ fun WidgetStudioScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text("3. Mascot Badge, Charm & Speech Bubble 💬", style = MaterialTheme.typography.titleMedium)
+                            Text("3. Mascot Badge, Charm & Greeting", style = MaterialTheme.typography.titleMedium)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(widgetBadgeEmojis) { emoji ->
                                     FilterChip(
@@ -210,7 +207,7 @@ fun WidgetStudioScreen(
                                     )
                                 }
                             }
-                            Text("Cozy Corner Charm 🌸", style = MaterialTheme.typography.labelLarge)
+                            Text("Corner Charm", style = MaterialTheme.typography.labelLarge)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(cozyStickerEmojis) { sticker ->
                                     FilterChip(
@@ -224,7 +221,7 @@ fun WidgetStudioScreen(
                             OutlinedTextField(
                                 value = draft.customGreeting,
                                 onValueChange = { draft = draft.copy(customGreeting = it.take(48)) },
-                                label = { Text("Cozy Speech Bubble Message") },
+                                label = { Text("Widget Greeting Message") },
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -252,20 +249,20 @@ fun WidgetStudioScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("4. Choose Cozy Widget Details 🧩", style = MaterialTheme.typography.titleMedium)
-                            WidgetToggleRow("🐾 Pet Pal & Cozy Streak", draft.showPetCompanion) {
+                            Text("4. Widget Details", style = MaterialTheme.typography.titleMedium)
+                            WidgetToggleRow("Pet Pal & Streak", draft.showPetCompanion) {
                                 draft = draft.copy(showPetCompanion = it)
                             }
-                            WidgetToggleRow("💧 Hydration Droplets", draft.showWater) {
+                            WidgetToggleRow("Hydration Progress", draft.showWater) {
                                 draft = draft.copy(showWater = it)
                             }
-                            WidgetToggleRow("⭐ Star Shop Balance", draft.showStars) {
+                            WidgetToggleRow("Star Shop Balance", draft.showStars) {
                                 draft = draft.copy(showStars = it)
                             }
-                            WidgetToggleRow("🌙 Night Sleep Lock Status", draft.showSleepStatus) {
+                            WidgetToggleRow("Night Sleep Lock Status", draft.showSleepStatus) {
                                 draft = draft.copy(showSleepStatus = it)
                             }
-                            WidgetToggleRow("⏰ Next Morning Alarm", draft.showNextAlarm) {
+                            WidgetToggleRow("Next Morning Alarm", draft.showNextAlarm) {
                                 draft = draft.copy(showNextAlarm = it)
                             }
                         }
@@ -281,9 +278,9 @@ fun WidgetStudioScreen(
                                 .height(54.dp)
                                 .testTag("save_widget_style_button")
                         ) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                            Icon(LucideIcons.Sparkles, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Save & Refresh Cozy Widget ✨")
+                            Text("Save & Refresh Widget")
                         }
                         FilledTonalButton(
                             onClick = { onPinWidget(draft) },
@@ -292,9 +289,9 @@ fun WidgetStudioScreen(
                                 .height(52.dp)
                                 .testTag("pin_widget_button")
                         ) {
-                            Icon(Icons.Rounded.PushPin, contentDescription = null)
+                            Icon(LucideIcons.Pin, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Pin Widget to Android Home Screen 📌")
+                            Text("Pin Widget to Android Home Screen")
                         }
                         Text(
                             text = "Tip: You can also long-press your phone's Home Screen → Widgets → LifeBuddy anytime to place or resize your cozy widget!",

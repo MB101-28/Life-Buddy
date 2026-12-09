@@ -26,25 +26,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.HourglassTop
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material.icons.rounded.Videocam
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -120,11 +111,11 @@ fun ScreenTimeDashboardCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.HourglassTop,
+                        imageVector = LucideIcons.Clock,
                         contentDescription = "Screen time budget",
                         tint = MaterialTheme.colorScheme.primary
                     )
-                    Text("Daily Screen Time ⏳", style = MaterialTheme.typography.titleMedium)
+                    Text("Daily Screen Time", style = MaterialTheme.typography.titleMedium)
                 }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -139,17 +130,14 @@ fun ScreenTimeDashboardCard(
                 }
             }
 
-            LinearProgressIndicator(
-                progress = { animatedRatio },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(8.dp))
+            WellnessShimmerProgressBar(
+                progress = animatedRatio,
+                height = 10.dp
             )
 
             Text(
                 text = if (screenTime.isLimitReached) {
-                    "Daily limit reached! Film a 10-minute healthy activity challenge to remove screen time 🎬🌱"
+                    "Daily limit reached! Film a 10-minute healthy activity challenge to clear screen time."
                 } else {
                     "${formatMinutesAsHoursAndMinutes(screenTime.remainingMinutes)} left today (max 5h cap) • ${screenTime.resetsEarnedToday} reset(s) earned"
                 },
@@ -180,9 +168,9 @@ fun ScreenTimeDashboardCard(
                         .height(48.dp)
                         .testTag("open_screen_reset_button")
                 ) {
-                    Icon(Icons.Rounded.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(LucideIcons.Video, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("10m Reset 🎬")
+                    Text("10m Reset")
                 }
             }
         }
@@ -198,7 +186,9 @@ fun ScreenTimeResetScreen(
     isOnline: Boolean = true,
     onCreateVideoTarget: () -> Pair<File, Uri>,
     onDeleteTempVideo: (String) -> Unit,
-    onVerifyActivityVideo: (ByteArray, String, ScreenResetActivity) -> Unit,
+    onVerifyActivityVideo: (ByteArray, String, ScreenResetActivity) -> Unit = { _, _, _ -> },
+    onVerifyActivityVideoFile: ((String, ScreenResetActivity) -> Unit)? = null,
+    onVerifyActivityVideoUri: ((Uri, String, ScreenResetActivity) -> Unit)? = null,
     onResetVerification: () -> Unit,
     onCompleteReset: (ScreenResetActivity) -> Unit,
     onBack: () -> Unit
@@ -231,13 +221,17 @@ fun ScreenTimeResetScreen(
     ) { success ->
         val file = pendingVideoFile
         if (success && file != null && file.exists() && file.length() > 0L) {
-            val bytes = try {
-                file.readBytes()
-            } catch (_: Exception) {
-                ByteArray(0)
+            if (onVerifyActivityVideoFile != null) {
+                onVerifyActivityVideoFile(file.absolutePath, selectedActivity)
+            } else {
+                val bytes = try {
+                    file.readBytes()
+                } catch (_: Exception) {
+                    ByteArray(0)
+                }
+                onDeleteTempVideo(file.absolutePath)
+                onVerifyActivityVideo(bytes, "video/mp4", selectedActivity)
             }
-            onDeleteTempVideo(file.absolutePath)
-            onVerifyActivityVideo(bytes, "video/mp4", selectedActivity)
         } else {
             file?.let { onDeleteTempVideo(it.absolutePath) }
         }
@@ -248,12 +242,16 @@ fun ScreenTimeResetScreen(
     ) { uri ->
         if (uri != null) {
             val mime = context.contentResolver.getType(uri) ?: "video/mp4"
-            val bytes = try {
-                context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
-            } catch (_: Exception) {
-                ByteArray(0)
+            if (onVerifyActivityVideoUri != null) {
+                onVerifyActivityVideoUri(uri, mime, selectedActivity)
+            } else {
+                val bytes = try {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                } catch (_: Exception) {
+                    ByteArray(0)
+                }
+                onVerifyActivityVideo(bytes, mime, selectedActivity)
             }
-            onVerifyActivityVideo(bytes, mime, selectedActivity)
         }
     }
 
@@ -278,10 +276,10 @@ fun ScreenTimeResetScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("10-Min Activity Reset 🎬") },
+                title = { Text("10-Min Activity Reset") },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(LucideIcons.ArrowLeft, contentDescription = "Back")
                     }
                 }
             )
@@ -314,12 +312,12 @@ fun ScreenTimeResetScreen(
                 )
 
                 Text(
-                    text = "Earn a Fresh Screen Time Reset! 🌟",
+                    text = "Earn a Fresh Screen Time Reset",
                     style = MaterialTheme.typography.headlineSmall,
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "Used today: ${formatMinutesAsHoursAndMinutes(screenTime.usedMinutes)} of ${formatMinutesAsHoursAndMinutes(screenTime.clampedLimitMinutes)}. Complete a 10-minute healthy activity timer AND film a short check-in clip for Gemini!",
+                    text = "Used today: ${formatMinutesAsHoursAndMinutes(screenTime.usedMinutes)} of ${formatMinutesAsHoursAndMinutes(screenTime.clampedLimitMinutes)}. Complete a 10-minute healthy activity timer AND verify a short check-in clip.",
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -331,7 +329,7 @@ fun ScreenTimeResetScreen(
                         FilterChip(
                             selected = selectedActivity == act,
                             onClick = { selectedActivity = act },
-                            label = { Text("${act.emoji} ${act.title}") },
+                            label = { Text(act.title) },
                             modifier = Modifier.testTag("reset_activity_${act.name}")
                         )
                     }
@@ -349,7 +347,7 @@ fun ScreenTimeResetScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("2. 10-Minute Activity Timer ⏱️", style = MaterialTheme.typography.titleMedium)
+                        Text("2. 10-Minute Activity Timer", style = MaterialTheme.typography.titleMedium)
                         Text(
                             text = "%02d:%02d".format(mins, secs),
                             style = MaterialTheme.typography.displayMedium,
@@ -357,12 +355,9 @@ fun ScreenTimeResetScreen(
                             color = if (timerCompleted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.testTag("ten_min_timer_text")
                         )
-                        LinearProgressIndicator(
-                            progress = { timerRatio.coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                        WellnessShimmerProgressBar(
+                            progress = timerRatio.coerceIn(0f, 1f),
+                            height = 10.dp
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -377,13 +372,13 @@ fun ScreenTimeResetScreen(
                                     .testTag("ten_min_timer_toggle")
                             ) {
                                 Icon(
-                                    imageVector = if (isTimerRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    imageVector = if (isTimerRunning) LucideIcons.Pause else LucideIcons.Play,
                                     contentDescription = null
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
                                     when {
-                                        timerCompleted -> "10m Complete ✅"
+                                        timerCompleted -> "10m Complete"
                                         isTimerRunning -> "Pause"
                                         remainingSeconds < ACTIVITY_RESET_REQUIRED_SECONDS -> "Resume"
                                         else -> "Start 10m Timer"
@@ -405,25 +400,31 @@ fun ScreenTimeResetScreen(
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("3. Short Activity Check-In Clip 🎥", style = MaterialTheme.typography.titleMedium)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(LucideIcons.Video, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Text("3. Short Activity Check-In Clip", style = MaterialTheme.typography.titleMedium)
+                        }
                         Text(
-                            text = "Film up to 15 seconds showing ${selectedActivity.promptHint}. Works online with Gemini OR offline with On-Device Vision, and deletes right away for privacy.",
+                            text = "Film up to 15 seconds showing ${selectedActivity.promptHint}. Automatically verifies online or offline and deletes right away for privacy.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
                         when (verificationState) {
                             is ActivityVideoVerificationState.Analyzing -> {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                                    Text(
-                                        if (isOnline) "Fast 4-frame Flash-Lite check with ${mascot.name}... ⚡🎬"
-                                        else "On-Device Offline Vision is checking your activity clip... ✈️"
-                                    )
-                                }
+                                BuddyLoadingVisual(
+                                    kind = BuddyLoadingKind.HEALTH_SYNC,
+                                    label = if (isOnline) {
+                                        "Checking activity clip with ${mascot.name}..."
+                                    } else {
+                                        "Checking activity clip with On-Device Vision..."
+                                    },
+                                    subtitle = "Looking for real active movement",
+                                    compact = true
+                                )
                             }
                             is ActivityVideoVerificationState.Verified -> {
                                 Surface(
@@ -433,9 +434,9 @@ fun ScreenTimeResetScreen(
                                 ) {
                                     Text(
                                         text = if (verificationState.usedOfflineVision) {
-                                            "✅ Activity Verified (On-Device Offline Vision ✈️)! ${verificationState.feedback}"
+                                            "Activity Verified (On-Device Vision)! ${verificationState.feedback}"
                                         } else {
-                                            "✅ Activity Verified! ${verificationState.feedback}"
+                                            "Activity Verified! ${verificationState.feedback}"
                                         },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -470,7 +471,7 @@ fun ScreenTimeResetScreen(
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Text(
-                                            text = "Oops! We already saw that activity clip 🎬✨",
+                                            text = "We already saw that activity clip",
                                             style = MaterialTheme.typography.titleSmall
                                         )
                                         Text(
@@ -493,9 +494,9 @@ fun ScreenTimeResetScreen(
                             ActivityVideoVerificationState.Idle -> Unit
                         }
 
-                        if (!permissionMessage.isNullOrBlank()) {
+                        permissionMessage?.takeIf { it.isNotBlank() }?.let { permMsg ->
                             Text(
-                                text = permissionMessage!!,
+                                text = permMsg,
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.labelMedium
                             )
@@ -515,7 +516,7 @@ fun ScreenTimeResetScreen(
                                     .height(48.dp)
                                     .testTag("record_activity_clip_button")
                             ) {
-                                Icon(Icons.Rounded.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(LucideIcons.Video, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Record Clip")
                             }
@@ -531,7 +532,7 @@ fun ScreenTimeResetScreen(
                                     .height(48.dp)
                                     .testTag("pick_activity_clip_button")
                             ) {
-                                Icon(Icons.Rounded.VideoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(LucideIcons.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Pick Clip")
                             }
@@ -548,14 +549,14 @@ fun ScreenTimeResetScreen(
                         .height(56.dp)
                         .testTag("complete_screen_reset_button")
                 ) {
-                    Icon(Icons.Rounded.CheckCircle, contentDescription = null)
+                    Icon(LucideIcons.CircleCheck, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(
                         when {
-                            timerCompleted && videoVerified -> "Remove Today's Screen Time 🎉"
+                            timerCompleted && videoVerified -> "Remove Today's Screen Time"
                             !timerCompleted && !videoVerified -> "Finish 10m Timer + Activity Clip First"
-                            !timerCompleted -> "Wait for 10m Timer to Finish ⏱️"
-                            else -> "Verify Short Activity Clip First 🎥"
+                            !timerCompleted -> "Wait for 10m Timer to Finish"
+                            else -> "Verify Short Activity Clip First"
                         }
                     )
                 }

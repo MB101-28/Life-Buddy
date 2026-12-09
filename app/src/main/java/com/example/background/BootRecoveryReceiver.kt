@@ -75,8 +75,26 @@ class BootRecoveryReceiver : BroadcastReceiver() {
                         config = sleepLockConfig,
                         status = eval.status
                     )
+                    val passcodeState = store.getRotatingPasscodeState()
+                    if (passcodeState.lockScope != com.example.model.LockScope.SLEEP_LOCK || passcodeState.activeCodeHash.isBlank()) {
+                        com.example.guard.AppGuardManager.rotateAndDeliverFromBackground(
+                            context = appContext,
+                            store = store,
+                            reason = com.example.model.PasscodeRotationReason.SLEEP_LOCK_START,
+                            lockScope = com.example.model.LockScope.SLEEP_LOCK,
+                            lockTitle = "Bedtime Sleep Lock",
+                            details = "Whole-phone Sleep Lock restored after device event until ${eval.status.unlockTimeFormatted}."
+                        )
+                    }
+                    com.example.guard.AppGuardManager.syncServiceState(appContext, shouldRun = true)
+                    com.example.guard.AppGuardManager.bringLockScreenToFront(appContext, "sleep_lock")
                 } else {
                     NotificationHelper.cancelSleepLockNotification(appContext)
+                    val snap = com.example.guard.AppGuardManager.evaluateActiveSnapshot(appContext, store)
+                    com.example.guard.AppGuardManager.syncServiceState(
+                        context = appContext,
+                        shouldRun = snap.isAnyLockActive || (snap.appGuardConfig.enabled && snap.appGuardConfig.lockedExtraPackages.isNotEmpty())
+                    )
                 }
 
                 val existingSnap = store.getWidgetSnapshot()

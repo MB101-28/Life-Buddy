@@ -24,6 +24,32 @@ class MaintenanceWorker(
 
             // Prune check-in photos older than 7 days to protect child privacy and save storage
             PhotoPrivacyManager(applicationContext).pruneOldPhotos()
+
+            // Retry any queued rotating passcode email if connectivity is available
+            val passcodeState = store.getRotatingPasscodeState()
+            if (passcodeState.pendingEmailDelivery && passcodeState.pendingEmailCode.length == 6 &&
+                com.example.data.NetworkMonitor(applicationContext).isOnlineNow()
+            ) {
+                val res = com.example.email.GuardianEmailSender.sendRotatingPasscodeEmail(
+                    context = applicationContext,
+                    recipientEmail = passcodeState.resolvedRecipientEmail,
+                    childName = "Buddy",
+                    passcode = passcodeState.pendingEmailCode,
+                    reason = passcodeState.lastRotationReason.label,
+                    lockTitle = passcodeState.lockScope.label,
+                    rotationSequence = passcodeState.rotationSequence
+                )
+                if (res is com.example.email.EmailSendResult.Sent) {
+                    store.saveRotatingPasscodeState(
+                        passcodeState.copy(
+                            pendingEmailDelivery = false,
+                            pendingEmailCode = "",
+                            lastEmailSentMillis = System.currentTimeMillis(),
+                            lastEmailStatus = "One-time code #${passcodeState.rotationSequence} emailed via ${res.viaChannel} to ${com.example.model.maskEmailAddress(res.recipientEmail)}"
+                        )
+                    )
+                }
+            }
             Result.success()
         } catch (_: Exception) {
             Result.retry()

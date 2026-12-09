@@ -26,17 +26,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Upload
-import androidx.compose.material.icons.rounded.WarningAmber
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -129,7 +119,7 @@ fun GuardianCustomizationTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Child Profile & App Header 👤", style = MaterialTheme.typography.titleMedium)
+                    Text("Child Profile & App Header", style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(
                         value = draft.dashboardTitle,
                         onValueChange = {
@@ -194,7 +184,7 @@ fun GuardianCustomizationTab(
                         },
                         modifier = Modifier.height(48.dp)
                     ) {
-                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null)
+                        Icon(LucideIcons.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Pick Profile Photo")
                     }
@@ -212,7 +202,7 @@ fun GuardianCustomizationTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Live Preview Theme & Colors 🎨", style = MaterialTheme.typography.titleMedium)
+                    Text("Live Preview Theme & Colors", style = MaterialTheme.typography.titleMedium)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(ThemeId.entries) { tid ->
                             val previewScheme = lightSchemeFor(tid)
@@ -318,7 +308,7 @@ fun GuardianCustomizationTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Dashboard Cards & Order 📋", style = MaterialTheme.typography.titleMedium)
+                    Text("Dashboard Cards & Order", style = MaterialTheme.typography.titleMedium)
                     orderedCards.forEachIndexed { index, cardIdStr ->
                         val cardEnum = DashboardCardId.entries.firstOrNull { it.name == cardIdStr } ?: return@forEachIndexed
                         val visible = cardIdStr !in draft.hiddenCards
@@ -327,7 +317,7 @@ fun GuardianCustomizationTab(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("${cardEnum.emoji} ${cardEnum.title}", modifier = Modifier.weight(1f))
+                            Text(cardEnum.title, modifier = Modifier.weight(1f))
                             IconButton(
                                 onClick = {
                                     if (index > 0) {
@@ -340,7 +330,7 @@ fun GuardianCustomizationTab(
                                 },
                                 enabled = index > 0
                             ) {
-                                Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move card up")
+                                Icon(LucideIcons.ArrowUp, contentDescription = "Move card up")
                             }
                             IconButton(
                                 onClick = {
@@ -354,7 +344,7 @@ fun GuardianCustomizationTab(
                                 },
                                 enabled = index < orderedCards.lastIndex
                             ) {
-                                Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move card down")
+                                Icon(LucideIcons.ArrowDown, contentDescription = "Move card down")
                             }
                             Switch(
                                 checked = visible,
@@ -385,7 +375,7 @@ fun GuardianCustomizationTab(
                         .height(50.dp)
                         .testTag("save_customization_button")
                 ) {
-                    Text("Apply & Save ✨")
+                    Text("Apply & Save")
                 }
             }
         }
@@ -423,7 +413,7 @@ fun GuardianPrivacyPhotosTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Privacy & Child Permissions 🔒", style = MaterialTheme.typography.titleMedium)
+                    Text("Privacy & Child Permissions", style = MaterialTheme.typography.titleMedium)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -478,25 +468,6 @@ fun GuardianPrivacyPhotosTab(
                             onCheckedChange = { onSaveProfile(profile.copy(allowChildThemeChange = it)) }
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Allow mobile data for Cloud AI 📶")
-                            Text(
-                                "Keep OFF to save data—AI stories, artwork & doc help will wait for Wi-Fi.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = allowMobileDataForAi,
-                            onCheckedChange = onSetAllowMobileDataForAi,
-                            modifier = Modifier.testTag("guardian_allow_mobile_data_ai_switch")
-                        )
-                    }
                 }
             }
         }
@@ -511,7 +482,7 @@ fun GuardianPrivacyPhotosTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Change Guardian PIN 🔑", style = MaterialTheme.typography.titleMedium)
+                    Text("Change Guardian PIN", style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
                             value = newPin,
@@ -594,7 +565,7 @@ fun GuardianPrivacyPhotosTab(
                                 onClick = { onDeletePhoto(photo) },
                                 modifier = Modifier.height(48.dp)
                             ) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Delete photo")
+                                Icon(LucideIcons.Trash2, contentDescription = "Delete photo", modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -663,9 +634,9 @@ fun GuardianHealthAndBackupTab(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Background Reliability Center 🩺", style = MaterialTheme.typography.titleMedium)
+                        Text("Background Reliability Center", style = MaterialTheme.typography.titleMedium)
                         IconButton(onClick = onRefreshHealth) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh status")
+                            Icon(LucideIcons.RefreshCw, contentDescription = "Refresh status")
                         }
                     }
 
@@ -735,13 +706,13 @@ fun GuardianHealthAndBackupTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Backup, Reset & Account 💾", style = MaterialTheme.typography.titleMedium)
+                    Text("Backup, Reset & Account", style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         FilledTonalButton(
                             onClick = { exportLauncher.launch("lifebuddy_backup.json") },
                             modifier = Modifier.weight(1f).height(48.dp)
                         ) {
-                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(LucideIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Export JSON")
                         }
@@ -749,7 +720,7 @@ fun GuardianHealthAndBackupTab(
                             onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
                             modifier = Modifier.weight(1f).height(48.dp)
                         ) {
-                            Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(LucideIcons.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Import JSON")
                         }
@@ -770,7 +741,7 @@ fun GuardianHealthAndBackupTab(
                         onClick = onSignOut,
                         modifier = Modifier.fillMaxWidth().height(48.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null)
+                        Icon(LucideIcons.LogOut, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
                             if (isGuestMode) "Exit Guest Mode to Welcome Screen" else "Sign Out of Google Account"
@@ -782,7 +753,7 @@ fun GuardianHealthAndBackupTab(
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier.fillMaxWidth().height(48.dp)
                     ) {
-                        Icon(Icons.Rounded.Delete, contentDescription = null)
+                        Icon(LucideIcons.Trash2, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(if (isGuestMode) "Delete All Local Data" else "Delete All Local & Cloud Data")
                     }
@@ -826,7 +797,7 @@ private fun HealthRow(label: String, ok: Boolean) {
         Text(label, style = MaterialTheme.typography.bodyMedium)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Icon(
-                imageVector = if (ok) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                imageVector = if (ok) LucideIcons.CircleCheck else LucideIcons.AlertTriangle,
                 contentDescription = null,
                 tint = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                 modifier = Modifier.size(18.dp)

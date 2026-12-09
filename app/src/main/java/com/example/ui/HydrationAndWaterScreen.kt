@@ -40,19 +40,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Snooze
-import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.material.icons.rounded.WaterDrop
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -174,12 +166,23 @@ fun HydrationHubScreen(
                                 .height(160.dp)
                                 .clip(RoundedCornerShape(20.dp))
                         )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = LucideIcons.Droplet,
+                                contentDescription = null,
+                                tint = palette.waterAccent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = "Hydration Check-Ins",
+                                style = MaterialTheme.typography.headlineSmall
+                            )
+                        }
                         Text(
-                            text = "Hydration Check-Ins 💧",
-                            style = MaterialTheme.typography.headlineSmall
-                        )
-                        Text(
-                            text = "Completed today: ${todayLog.waterCompletedCount} • Record a full-glass drink clip for Gemini to unlock your Tree Buddy Water Passcode!",
+                            text = "Completed today: ${todayLog.waterCompletedCount} • Record a full-glass drink clip or cup check to verify your break and earn your Tree Buddy Passcode.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -192,9 +195,9 @@ fun HydrationHubScreen(
                                 .height(54.dp)
                                 .testTag("open_water_checkin_button")
                         ) {
-                            Icon(Icons.Rounded.WaterDrop, contentDescription = null)
+                            Icon(LucideIcons.Droplet, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Start Water Check-In 💧")
+                            Text("Start Water Check-In")
                         }
                     }
                 }
@@ -229,16 +232,28 @@ fun HydrationHubScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "💧 ${item.formattedTime()} — ${item.label}",
-                                style = MaterialTheme.typography.titleMedium
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = LucideIcons.Droplet,
+                                contentDescription = null,
+                                tint = palette.waterAccent,
+                                modifier = Modifier.size(18.dp)
                             )
-                            Text(
-                                text = item.message.ifBlank { "Time for a refreshing water break!" },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column {
+                                Text(
+                                    text = "${item.formattedTime()} — ${item.label}",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = item.message.ifBlank { "Time for a refreshing water break!" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                         if (item.enabled) {
                             IconButton(
@@ -246,7 +261,7 @@ fun HydrationHubScreen(
                                 modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Snooze,
+                                    imageVector = LucideIcons.Clock,
                                     contentDescription = "Snooze reminder"
                                 )
                             }
@@ -283,9 +298,22 @@ fun HydrationHubScreen(
                         ) {
                             Text("Log Missed Break Gently (${todayLog.waterMissedCount} today)")
                         }
-                        if (profile.requireWaterPhoto) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = LucideIcons.ShieldCheck,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Text(
-                                text = "📷 Parent setting active: a cup photo or full-glass video check-in is requested before completing.",
+                                text = if (profile.requireWaterPhoto) {
+                                    "Guardian verification active: AI clip or cup vision check is required before completing."
+                                } else {
+                                    "AI verification required: record a drink clip or run Cup Vision to mark a break done."
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -306,7 +334,8 @@ fun WaterCheckInScreen(
     onCreatePhotoTarget: () -> Pair<File, Uri>,
     onCreateVideoTarget: () -> Pair<File, Uri>,
     onDeleteTempVideo: (String) -> Unit,
-    onVerifyWaterVideo: (ByteArray, String) -> Unit,
+    onVerifyWaterVideo: (ByteArray, String) -> Unit = { _, _ -> },
+    onVerifyWaterVideoFile: ((String) -> Unit)? = null,
     onVerifyCupPhotoOffline: (String) -> Unit = {},
     onResetVideoVerification: () -> Unit,
     onOpenPasscodeGate: () -> Unit,
@@ -332,6 +361,8 @@ fun WaterCheckInScreen(
         if (success && file != null && file.exists() && file.length() > 0L) {
             capturedFilePath = file.absolutePath
             onPhotoCaptured()
+            // Raw photo capture alone never bypasses verification; immediately run Cup Vision check
+            onVerifyCupPhotoOffline(file.absolutePath)
         } else {
             file?.delete()
         }
@@ -342,13 +373,17 @@ fun WaterCheckInScreen(
     ) { success ->
         val file = pendingVideoFile
         if (success && file != null && file.exists() && file.length() > 0L) {
-            val bytes = try {
-                file.readBytes()
-            } catch (_: Exception) {
-                ByteArray(0)
+            if (onVerifyWaterVideoFile != null) {
+                onVerifyWaterVideoFile(file.absolutePath)
+            } else {
+                val bytes = try {
+                    file.readBytes()
+                } catch (_: Exception) {
+                    ByteArray(0)
+                }
+                onDeleteTempVideo(file.absolutePath)
+                onVerifyWaterVideo(bytes, "video/mp4")
             }
-            onDeleteTempVideo(file.absolutePath)
-            onVerifyWaterVideo(bytes, "video/mp4")
         } else {
             file?.let { onDeleteTempVideo(it.absolutePath) }
         }
@@ -389,15 +424,14 @@ fun WaterCheckInScreen(
     }
 
     val videoVerified = videoVerificationState is WaterVideoVerificationState.Verified
-    val canMarkDone = !requireCupPhoto || capturedFilePath != null || videoVerified
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Water Check-In 💧") },
+                title = { Text("Water Check-In") },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(LucideIcons.ArrowLeft, contentDescription = "Back")
                     }
                 }
             )
@@ -426,14 +460,14 @@ fun WaterCheckInScreen(
                 AnimatedWaterGlass(modifier = Modifier.size(150.dp))
 
                 Text(
-                    text = "Time for a refreshing water break! 💧",
+                    text = "Time for a refreshing water break!",
                     style = MaterialTheme.typography.headlineMedium,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.primary
                 )
 
                 Text(
-                    text = "Show a full glass of water and drink until it is empty to unlock your 4-digit Tree Buddy Water Passcode!",
+                    text = "Show a full glass of water and drink until it is empty, or verify your cup photo so AI confirms your break and unlocks your 4-digit Passcode.",
                     style = MaterialTheme.typography.bodyLarge,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -450,36 +484,31 @@ fun WaterCheckInScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("Live Full-Glass Video Check (Passcode Reward) 🎥", style = MaterialTheme.typography.titleMedium)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(LucideIcons.Video, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Text("Live Full-Glass Video Check (Passcode Reward)", style = MaterialTheme.typography.titleMedium)
+                        }
                         Text(
-                            text = "Record a live clip (up to 15s) showing a full cup/glass at the start and finishing until empty. Works online with Gemini OR offline with On-Device Cup Vision! 🛡️💧",
+                            text = "Record a live clip (up to 15s) showing a full cup or glass at the start and finishing until empty. Automatically uses Smart AI or On-Device Cup Vision.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
                         when (videoVerificationState) {
                             is WaterVideoVerificationState.Analyzing -> {
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = palette.waterSoft,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                                        Text(
-                                            text = if (isOnline) {
-                                                "Checking your 4-frame cup story fast with Flash-Lite... ⚡💧"
-                                            } else {
-                                                "On-Device Offline Vision is checking your cup clip... 💧✈️"
-                                            },
-                                            style = MaterialTheme.typography.bodyMedium
-                                        )
-                                    }
-                                }
+                                BuddyLoadingVisual(
+                                    kind = BuddyLoadingKind.HEALTH_SYNC,
+                                    label = if (isOnline) {
+                                        "Checking your cup clip..."
+                                    } else {
+                                        "Running on-device cup vision check..."
+                                    },
+                                    subtitle = "Making sure your glass is clear and verified",
+                                    compact = true
+                                )
                             }
                             is WaterVideoVerificationState.Verified -> {
                                 Surface(
@@ -491,16 +520,27 @@ fun WaterCheckInScreen(
                                         modifier = Modifier.padding(14.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Text(
-                                            text = if (videoVerificationState.usedOfflineVision) {
-                                                "✅ Full Glass Verified (On-Device Offline Vision ✈️)"
-                                            } else {
-                                                "✅ Full Glass Verified!"
-                                            },
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = LucideIcons.CircleCheck,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Text(
+                                                text = if (videoVerificationState.usedOfflineVision) {
+                                                    "Full Glass Verified (On-Device Cup Vision)"
+                                                } else {
+                                                    "Full Glass Verified by AI"
+                                                },
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
                                         Text(
                                             text = videoVerificationState.feedback,
                                             style = MaterialTheme.typography.bodyMedium,
@@ -511,22 +551,37 @@ fun WaterCheckInScreen(
                                             color = MaterialTheme.colorScheme.surface,
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Text(
-                                                text = "🔑 Your Tree Buddy Passcode: ${videoVerificationState.earnedPasscode}",
-                                                style = MaterialTheme.typography.titleLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                textAlign = TextAlign.Center,
+                                            Row(
                                                 modifier = Modifier
-                                                    .padding(12.dp)
-                                                    .testTag("earned_water_passcode_text")
-                                            )
+                                                    .fillMaxWidth()
+                                                    .padding(12.dp),
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = LucideIcons.Key,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(
+                                                    text = "Tree Buddy Passcode: ${videoVerificationState.earnedPasscode}",
+                                                    style = MaterialTheme.typography.titleLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    textAlign = TextAlign.Center,
+                                                    modifier = Modifier.testTag("earned_water_passcode_text")
+                                                )
+                                            }
                                         }
                                         Button(
                                             onClick = onOpenPasscodeGate,
                                             modifier = Modifier.fillMaxWidth().height(48.dp)
                                         ) {
-                                            Text("Enter Passcode in Tree Buddy 🌱")
+                                            Icon(LucideIcons.TreePine, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Enter Passcode in Tree Buddy")
                                         }
                                     }
                                 }
@@ -542,19 +597,22 @@ fun WaterCheckInScreen(
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Text(
-                                            text = "Almost there! Let's check your glass 💧",
+                                            text = "Almost there! Let's re-check your glass",
                                             style = MaterialTheme.typography.titleMedium
                                         )
                                         Text(
-                                            text = "• Full glass at start: ${if (videoVerificationState.startedFull) "Yes ✅" else "Show a fuller glass 🥛"}\n" +
-                                                "• Finished until empty: ${if (videoVerificationState.finishedEmpty) "Yes ✅" else "Finish the water inside 💧"}",
+                                            text = "• Full glass at start: ${if (videoVerificationState.startedFull) "Yes" else "Show a fuller glass"}\n" +
+                                                "• Finished until empty: ${if (videoVerificationState.finishedEmpty) "Yes" else "Finish the water inside"}",
                                             style = MaterialTheme.typography.labelLarge
                                         )
                                         Text(
                                             text = videoVerificationState.feedback,
                                             style = MaterialTheme.typography.bodyMedium
                                         )
-                                        OutlinedButton(onClick = onResetVideoVerification) {
+                                        OutlinedButton(
+                                            onClick = onResetVideoVerification,
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
                                             Text("Try Another Clip")
                                         }
                                     }
@@ -577,7 +635,7 @@ fun WaterCheckInScreen(
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Text(
-                                                text = "Oops! We already saw this water clip 💧🌱",
+                                                text = "We already saw this water clip",
                                                 style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.Bold
                                             )
@@ -597,9 +655,9 @@ fun WaterCheckInScreen(
                                                     .height(48.dp)
                                                     .testTag("retry_fresh_water_video_button")
                                             ) {
-                                                Icon(Icons.Rounded.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Icon(LucideIcons.Video, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(6.dp))
-                                                Text("Record Fresh Glass 🎥")
+                                                Text("Record Fresh Glass")
                                             }
                                         }
                                     }
@@ -620,7 +678,10 @@ fun WaterCheckInScreen(
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onErrorContainer
                                         )
-                                        OutlinedButton(onClick = onResetVideoVerification) {
+                                        OutlinedButton(
+                                            onClick = onResetVideoVerification,
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
                                             Text("Dismiss")
                                         }
                                     }
@@ -638,21 +699,33 @@ fun WaterCheckInScreen(
                                 .height(54.dp)
                                 .testTag("record_water_video_button")
                         ) {
-                            Icon(Icons.Rounded.Videocam, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Icon(LucideIcons.Video, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Record Live Water Clip 🎥", style = MaterialTheme.typography.titleSmall)
+                            Text("Record Live Water Clip", style = MaterialTheme.typography.titleSmall)
                         }
-                        Text(
-                            text = "Live camera only • Repeat clips are blocked automatically 🛡️",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = LucideIcons.ShieldCheck,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Live camera only • Repeat clips are blocked automatically",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
 
-                if (capturedFilePath != null) {
+                capturedFilePath?.let { photoPath ->
                     Card(
                         shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -663,7 +736,7 @@ fun WaterCheckInScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             AsyncImage(
-                                model = File(capturedFilePath!!),
+                                model = File(photoPath),
                                 contentDescription = "Captured water cup photo",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
@@ -671,21 +744,34 @@ fun WaterCheckInScreen(
                                     .height(160.dp)
                                     .clip(RoundedCornerShape(16.dp))
                             )
-                            Text(
-                                text = "Cup photo saved privately on this phone 🔒",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = LucideIcons.Lock,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Cup photo saved privately on this device",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                             if (videoVerificationState !is WaterVideoVerificationState.Verified) {
                                 FilledTonalButton(
-                                    onClick = { onVerifyCupPhotoOffline(capturedFilePath!!) },
+                                    onClick = { onVerifyCupPhotoOffline(photoPath) },
                                     enabled = videoVerificationState !is WaterVideoVerificationState.Analyzing,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(48.dp)
                                         .testTag("verify_cup_photo_offline_button")
                                 ) {
-                                    Text("Quick Offline Cup Check & Unlock Passcode 📷✈️")
+                                    Icon(LucideIcons.Camera, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Re-Run Cup Vision Verification")
                                 }
                             }
                         }
@@ -705,22 +791,22 @@ fun WaterCheckInScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(LucideIcons.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
                             Text("Privacy & Safety Promise", style = MaterialTheme.typography.titleMedium)
                         }
                         Text(
                             text = "• Live camera only: point the camera at your cup or glass when drinking—keep clips short (under 15s).\n" +
                                 "• Water clips are deleted automatically right after checking—only an anonymous clip fingerprint stays on this device so the same clip isn't reused.\n" +
-                                "• Optional cup photos stay inside private device storage only.",
+                                "• Cup photos stay inside private device storage only.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
-                if (!permissionMessage.isNullOrBlank()) {
+                permissionMessage?.takeIf { it.isNotBlank() }?.let { permMsg ->
                     Text(
-                        text = permissionMessage!!,
+                        text = permMsg,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
                         textAlign = TextAlign.Center
@@ -747,39 +833,58 @@ fun WaterCheckInScreen(
                         .height(52.dp)
                         .testTag("take_cup_photo_button")
                 ) {
-                    Icon(Icons.Rounded.CameraAlt, contentDescription = null)
+                    Icon(LucideIcons.Camera, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
                         if (capturedFilePath == null) {
-                            if (requireCupPhoto) "Take Cup Photo (or Video Above)" else "Optional: Take Cup Photo 📷"
+                            "Snap Cup Photo for AI Vision Check"
                         } else {
-                            "Retake Cup Photo 📷"
+                            "Retake Cup Photo"
                         }
                     )
                 }
 
-                Button(
-                    onClick = onCompleteCheckIn,
-                    enabled = canMarkDone,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                        .testTag("mark_water_done_button")
-                ) {
-                    Icon(Icons.Rounded.CheckCircle, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (videoVerified) "Finish & Return 💧✅" else "Mark Water Break Done ✅",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
-
-                if (!canMarkDone) {
-                    Text(
-                        text = "Guardian mode requires a quick cup photo or full-glass video check-in above.",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                if (videoVerified) {
+                    Button(
+                        onClick = onCompleteCheckIn,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .testTag("mark_water_done_button")
+                    ) {
+                        Icon(LucideIcons.Check, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Complete Verified Water Break",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("water_verification_required_notice")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = LucideIcons.ShieldCheck,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Water breaks unlock once AI verifies your live glass clip or cup photo above.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
                 }
 
                 OutlinedButton(

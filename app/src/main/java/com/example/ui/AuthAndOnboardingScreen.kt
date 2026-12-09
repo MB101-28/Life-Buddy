@@ -29,10 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Shield
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -136,7 +133,7 @@ fun SimpleLaunchSplash(
                 )
             }
             Text(
-                text = "LifeBuddy 🌿💧",
+                text = "LifeBuddy",
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
@@ -146,6 +143,11 @@ fun SimpleLaunchSplash(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
+            )
+            WellnessShimmerProgressBar(
+                progress = null,
+                height = 8.dp,
+                modifier = Modifier.widthIn(max = 220.dp)
             )
         }
     }
@@ -206,7 +208,7 @@ fun AuthScreen(
                 }
 
                 Text(
-                    text = "Welcome to LifeBuddy 🌿",
+                    text = "Welcome to LifeBuddy",
                     style = MaterialTheme.typography.displaySmall,
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center
@@ -229,9 +231,9 @@ fun AuthScreen(
                         modifier = Modifier.padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        FeatureHighlightRow("💧", "Hydration & Alarms", "Reliable on-device reminders that work even offline.")
-                        FeatureHighlightRow("⏳", "5h Screen Balance", "Reset screen time with a 10-minute healthy activity check.")
-                        FeatureHighlightRow("🐾", "Custom Mascot + Sync", "Start as Guest right away or sign in with Google to sync.")
+                        FeatureHighlightRow(LucideIcons.Droplet, "Hydration & Alarms", "Reliable on-device reminders that work even offline.")
+                        FeatureHighlightRow(LucideIcons.Clock, "5h Screen Balance", "Reset screen time with a 10-minute healthy activity check.")
+                        FeatureHighlightRow(LucideIcons.User, "Custom Mascot + Sync", "Start as Guest right away or sign in with Google to sync.")
                     }
                 }
 
@@ -244,7 +246,7 @@ fun AuthScreen(
                             .testTag("auth_offline_banner")
                     ) {
                         Text(
-                            text = "✈️ You're offline! Tap Continue as Guest below to run alarms, routines, your custom mascot, and On-Device Cup Vision without internet.",
+                            text = "Offline mode active: tap Continue as Guest below to run alarms, routines, your custom mascot, and On-Device Cup Vision anytime.",
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(14.dp)
                         )
@@ -274,7 +276,7 @@ fun AuthScreen(
                         .testTag("continue_as_guest_button")
                 ) {
                     Text(
-                        text = "Continue as Guest (No Sign-In) 🌱",
+                        text = "Continue as Guest (No Sign-In)",
                         style = MaterialTheme.typography.titleMedium
                     )
                 }
@@ -299,7 +301,11 @@ fun AuthScreen(
 }
 
 @Composable
-private fun FeatureHighlightRow(emoji: String, title: String, subtitle: String) {
+private fun FeatureHighlightRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String
+) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -310,7 +316,12 @@ private fun FeatureHighlightRow(emoji: String, title: String, subtitle: String) 
             modifier = Modifier.size(40.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Text(text = emoji, style = MaterialTheme.typography.titleMedium)
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
         Column {
@@ -353,12 +364,12 @@ fun PermissionOnboardingBanner(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Shield,
+                    imageVector = LucideIcons.Shield,
                     contentDescription = "Permissions notice",
                     tint = MaterialTheme.colorScheme.onTertiaryContainer
                 )
                 Text(
-                    text = "Keep Reminders Reliable 🔔",
+                    text = "Keep Reminders Reliable",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onTertiaryContainer
                 )
@@ -382,7 +393,7 @@ fun PermissionOnboardingBanner(
                             .weight(1f)
                             .testTag("grant_notifications_button")
                     ) {
-                        Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(LucideIcons.Bell, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(6.dp))
                         Text("Allow Alerts")
                     }
@@ -402,7 +413,7 @@ fun PermissionOnboardingBanner(
                             .weight(1f)
                             .testTag("grant_exact_alarm_button")
                     ) {
-                        Icon(Icons.Rounded.Alarm, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(LucideIcons.AlarmClock, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(6.dp))
                         Text("Exact Alarms")
                     }

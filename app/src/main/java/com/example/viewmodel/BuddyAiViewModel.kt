@@ -30,8 +30,11 @@ import com.example.data.ConnectivityTier
 import com.example.data.LocalPreferencesStore
 import com.example.data.NetworkMonitor
 import com.example.data.StorybookStorageAndPdf
+import com.example.performance.BitmapMemoryHelper
+import com.example.performance.PerformanceRuntime
 import com.example.model.AiGenerated3dProp
 import com.example.model.AiSculptedPartSpec
+import com.example.model.BuddyVoicePersona
 import com.example.model.GeneratedStorybook
 import com.example.model.MAX_DAILY_SCREEN_TIME_MINUTES
 import com.example.model.Mascot3dMaterialFinish
@@ -293,12 +296,7 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
     protected fun isCloudAiAllowed(): Boolean = connectivityStatus.value.isCloudAiAllowed
 
     protected fun cloudAiBlockedMessage(featureName: String): String =
-        when (connectivityStatus.value.tier) {
-            ConnectivityTier.CELLULAR_DATA ->
-                "📶 Connect to Wi-Fi to use $featureName (mobile data AI is paused by Guardian Mode)!"
-            else ->
-                "✈️ You're offline! Connect to Wi-Fi to use $featureName."
-        }
+        "An active internet connection is needed right now for $featureName. Please check your connection and try again."
 
     private var cachedWaterCount: Int = 0
     private var cachedMovementCount: Int = 0
@@ -334,7 +332,13 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
     private var artworkJob: Job? = null
     private var audioTxJob: Job? = null
     private var sculpt3dJob: Job? = null
-    private var sculpt3dJob: Job? = null
+
+    private val _selectedVoicePersona = MutableStateFlow(BuddyVoicePersona.SUNNY_STORYTELLER)
+    val selectedVoicePersona: StateFlow<BuddyVoicePersona> = _selectedVoicePersona.asStateFlow()
+
+    fun setSelectedVoicePersona(persona: BuddyVoicePersona) {
+        _selectedVoicePersona.value = persona
+    }
 
     private val model by lazy {
         Firebase.ai.generativeModel(
@@ -470,65 +474,6 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
         create3dSculptModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
     }
 
-    private val ai3dSculptSchema = Schema.obj(
-        properties = mapOf(
-            "title" to Schema.string(description = "Short friendly 2-4 word name for the 3D prop, e.g. Glow Mushroom"),
-            "parts" to Schema.array(
-                items = Schema.obj(
-                    properties = mapOf(
-                        "primitive" to Schema.enumeration(
-                            values = listOf("SPHERE", "BOX", "CYLINDER", "CONE", "TORUS", "CAPSULE", "DISC"),
-                            description = "3D primitive shape"
-                        ),
-                        "tx" to Schema.double(description = "Local X offset in [-0.75, 0.75]"),
-                        "ty" to Schema.double(description = "Local Y offset in [0.05, 1.45]"),
-                        "tz" to Schema.double(description = "Local Z offset in [-0.75, 0.75]"),
-                        "sx" to Schema.double(description = "X scale in [0.08, 1.1]"),
-                        "sy" to Schema.double(description = "Y scale in [0.08, 1.1]"),
-                        "sz" to Schema.double(description = "Z scale in [0.08, 1.1]"),
-                        "rx" to Schema.double(description = "X rotation degrees in [-90, 90]", nullable = false),
-                        "ry" to Schema.double(description = "Y rotation degrees in [-180, 180]", nullable = false),
-                        "rz" to Schema.double(description = "Z rotation degrees in [-90, 90]", nullable = false),
-                        "colorHex" to Schema.string(description = "6-digit hex RGB color like #FF9838"),
-                        "emissive" to Schema.double(description = "Glow intensity in [0.0, 0.9]", nullable = false)
-                    ),
-                    optionalProperties = listOf("rx", "ry", "rz", "emissive")
-                ),
-                description = "4 to 12 geometric primitives stacked cohesively around (0,0,0) resting on y=0"
-            )
-        )
-    )
-
-    private fun create3dSculptModel(modelName: String, level: ThinkingLevel): GenerativeModel =
-        Firebase.ai.generativeModel(
-            modelName = modelName,
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = ai3dSculptSchema
-                maxOutputTokens = 4096
-                temperature = 0.7f
-                thinkingConfig = thinkingConfig {
-                    thinkingLevel = level
-                }
-            },
-            systemInstruction = content {
-                text(
-                    "You are a stylized 3D toy sculptor for a kid-safe wellness app. " +
-                        "Compose charming, recognizable composite 3D props out of 4 to 12 OpenGL primitives " +
-                        "(SPHERE, BOX, CYLINDER, CONE, TORUS, CAPSULE, DISC). " +
-                        "Anchor the bottom part cleanly near ty=0.10..0.35 and build upwards up to ty=1.45."
-                )
-            }
-        )
-
-    private val primary3dSculptModel by lazy {
-        create3dSculptModel("gemini-4-hydrogen", ThinkingLevel.LOW)
-    }
-
-    private val fallback3dSculptModel by lazy {
-        create3dSculptModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
-    }
-
     private val storybookOutlineSchema = Schema.obj(
         properties = mapOf(
             "title" to Schema.string(description = "A cheerful, cozy storybook title for ages 6-11."),
@@ -551,7 +496,11 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = storybookOutlineSchema
+                maxOutputTokens = 8192
                 temperature = 0.85f
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
             },
             systemInstruction = content {
                 text(
@@ -565,22 +514,21 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
     }
 
     @OptIn(PublicPreviewAPI::class)
-    private val liveVoiceModel by lazy {
+    private fun createLiveVoiceModel(persona: BuddyVoicePersona) =
         Firebase.ai.liveModel(
             modelName = "gemini-3.8-live",
             generationConfig = liveGenerationConfig {
                 responseModality = ResponseModality.AUDIO
-                speechConfig = SpeechConfig(voice = Voice("AOEDE"))
+                speechConfig = SpeechConfig(voice = Voice(persona.geminiLiveVoiceName))
             },
             systemInstruction = content {
                 text(
-                    "You are LifeBuddy, a cheerful, gentle, kid-safe voice wellness buddy for children ages 6 to 12. " +
+                    "You are LifeBuddy (${persona.title}), a cheerful, gentle, kid-safe voice wellness buddy for children ages 6 to 12. " +
                         "Speak warmly in short, natural 1-2 sentence replies about hydration, fun stretches, outdoor play, and calming bedtime habits. " +
                         "Never mention calories, weight, dieting, or body image. Never give medical advice or ask for personal info."
                 )
             }
         )
-    }
 
     private val mascotImageModel by lazy {
         Firebase.ai.generativeModel(
@@ -821,10 +769,11 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
 
         liveVoiceJob?.cancel()
         _liveVoiceState.value = LiveVoiceState.Connecting
+        val activePersona = _selectedVoicePersona.value
         liveVoiceJob = viewModelScope.launch {
             try {
                 val session = withTimeout(20_000L) {
-                    liveVoiceModel.connect()
+                    createLiveVoiceModel(activePersona).connect()
                 }
                 activeLiveSession = session
                 _liveVoiceState.value = LiveVoiceState.Active(
@@ -900,9 +849,10 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
         var initializedTts: TextToSpeech? = null
         initializedTts = TextToSpeech(appContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
+                val persona = _selectedVoicePersona.value
                 initializedTts?.language = java.util.Locale.getDefault()
-                initializedTts?.setPitch(1.06f)
-                initializedTts?.setSpeechRate(0.98f)
+                initializedTts?.setPitch(persona.ttsPitch)
+                initializedTts?.setSpeechRate(persona.ttsRate)
                 offlineTtsReady = true
             }
             onReady()
@@ -935,6 +885,9 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         })
+        val persona = _selectedVoicePersona.value
+        tts.setPitch(persona.ttsPitch)
+        tts.setSpeechRate(persona.ttsRate)
         tts.speak(cleanSpeech, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
     }
 
@@ -1191,24 +1144,14 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun decodeAndScaleUriBitmap(uri: Uri, maxDim: Int): Bitmap? {
+        val cappedDim = minOf(maxDim, PerformanceRuntime.currentProfile.maxDecodeImageDimPx)
         return try {
-            val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val source = ImageDecoder.createSource(appContext.contentResolver, uri)
-                ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
-                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                    decoder.isMutableRequired = true
-                }
-            } else {
-                appContext.contentResolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream)
-                }
-            } ?: return null
-
-            val scaled = scaleBitmapToMaxDim(raw, maxDim)
-            if (scaled !== raw && !raw.isRecycled) {
-                raw.recycle()
-            }
-            scaled
+            BitmapMemoryHelper.decodeSampledBitmapFromUri(
+                context = appContext,
+                uri = uri,
+                maxDimPx = cappedDim,
+                preferRgb565 = false
+            )
         } catch (e: Exception) {
             Log.e(TAG, "Failed to decode picked mascot image", e)
             null
@@ -1242,9 +1185,11 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
             )
             return
         }
-        if (videoBytes.size > MAX_VIDEO_BYTES) {
+        val maxBytes = PerformanceRuntime.currentProfile.maxVideoUploadBytes
+        if (videoBytes.size > maxBytes) {
+            val maxMb = maxBytes / (1024 * 1024)
             _waterVerificationState.value = WaterVideoVerificationState.Error(
-                "That video clip is larger than 18 MB. Try recording a shorter 5–12 second clip showing your glass."
+                "That video clip is larger than ${maxMb} MB. Try recording a shorter 5–12 second clip showing your glass."
             )
             return
         }
@@ -1259,79 +1204,152 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                     panelLabels = listOf("1 START", "2 MID", "3 DRINK", "4 END")
                 )
             }
-            val clipHistory = localStore.getWaterClipFingerprints()
-            val duplicateMatch = WaterVideoFingerprintEngine.findDuplicateClip(
-                candidate = bundle.fingerprint,
-                history = clipHistory
+            verifyWaterFromBundle(
+                bundle = bundle,
+                childName = childName,
+                fallbackInlineBytes = if (bundle.storyboardBitmap == null && videoBytes.size <= MAX_INLINE_VIDEO_FALLBACK_BYTES) videoBytes else null,
+                mimeType = mimeType,
+                onVerifiedPasscodeIssue = onVerifiedPasscodeIssue
             )
-            if (duplicateMatch.isDuplicate) {
-                runCatching { bundle.storyboardBitmap?.recycle() }
-                _waterVerificationState.value = WaterVideoVerificationState.DuplicateClip(
-                    matchType = duplicateMatch.matchType,
-                    message = friendlyDuplicateMessage(duplicateMatch.matchType)
-                )
-                return@launch
-            }
+        }
+    }
 
-            if (!isCloudAiAllowed()) {
-                runCatching { bundle.storyboardBitmap?.recycle() }
-                runOfflineCupFromBundle(bundle, onVerifiedPasscodeIssue)
-                return@launch
-            }
+    fun verifyWaterDrinkingVideoFromFile(
+        filePath: String,
+        mimeType: String = "video/mp4",
+        childName: String,
+        onVerifiedPasscodeIssue: suspend () -> String
+    ) {
+        if (_waterVerificationState.value is WaterVideoVerificationState.Analyzing) return
+        val file = File(filePath)
+        if (!file.exists() || file.length() <= 0L) {
+            runCatching { file.delete() }
+            _waterVerificationState.value = WaterVideoVerificationState.Error(
+                "Could not read the recorded video clip. Please try recording again."
+            )
+            return
+        }
+        val maxBytes = PerformanceRuntime.currentProfile.maxVideoUploadBytes
+        if (file.length() > maxBytes.toLong()) {
+            runCatching { file.delete() }
+            val maxMb = maxBytes / (1024 * 1024)
+            _waterVerificationState.value = WaterVideoVerificationState.Error(
+                "That video clip is larger than ${maxMb} MB. Try recording a shorter 5–12 second clip showing your glass."
+            )
+            return
+        }
 
-            try {
-                val storyboard = bundle.storyboardBitmap
-                val prompt = "Child's first name is $childName. Inspect this 4-panel hydration clip ('1 START', '2 MID', '3 DRINK', '4 END') " +
-                    "from start to finish: Verify whether it begins with a full glass of water and the person drinks until the water is finished and the cup is empty."
-                val response = withTimeout(30_000L) {
-                    waterVerifierModel.generateContent(
-                        content {
-                            if (storyboard != null) {
-                                image(storyboard)
-                            } else {
-                                inlineData(videoBytes, mimeType)
-                            }
-                            text(prompt)
+        _waterVerificationState.value = WaterVideoVerificationState.Analyzing
+        viewModelScope.launch {
+            var fallbackBytes: ByteArray? = null
+            val bundle = withContext(Dispatchers.IO) {
+                try {
+                    val extracted = WaterVideoFingerprintEngine.extractFastCheckBundleFromFile(
+                        context = appContext,
+                        filePath = filePath,
+                        deleteAfterExtract = false,
+                        buildStoryboard = true,
+                        panelLabels = listOf("1 START", "2 MID", "3 DRINK", "4 END")
+                    )
+                    if (extracted.storyboardBitmap == null && file.length() <= MAX_INLINE_VIDEO_FALLBACK_BYTES.toLong()) {
+                        fallbackBytes = file.inputStream().use {
+                            BitmapMemoryHelper.readStreamBounded(it, MAX_INLINE_VIDEO_FALLBACK_BYTES)
                         }
-                    )
+                    }
+                    extracted
+                } finally {
+                    runCatching { file.delete() }
                 }
-                val jsonText = response.text ?: throw IllegalStateException("Empty verification response.")
-                val parsed = parseWaterVerificationJson(jsonText)
+            }
+            verifyWaterFromBundle(
+                bundle = bundle,
+                childName = childName,
+                fallbackInlineBytes = fallbackBytes,
+                mimeType = mimeType,
+                onVerifiedPasscodeIssue = onVerifiedPasscodeIssue
+            )
+        }
+    }
 
-                if (parsed.verifiedFullGlass) {
-                    localStore.saveVerifiedWaterClipFingerprint(bundle.fingerprint)
-                    val code = onVerifiedPasscodeIssue()
-                    _waterVerificationState.value = WaterVideoVerificationState.Verified(
-                        startedFull = parsed.startedWithFullGlass,
-                        finishedEmpty = parsed.finishedUntilEmpty,
-                        feedback = parsed.feedback,
-                        earnedPasscode = code,
-                        usedOfflineVision = false
-                    )
-                } else {
-                    _waterVerificationState.value = WaterVideoVerificationState.NeedsRetry(
-                        startedFull = parsed.startedWithFullGlass,
-                        finishedEmpty = parsed.finishedUntilEmpty,
-                        feedback = parsed.feedback,
-                        usedOfflineVision = false
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (e is TimeoutCancellationException || OfflineBuddyIntelligence.isNetworkException(e)) {
-                    Log.w(TAG, "Cloud cup verification unavailable, using single-pass On-Device Offline Vision", e)
-                    runOfflineCupFromBundle(bundle, onVerifiedPasscodeIssue)
-                } else {
-                    Log.e(TAG, "Water video verification failed", e)
-                    _waterVerificationState.value = WaterVideoVerificationState.Error(
-                        e.localizedMessage ?: "Unable to verify video right now."
-                    )
-                }
-            } finally {
-                runCatching {
-                    bundle.storyboardBitmap?.let { if (!it.isRecycled) it.recycle() }
-                }
+    private suspend fun verifyWaterFromBundle(
+        bundle: FastVideoCheckBundle,
+        childName: String,
+        fallbackInlineBytes: ByteArray?,
+        mimeType: String,
+        onVerifiedPasscodeIssue: suspend () -> String
+    ) {
+        val clipHistory = localStore.getWaterClipFingerprints()
+        val duplicateMatch = WaterVideoFingerprintEngine.findDuplicateClip(
+            candidate = bundle.fingerprint,
+            history = clipHistory
+        )
+        if (duplicateMatch.isDuplicate) {
+            runCatching { bundle.storyboardBitmap?.recycle() }
+            _waterVerificationState.value = WaterVideoVerificationState.DuplicateClip(
+                matchType = duplicateMatch.matchType,
+                message = friendlyDuplicateMessage(duplicateMatch.matchType)
+            )
+            return
+        }
+
+        if (!isCloudAiAllowed() || (bundle.storyboardBitmap == null && fallbackInlineBytes == null)) {
+            runCatching { bundle.storyboardBitmap?.recycle() }
+            runOfflineCupFromBundle(bundle, onVerifiedPasscodeIssue)
+            return
+        }
+
+        try {
+            val storyboard = bundle.storyboardBitmap
+            val prompt = "Child's first name is $childName. Inspect this 4-panel hydration clip ('1 START', '2 MID', '3 DRINK', '4 END') " +
+                "from start to finish: Verify whether it begins with a full glass of water and the person drinks until the water is finished and the cup is empty."
+            val response = withTimeout(30_000L) {
+                waterVerifierModel.generateContent(
+                    content {
+                        if (storyboard != null) {
+                            image(storyboard)
+                        } else if (fallbackInlineBytes != null) {
+                            inlineData(fallbackInlineBytes, mimeType)
+                        }
+                        text(prompt)
+                    }
+                )
+            }
+            val jsonText = response.text ?: throw IllegalStateException("Empty verification response.")
+            val parsed = parseWaterVerificationJson(jsonText)
+
+            if (parsed.verifiedFullGlass) {
+                localStore.saveVerifiedWaterClipFingerprint(bundle.fingerprint)
+                val code = onVerifiedPasscodeIssue()
+                _waterVerificationState.value = WaterVideoVerificationState.Verified(
+                    startedFull = parsed.startedWithFullGlass,
+                    finishedEmpty = parsed.finishedUntilEmpty,
+                    feedback = parsed.feedback,
+                    earnedPasscode = code,
+                    usedOfflineVision = false
+                )
+            } else {
+                _waterVerificationState.value = WaterVideoVerificationState.NeedsRetry(
+                    startedFull = parsed.startedWithFullGlass,
+                    finishedEmpty = parsed.finishedUntilEmpty,
+                    feedback = parsed.feedback,
+                    usedOfflineVision = false
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e is TimeoutCancellationException || OfflineBuddyIntelligence.isNetworkException(e)) {
+                Log.w(TAG, "Cloud cup verification unavailable, using single-pass On-Device Offline Vision", e)
+                runOfflineCupFromBundle(bundle, onVerifiedPasscodeIssue)
+            } else {
+                Log.e(TAG, "Water video verification failed", e)
+                _waterVerificationState.value = WaterVideoVerificationState.Error(
+                    e.localizedMessage ?: "Unable to verify video right now."
+                )
+            }
+        } finally {
+            runCatching {
+                bundle.storyboardBitmap?.let { if (!it.isRecycled) it.recycle() }
             }
         }
     }
@@ -1387,7 +1405,12 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
             }
 
             val result = withContext(Dispatchers.IO) {
-                val bmp = BitmapFactory.decodeFile(filePath)
+                val perf = PerformanceRuntime.currentProfile
+                val bmp = BitmapMemoryHelper.decodeSampledBitmapFromFile(
+                    filePath = filePath,
+                    maxDimPx = perf.maxDecodeImageDimPx,
+                    preferRgb565 = perf.preferRgb565
+                )
                 if (bmp == null) {
                     null
                 } else {
@@ -1440,9 +1463,11 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
             )
             return
         }
-        if (videoBytes.size > MAX_VIDEO_BYTES) {
+        val maxBytes = PerformanceRuntime.currentProfile.maxVideoUploadBytes
+        if (videoBytes.size > maxBytes) {
+            val maxMb = maxBytes / (1024 * 1024)
             _activityVerificationState.value = ActivityVideoVerificationState.Error(
-                "Clip is larger than 18 MB. Record a quick 5–15 second check-in clip for your 10-minute activity!"
+                "Clip is larger than ${maxMb} MB. Record a quick 5–15 second check-in clip for your 10-minute activity!"
             )
             return
         }
@@ -1457,79 +1482,198 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                     panelLabels = listOf("1 START", "2 MID", "3 ACTIVE", "4 END")
                 )
             }
-            val activityHistory = localStore.getActivityClipFingerprints()
-            val duplicateMatch = WaterVideoFingerprintEngine.findDuplicateClip(
-                candidate = bundle.fingerprint,
-                history = activityHistory
+            verifyActivityFromBundle(
+                bundle = bundle,
+                activity = activity,
+                childName = childName,
+                fallbackInlineBytes = if (bundle.storyboardBitmap == null && videoBytes.size <= MAX_INLINE_VIDEO_FALLBACK_BYTES) videoBytes else null,
+                mimeType = mimeType
             )
-            if (duplicateMatch.isDuplicate) {
-                runCatching { bundle.storyboardBitmap?.recycle() }
-                _activityVerificationState.value = ActivityVideoVerificationState.DuplicateClip(
-                    matchType = duplicateMatch.matchType,
-                    message = friendlyDuplicateActivityMessage(duplicateMatch.matchType)
-                )
-                return@launch
-            }
+        }
+    }
 
-            if (!isCloudAiAllowed()) {
-                runCatching { bundle.storyboardBitmap?.recycle() }
-                runOfflineActivityFromBundle(bundle, activity)
-                return@launch
-            }
-            try {
-                val storyboard = bundle.storyboardBitmap
-                val prompt = "Child's first name is $childName. Chosen healthy activity: ${activity.title} (${activity.promptHint}). " +
-                    "Inspect this 4-panel storyboard ('1 START', '2 MID', '3 ACTIVE', '4 END') and verify whether it shows them genuinely doing this activity during their 10-minute break."
-                val response = withTimeout(30_000L) {
-                    activityVerifierModel.generateContent(
-                        content {
-                            if (storyboard != null) {
-                                image(storyboard)
-                            } else {
-                                inlineData(videoBytes, mimeType)
-                            }
-                            text(prompt)
+    fun verifyActivityVideoFromFile(
+        filePath: String,
+        mimeType: String = "video/mp4",
+        activity: ScreenResetActivity,
+        childName: String
+    ) {
+        if (_activityVerificationState.value is ActivityVideoVerificationState.Analyzing) return
+        val file = File(filePath)
+        if (!file.exists() || file.length() <= 0L) {
+            runCatching { file.delete() }
+            _activityVerificationState.value = ActivityVideoVerificationState.Error(
+                "Could not read the activity video clip. Please try recording again."
+            )
+            return
+        }
+        val maxBytes = PerformanceRuntime.currentProfile.maxVideoUploadBytes
+        if (file.length() > maxBytes.toLong()) {
+            runCatching { file.delete() }
+            val maxMb = maxBytes / (1024 * 1024)
+            _activityVerificationState.value = ActivityVideoVerificationState.Error(
+                "Clip is larger than ${maxMb} MB. Record a quick 5–15 second check-in clip for your 10-minute activity!"
+            )
+            return
+        }
+
+        _activityVerificationState.value = ActivityVideoVerificationState.Analyzing
+        viewModelScope.launch {
+            var fallbackBytes: ByteArray? = null
+            val bundle = withContext(Dispatchers.IO) {
+                try {
+                    val extracted = WaterVideoFingerprintEngine.extractFastCheckBundleFromFile(
+                        context = appContext,
+                        filePath = filePath,
+                        deleteAfterExtract = false,
+                        buildStoryboard = true,
+                        panelLabels = listOf("1 START", "2 MID", "3 ACTIVE", "4 END")
+                    )
+                    if (extracted.storyboardBitmap == null && file.length() <= MAX_INLINE_VIDEO_FALLBACK_BYTES.toLong()) {
+                        fallbackBytes = file.inputStream().use {
+                            BitmapMemoryHelper.readStreamBounded(it, MAX_INLINE_VIDEO_FALLBACK_BYTES)
                         }
-                    )
+                    }
+                    extracted
+                } finally {
+                    runCatching { file.delete() }
                 }
-                val jsonText = response.text ?: throw IllegalStateException("Empty activity check response.")
-                val json = JSONObject(jsonText)
-                val parsed = evaluateActivityVerification(
-                    activityDetected = json.optBoolean("activityDetected", false),
-                    matchesActivity = json.optBoolean("matchesChosenActivity", false),
-                    modelVerifiedFlag = json.optBoolean("verifiedActivity", false),
-                    rawFeedback = json.optString("encouragingFeedback")
+            }
+            verifyActivityFromBundle(
+                bundle = bundle,
+                activity = activity,
+                childName = childName,
+                fallbackInlineBytes = fallbackBytes,
+                mimeType = mimeType
+            )
+        }
+    }
+
+    fun verifyActivityVideoFromUri(
+        videoUri: Uri,
+        mimeType: String = "video/mp4",
+        activity: ScreenResetActivity,
+        childName: String
+    ) {
+        if (_activityVerificationState.value is ActivityVideoVerificationState.Analyzing) return
+        val maxBytes = PerformanceRuntime.currentProfile.maxVideoUploadBytes
+        val uriSize = runCatching {
+            appContext.contentResolver.openAssetFileDescriptor(videoUri, "r")?.use { it.length } ?: -1L
+        }.getOrDefault(-1L)
+        if (uriSize > maxBytes.toLong()) {
+            val maxMb = maxBytes / (1024 * 1024)
+            _activityVerificationState.value = ActivityVideoVerificationState.Error(
+                "Clip is larger than ${maxMb} MB. Pick a short 5–15 second check-in clip for your 10-minute activity!"
+            )
+            return
+        }
+
+        _activityVerificationState.value = ActivityVideoVerificationState.Analyzing
+        viewModelScope.launch {
+            var fallbackBytes: ByteArray? = null
+            val bundle = withContext(Dispatchers.IO) {
+                val extracted = WaterVideoFingerprintEngine.extractFastCheckBundleFromUri(
+                    context = appContext,
+                    uri = videoUri,
+                    buildStoryboard = true,
+                    panelLabels = listOf("1 START", "2 MID", "3 ACTIVE", "4 END")
                 )
-                if (parsed.verifiedActivity) {
-                    localStore.saveVerifiedActivityClipFingerprint(bundle.fingerprint)
-                    _activityVerificationState.value = ActivityVideoVerificationState.Verified(
-                        activity = activity,
-                        feedback = parsed.feedback,
-                        usedOfflineVision = false
-                    )
-                } else {
-                    _activityVerificationState.value = ActivityVideoVerificationState.NeedsRetry(
-                        activity = activity,
-                        feedback = parsed.feedback,
-                        usedOfflineVision = false
-                    )
+                if (extracted.storyboardBitmap == null) {
+                    fallbackBytes = appContext.contentResolver.openInputStream(videoUri)?.use {
+                        BitmapMemoryHelper.readStreamBounded(it, MAX_INLINE_VIDEO_FALLBACK_BYTES)
+                    }
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (e is TimeoutCancellationException || OfflineBuddyIntelligence.isNetworkException(e)) {
-                    Log.w(TAG, "Cloud activity check unavailable, using single-pass On-Device Offline Vision", e)
-                    runOfflineActivityFromBundle(bundle, activity)
-                } else {
-                    Log.e(TAG, "Activity verification failed", e)
-                    _activityVerificationState.value = ActivityVideoVerificationState.Error(
-                        e.localizedMessage ?: "Unable to check activity video right now."
-                    )
-                }
-            } finally {
-                runCatching {
-                    bundle.storyboardBitmap?.let { if (!it.isRecycled) it.recycle() }
-                }
+                extracted
+            }
+            verifyActivityFromBundle(
+                bundle = bundle,
+                activity = activity,
+                childName = childName,
+                fallbackInlineBytes = fallbackBytes,
+                mimeType = mimeType
+            )
+        }
+    }
+
+    private suspend fun verifyActivityFromBundle(
+        bundle: FastVideoCheckBundle,
+        activity: ScreenResetActivity,
+        childName: String,
+        fallbackInlineBytes: ByteArray?,
+        mimeType: String
+    ) {
+        val activityHistory = localStore.getActivityClipFingerprints()
+        val duplicateMatch = WaterVideoFingerprintEngine.findDuplicateClip(
+            candidate = bundle.fingerprint,
+            history = activityHistory
+        )
+        if (duplicateMatch.isDuplicate) {
+            runCatching { bundle.storyboardBitmap?.recycle() }
+            _activityVerificationState.value = ActivityVideoVerificationState.DuplicateClip(
+                matchType = duplicateMatch.matchType,
+                message = friendlyDuplicateActivityMessage(duplicateMatch.matchType)
+            )
+            return
+        }
+
+        if (!isCloudAiAllowed() || (bundle.storyboardBitmap == null && fallbackInlineBytes == null)) {
+            runCatching { bundle.storyboardBitmap?.recycle() }
+            runOfflineActivityFromBundle(bundle, activity)
+            return
+        }
+        try {
+            val storyboard = bundle.storyboardBitmap
+            val prompt = "Child's first name is $childName. Chosen healthy activity: ${activity.title} (${activity.promptHint}). " +
+                "Inspect this 4-panel storyboard ('1 START', '2 MID', '3 ACTIVE', '4 END') and verify whether it shows them genuinely doing this activity during their 10-minute break."
+            val response = withTimeout(30_000L) {
+                activityVerifierModel.generateContent(
+                    content {
+                        if (storyboard != null) {
+                            image(storyboard)
+                        } else if (fallbackInlineBytes != null) {
+                            inlineData(fallbackInlineBytes, mimeType)
+                        }
+                        text(prompt)
+                    }
+                )
+            }
+            val jsonText = response.text ?: throw IllegalStateException("Empty activity check response.")
+            val json = JSONObject(jsonText)
+            val parsed = evaluateActivityVerification(
+                activityDetected = json.optBoolean("activityDetected", false),
+                matchesActivity = json.optBoolean("matchesChosenActivity", false),
+                modelVerifiedFlag = json.optBoolean("verifiedActivity", false),
+                rawFeedback = json.optString("encouragingFeedback")
+            )
+            if (parsed.verifiedActivity) {
+                localStore.saveVerifiedActivityClipFingerprint(bundle.fingerprint)
+                _activityVerificationState.value = ActivityVideoVerificationState.Verified(
+                    activity = activity,
+                    feedback = parsed.feedback,
+                    usedOfflineVision = false
+                )
+            } else {
+                _activityVerificationState.value = ActivityVideoVerificationState.NeedsRetry(
+                    activity = activity,
+                    feedback = parsed.feedback,
+                    usedOfflineVision = false
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e is TimeoutCancellationException || OfflineBuddyIntelligence.isNetworkException(e)) {
+                Log.w(TAG, "Cloud activity check unavailable, using single-pass On-Device Offline Vision", e)
+                runOfflineActivityFromBundle(bundle, activity)
+            } else {
+                Log.e(TAG, "Activity verification failed", e)
+                _activityVerificationState.value = ActivityVideoVerificationState.Error(
+                    e.localizedMessage ?: "Unable to check activity video right now."
+                )
+            }
+        } finally {
+            runCatching {
+                bundle.storyboardBitmap?.let { if (!it.isRecycled) it.recycle() }
             }
         }
     }
@@ -1877,25 +2021,48 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
             )
             return
         }
-        val clampedPages = pageCount.coerceIn(10, 20)
+        val clampedPages = pageCount.coerceIn(10, 30)
         storybookJob?.cancel()
         _storybookGenState.value = StorybookGenState.WritingScript(clampedPages, cleanIdea)
 
         storybookJob = viewModelScope.launch {
             try {
                 val safeChild = childName.trim().ifBlank { "Buddy" }
-                val outlinePrompt = "Write an illustrated children's storybook of EXACTLY $clampedPages pages for $safeChild (age 6-11) " +
+                val firstBatchTarget = if (clampedPages > 20) (clampedPages + 1) / 2 else clampedPages
+                val outlinePrompt = "Write an illustrated children's storybook of $clampedPages pages total for $safeChild (age 6-11) " +
                     "starring their friendly ${mascot.species.title} mascot named ${mascot.name}. " +
                     "Story idea: \"$cleanIdea\". " +
-                    "Requirements: Return a sweet title and EXACTLY $clampedPages sequential pages numbered 1 through $clampedPages. " +
-                    "Each page needs 2-3 warm, imaginative story sentences and a clear visual scene prompt featuring $safeChild and ${mascot.name} with zero text inside the illustration."
+                    "Requirements: Return a sweet title and sequential pages starting from page 1 through $firstBatchTarget " +
+                    "(or all $clampedPages if concise). Each page needs 2 warm, imaginative story sentences and a vivid visual scene prompt featuring $safeChild and ${mascot.name} with zero text inside the illustration."
 
-                val response = withTimeout(60_000L) {
+                val response = withTimeout(75_000L) {
                     storybookOutlineModel.generateContent(outlinePrompt)
                 }
                 val jsonText = response.text ?: throw IllegalStateException("Storybook script returned empty text.")
-                var book = parseStorybookOutlineJson(
-                    jsonText = jsonText,
+                var parsedRaw = parseStorybookRawPages(jsonText)
+                val bookTitle = parsedRaw.first
+
+                if (parsedRaw.second.size < clampedPages) {
+                    val remainingNeeded = clampedPages - parsedRaw.second.size
+                    val nextPageNum = parsedRaw.second.size + 1
+                    val lastSnippet = parsedRaw.second.lastOrNull()?.narrationText.orEmpty()
+                    val continuationPrompt = "Continue the children's storybook titled \"$bookTitle\" starring $safeChild and ${mascot.name} " +
+                        "based on \"$cleanIdea\". Last page ended with: \"$lastSnippet\". " +
+                        "Write the remaining $remainingNeeded sequential pages numbered $nextPageNum through $clampedPages so the story finishes happily! " +
+                        "Each page needs 2 warm story sentences and a vivid illustration prompt with zero text."
+                    val contResp = withTimeout(75_000L) {
+                        storybookOutlineModel.generateContent(continuationPrompt)
+                    }
+                    val contJson = contResp.text.orEmpty()
+                    if (contJson.isNotBlank()) {
+                        val contPages = parseStorybookRawPages(contJson).second
+                        parsedRaw = bookTitle to (parsedRaw.second + contPages)
+                    }
+                }
+
+                var book = finalizeParsedStorybook(
+                    title = bookTitle,
+                    rawPages = parsedRaw.second,
                     ideaPrompt = cleanIdea,
                     targetPages = clampedPages,
                     artStyle = artStyle,
@@ -1909,7 +2076,7 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Storybook script timed out", e)
                 _storybookGenState.value = StorybookGenState.Error(
-                    "Storybook writing timed out after 60 seconds. Please try again! ⏳"
+                    "Storybook writing took a bit too long. Please try again!"
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -2112,7 +2279,7 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
             runCatching { file.delete() }
             _audioTranscribeState.value = AudioTranscribeUiState.Error(
                 target,
-                cloudAiBlockedMessage("Wi-Fi Voice Transcription")
+                cloudAiBlockedMessage("Voice Transcription")
             )
             return
         }
@@ -2120,11 +2287,21 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
         _audioTranscribeState.value = AudioTranscribeUiState.Transcribing(target)
         audioTxJob = viewModelScope.launch {
             try {
-                val audioBytes = withContext(Dispatchers.IO) { file.readBytes() }
-                if (audioBytes.size > MAX_DOC_BYTES) {
+                val maxDocBytes = PerformanceRuntime.currentProfile.maxDocUploadBytes
+                if (file.length() > maxDocBytes.toLong()) {
                     _audioTranscribeState.value = AudioTranscribeUiState.Error(
                         target,
                         "Voice clip was too long. Please keep recordings under 45 seconds! 🎙️"
+                    )
+                    return@launch
+                }
+                val audioBytes = withContext(Dispatchers.IO) {
+                    file.inputStream().use { BitmapMemoryHelper.readStreamBounded(it, maxDocBytes) }
+                }
+                if (audioBytes == null || audioBytes.isEmpty()) {
+                    _audioTranscribeState.value = AudioTranscribeUiState.Error(
+                        target,
+                        "Voice clip was too long or empty. Please keep recordings under 45 seconds! 🎙️"
                     )
                     return@launch
                 }
@@ -2149,7 +2326,7 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                 Log.e(TAG, "Audio transcription timed out", e)
                 _audioTranscribeState.value = AudioTranscribeUiState.Error(
                     target,
-                    "Voice transcription timed out. Please try again on Wi-Fi!"
+                    "Voice transcription timed out. Please try again!"
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -2344,18 +2521,27 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                             return@launch
                         }
                     } else {
+                        val maxDocBytes = PerformanceRuntime.currentProfile.maxDocUploadBytes
+                        var tooLarge = false
                         rawBytes = withContext(Dispatchers.IO) {
-                            appContext.contentResolver.openInputStream(documentUri)?.use { it.readBytes() }
+                            appContext.contentResolver.openInputStream(documentUri)?.use { stream ->
+                                val bounded = BitmapMemoryHelper.readStreamBounded(stream, maxDocBytes)
+                                if (bounded == null) {
+                                    tooLarge = true
+                                }
+                                bounded
+                            }
+                        }
+                        if (tooLarge) {
+                            val maxMb = maxDocBytes / (1024 * 1024)
+                            _docHelperState.value = DocHelperUiState.Error(
+                                "\"$fileName\" is larger than ${maxMb} MB. Please choose a smaller PDF or document!"
+                            )
+                            return@launch
                         }
                         if (rawBytes == null || rawBytes.isEmpty()) {
                             _docHelperState.value = DocHelperUiState.Error(
                                 "Couldn't read \"$fileName\". Please try picking the file again!"
-                            )
-                            return@launch
-                        }
-                        if (rawBytes.size > MAX_DOC_BYTES) {
-                            _docHelperState.value = DocHelperUiState.Error(
-                                "\"$fileName\" is larger than 15 MB. Please choose a smaller PDF or document!"
                             )
                             return@launch
                         }
@@ -2424,7 +2610,7 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Document helper timed out", e)
                 _docHelperState.value = DocHelperUiState.Error(
-                    "Document helper timed out. Please try a shorter file or retry on Wi-Fi!"
+                    "Document helper timed out. Please try a shorter file or try again."
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -2451,15 +2637,15 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
             )
             return
         }
-        if (!connectivityStatus.value.isWifiConnected) {
+        if (!isOnline.value) {
             _aiSculptState.value = AiSculptUiState.Error(
-                "📶 Connect to Wi-Fi to sculpt Ultra-HD 3D props and surface textures! Offline Low-Poly 3D still works anytime 🧊"
+                "An active internet connection is needed to sculpt custom AI 3D props. Built-in 3D mascots and rooms still work anytime."
             )
             return
         }
 
         sculpt3dJob?.cancel()
-        _aiSculptState.value = AiSculptUiState.Generating("Sculpting Ultra-HD 3D geometry on Wi-Fi... ✨")
+        _aiSculptState.value = AiSculptUiState.Generating("Sculpting high-detail 3D geometry...")
         sculpt3dJob = viewModelScope.launch {
             try {
                 val sculptInstruction = buildString {
@@ -2500,7 +2686,7 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                 _aiSculptState.value = AiSculptUiState.Success(sculptedProp)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "3D sculpt timed out", e)
-                _aiSculptState.value = AiSculptUiState.Error("3D sculptor timed out. Please try again on Wi-Fi! ⏳")
+                _aiSculptState.value = AiSculptUiState.Error("3D sculptor timed out. Please try again!")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -2540,130 +2726,8 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                     ?.drop(3)
                     ?.forEach { runCatching { it.delete() } }
 
-                scaledBitmap = Bitmap.createScaledBitmap(localRaw, 256, 256, true)
-                val outFile = File(texDir, "tex3d_${System.currentTimeMillis()}.png")
-                FileOutputStream(outFile).use { fos ->
-                    scaledBitmap!!.compress(Bitmap.CompressFormat.PNG, 92, fos)
-                }
-                outFile.absolutePath
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "3D texture painting failed; keeping sculpted geometry without texture", e)
-            null
-        } finally {
-            runCatching {
-                if (scaledBitmap != null && scaledBitmap !== rawBitmap && !scaledBitmap!!.isRecycled) {
-                    scaledBitmap!!.recycle()
-                }
-            }
-            runCatching { rawBitmap?.let { if (!it.isRecycled) it.recycle() } }
-        }
-    }
-
-    fun sculptAi3dPropAndTexture(
-        prompt: String,
-        finish: Mascot3dMaterialFinish,
-        includeTexture: Boolean = true
-    ) {
-        val cleanPrompt = prompt.trim()
-        if (cleanPrompt.isBlank()) {
-            _aiSculptState.value = AiSculptUiState.Error(
-                "Describe a cozy 3D prop first (like Glow Mushroom or Mini Rocket)! ✨"
-            )
-            return
-        }
-        if (!connectivityStatus.value.isWifiConnected) {
-            _aiSculptState.value = AiSculptUiState.Error(
-                "📶 Connect to Wi-Fi to sculpt Ultra-HD 3D props and surface textures! Offline Low-Poly 3D still works anytime 🧊"
-            )
-            return
-        }
-
-        sculpt3dJob?.cancel()
-        _aiSculptState.value = AiSculptUiState.Generating("Sculpting Ultra-HD 3D geometry on Wi-Fi... ✨")
-        sculpt3dJob = viewModelScope.launch {
-            try {
-                val sculptInstruction = buildString {
-                    append("Create a cute, kid-friendly 3D sculpture for: \"$cleanPrompt\". ")
-                    append("Style finish: ${finish.title} (${finish.promptHint}). ")
-                    append("Return 5 to 12 cohesive primitives in JSON so it looks unmistakably like $cleanPrompt.")
-                }
-                val jsonText = runWithFallback(primary3dSculptModel, fallback3dSculptModel) { activeModel ->
-                    val acc = StringBuilder()
-                    activeModel.generateContentStream(sculptInstruction).collect { chunk ->
-                        val delta = chunk.text
-                        if (!delta.isNullOrEmpty()) {
-                            acc.append(delta)
-                        }
-                    }
-                    acc.toString()
-                }
-                if (jsonText.isBlank()) {
-                    _aiSculptState.value = AiSculptUiState.Error("3D sculptor returned empty data. Please try again!")
-                    return@launch
-                }
-
-                var sculptedProp = parseAi3dPropJson(
-                    jsonText = jsonText,
-                    prompt = cleanPrompt,
-                    finish = finish
-                )
-
-                if (includeTexture) {
-                    _aiSculptState.value = AiSculptUiState.Generating("Painting seamless Ultra-HD texture... 🎨")
-                    val texPath = generateAndSave3dTexture(cleanPrompt, finish)
-                    if (!texPath.isNullOrBlank()) {
-                        sculptedProp = sculptedProp.copy(texturePath = texPath)
-                    }
-                }
-
-                _activeAi3dProp.value = sculptedProp
-                _aiSculptState.value = AiSculptUiState.Success(sculptedProp)
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "3D sculpt timed out", e)
-                _aiSculptState.value = AiSculptUiState.Error("3D sculptor timed out. Please try again on Wi-Fi! ⏳")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "3D sculpt failed", e)
-                _aiSculptState.value = AiSculptUiState.Error(
-                    e.localizedMessage ?: "Couldn't sculpt 3D prop right now."
-                )
-            }
-        }
-    }
-
-    private suspend fun generateAndSave3dTexture(
-        prompt: String,
-        finish: Mascot3dMaterialFinish
-    ): String? {
-        var rawBitmap: Bitmap? = null
-        var scaledBitmap: Bitmap? = null
-        return try {
-            val texPrompt = "Seamless tileable square surface texture pattern for a kid-safe 3D toy pedestal & sculpture inspired by '$prompt', " +
-                "in ${finish.promptHint} material style. Soft pastel cozy lighting, uniform pattern edge-to-edge, zero text, zero letters, no frames."
-            val response = withTimeout(30_000L) {
-                mascotImageModel.generateContent(texPrompt)
-            }
-            rawBitmap = response.candidates
-                .firstOrNull()
-                ?.content
-                ?.parts
-                ?.filterIsInstance<ImagePart>()
-                ?.firstOrNull()
-                ?.image ?: return null
-
-            val localRaw = rawBitmap
-            withContext(Dispatchers.IO) {
-                val texDir = File(appContext.filesDir, "textures_3d").apply { mkdirs() }
-                texDir.listFiles()
-                    ?.sortedByDescending { it.lastModified() }
-                    ?.drop(3)
-                    ?.forEach { runCatching { it.delete() } }
-
-                scaledBitmap = Bitmap.createScaledBitmap(localRaw, 256, 256, true)
+                val texDim = PerformanceRuntime.currentProfile.maxMascotTextureDimPx
+                scaledBitmap = Bitmap.createScaledBitmap(localRaw, texDim, texDim, true)
                 val outFile = File(texDir, "tex3d_${System.currentTimeMillis()}.png")
                 FileOutputStream(outFile).use { fos ->
                     scaledBitmap!!.compress(Bitmap.CompressFormat.PNG, 92, fos)
@@ -2776,8 +2840,7 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
 
     companion object {
         private const val TAG = "BuddyAiViewModel"
-        private const val MAX_VIDEO_BYTES = 18 * 1024 * 1024
-        private const val MAX_DOC_BYTES = 15 * 1024 * 1024
+        private const val MAX_INLINE_VIDEO_FALLBACK_BYTES = 4 * 1024 * 1024
         private const val PRIMARY_TIMEOUT_MS = 25_000L
         private const val FALLBACK_TIMEOUT_MS = 35_000L
         private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
@@ -2913,15 +2976,7 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                 "Cozy, joyful, kid-safe composition, warm expressive lighting, zero text, zero letters, zero watermarks."
         }
 
-        fun parseStorybookOutlineJson(
-            jsonText: String,
-            ideaPrompt: String,
-            targetPages: Int,
-            artStyle: StorybookArtStyle,
-            childName: String,
-            mascotName: String,
-            nowMillis: Long = System.currentTimeMillis()
-        ): GeneratedStorybook {
+        fun parseStorybookRawPages(jsonText: String): Pair<String, List<StorybookPage>> {
             val obj = JSONObject(jsonText)
             val title = obj.optString("title", "Cozy Adventure").trim().ifBlank { "Cozy Adventure" }
             val arr = obj.optJSONArray("pages")
@@ -2936,41 +2991,79 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                                 StorybookPage(
                                     pageNumber = size + 1,
                                     narrationText = text,
-                                    illustrationPrompt = imgPrompt.ifBlank { "$childName and $mascotName on page ${size + 1}: $text" },
+                                    illustrationPrompt = imgPrompt,
                                     status = StorybookPageStatus.PENDING
                                 )
                             )
                         }
                     }
                 }
-            }.take(20)
-            val safePages = if (parsedPages.size >= 10) {
-                parsedPages
-            } else {
-                val padded = parsedPages.toMutableList()
-                while (padded.size < targetPages.coerceIn(10, 20)) {
-                    val num = padded.size + 1
-                    padded.add(
-                        StorybookPage(
-                            pageNumber = num,
-                            narrationText = "$childName and $mascotName smiled together as their cozy adventure continued on page $num!",
-                            illustrationPrompt = "$childName and $mascotName smiling together in a cozy sunlit scene continuing: $ideaPrompt",
-                            status = StorybookPageStatus.PENDING
-                        )
+            }
+            return title to parsedPages
+        }
+
+        fun finalizeParsedStorybook(
+            title: String,
+            rawPages: List<StorybookPage>,
+            ideaPrompt: String,
+            targetPages: Int,
+            artStyle: StorybookArtStyle,
+            childName: String,
+            mascotName: String,
+            nowMillis: Long = System.currentTimeMillis()
+        ): GeneratedStorybook {
+            val safeTarget = targetPages.coerceIn(10, 30)
+            val trimmed = rawPages.take(safeTarget).mapIndexed { index, page ->
+                page.copy(
+                    pageNumber = index + 1,
+                    illustrationPrompt = page.illustrationPrompt.ifBlank {
+                        "$childName and $mascotName on page ${index + 1}: ${page.narrationText}"
+                    }
+                )
+            }.toMutableList()
+            while (trimmed.size < safeTarget) {
+                val num = trimmed.size + 1
+                trimmed.add(
+                    StorybookPage(
+                        pageNumber = num,
+                        narrationText = "$childName and $mascotName smiled together as their cozy adventure continued on page $num!",
+                        illustrationPrompt = "$childName and $mascotName smiling together in a cozy sunlit scene continuing: $ideaPrompt",
+                        status = StorybookPageStatus.PENDING
                     )
-                }
-                padded
+                )
             }
             return GeneratedStorybook(
                 id = "book_$nowMillis",
                 title = title,
                 ideaPrompt = ideaPrompt,
                 artStyle = artStyle,
-                targetPageCount = safePages.size,
+                targetPageCount = trimmed.size,
                 childName = childName,
                 mascotName = mascotName,
                 createdAtMillis = nowMillis,
-                pages = safePages
+                pages = trimmed
+            )
+        }
+
+        fun parseStorybookOutlineJson(
+            jsonText: String,
+            ideaPrompt: String,
+            targetPages: Int,
+            artStyle: StorybookArtStyle,
+            childName: String,
+            mascotName: String,
+            nowMillis: Long = System.currentTimeMillis()
+        ): GeneratedStorybook {
+            val (title, parsedPages) = parseStorybookRawPages(jsonText)
+            return finalizeParsedStorybook(
+                title = title,
+                rawPages = parsedPages,
+                ideaPrompt = ideaPrompt,
+                targetPages = targetPages,
+                artStyle = artStyle,
+                childName = childName,
+                mascotName = mascotName,
+                nowMillis = nowMillis
             )
         }
 

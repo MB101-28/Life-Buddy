@@ -24,13 +24,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Stop
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -111,13 +105,13 @@ fun BedtimeStoryTheaterDialog(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.AutoStories,
+                            imageVector = LucideIcons.BookOpen,
                             contentDescription = null,
                             tint = palette.nightMoonGold
                         )
                         Column {
                             Text(
-                                text = "Cozy Story Theater 🌙📖",
+                                text = "Cozy Story Theater",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = palette.nightTextPrimary
@@ -136,7 +130,7 @@ fun BedtimeStoryTheaterDialog(
                             .testTag("story_theater_close")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = LucideIcons.X,
                             contentDescription = "Close Story Theater",
                             tint = palette.nightTextPrimary
                         )
@@ -187,15 +181,15 @@ fun BedtimeStoryTheaterDialog(
                             label = {
                                 Text(
                                     if (state.isAmbientPlaying) {
-                                        "${state.selectedTrack.emoji} Rain/Calm ON"
+                                        "${state.selectedTrack.title} ON"
                                     } else {
-                                        "🌧️ Mix Soft Rain"
+                                        "Mix Soft Rain"
                                     }
                                 )
                             },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Rounded.MusicNote,
+                                    imageVector = LucideIcons.Music,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -288,12 +282,12 @@ fun BedtimeStoryTheaterDialog(
                             .testTag("story_theater_play_pause")
                     ) {
                         Icon(
-                            imageVector = if (state.isStoryPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            imageVector = if (state.isStoryPlaying) LucideIcons.Pause else LucideIcons.Play,
                             contentDescription = null
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = if (state.isStoryPlaying) "Pause Story" else "Read Aloud 🔊",
+                            text = if (state.isStoryPlaying) "Pause Story" else "Read Aloud",
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -308,7 +302,7 @@ fun BedtimeStoryTheaterDialog(
                                 .height(52.dp)
                                 .testTag("story_theater_stop_all")
                         ) {
-                            Icon(Icons.Rounded.Stop, contentDescription = "Stop All Audio")
+                            Icon(LucideIcons.Square, contentDescription = "Stop All Audio")
                         }
                     }
                 }

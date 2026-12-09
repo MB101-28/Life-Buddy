@@ -17,12 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Shield
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -99,7 +94,7 @@ fun KidSwitcherPill(
                 overflow = TextOverflow.Ellipsis
             )
             Icon(
-                imageVector = Icons.Rounded.ExpandMore,
+                imageVector = LucideIcons.ChevronDown,
                 contentDescription = "Switch kid profile",
                 modifier = Modifier.size(16.dp)
             )
@@ -127,9 +122,9 @@ fun FamilyKidSwitcherDialog(
         title = {
             Text(
                 when {
-                    creatingNew -> "Add Family Kid Profile 👨‍👩‍👧‍👦"
-                    selectedTargetKid != null -> "Switch to ${selectedTargetKid?.name} 🔐"
-                    else -> "Family Kid Profiles 👨‍👩‍👧‍👦"
+                    creatingNew -> "Add Family Kid Profile"
+                    selectedTargetKid != null -> "Switch to ${selectedTargetKid?.name}"
+                    else -> "Family Kid Profiles"
                 }
             )
         },
@@ -175,7 +170,7 @@ fun FamilyKidSwitcherDialog(
                                     )
                                 }
                                 Text(
-                                    text = if (isActive) "Active ✅" else "Switch 🔐",
+                                    text = if (isActive) "Active" else "Switch",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -193,7 +188,7 @@ fun FamilyKidSwitcherDialog(
                             .height(48.dp)
                             .testTag("add_family_kid_start")
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null)
+                        Icon(LucideIcons.Plus, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Add New Child Profile")
                     }
@@ -269,7 +264,7 @@ fun FamilyKidSwitcherDialog(
                     enabled = pin.length == 4 && (!creatingNew || newKidName.isNotBlank()),
                     modifier = Modifier.testTag("kid_switcher_confirm_button")
                 ) {
-                    Text(if (creatingNew) "Create & Switch ✨" else "Switch Profile ✅")
+                    Text(if (creatingNew) "Create & Switch" else "Switch Profile")
                 }
             } else {
                 TextButton(onClick = onDismiss) { Text("Done") }
@@ -323,17 +318,22 @@ fun StreakAndShieldBanner(
                     modifier = Modifier.size(48.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("🔥", style = MaterialTheme.typography.headlineSmall)
+                        Icon(
+                            imageVector = LucideIcons.Flame,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
                 Column {
                     Text(
-                        text = "${streakState.currentStreakDays}-Day Habit Streak 🔥",
+                        text = "${streakState.currentStreakDays}-Day Habit Streak",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Best: ${streakState.longestStreakDays}d • 🛡️ ${streakState.freezeShieldCount}/$MAX_FREEZE_SHIELDS Freeze Shields",
+                        text = "Best: ${streakState.longestStreakDays}d • ${streakState.freezeShieldCount}/$MAX_FREEZE_SHIELDS Freeze Shields",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -348,9 +348,9 @@ fun StreakAndShieldBanner(
                         .height(44.dp)
                         .testTag("buy_freeze_shield_quick")
                 ) {
-                    Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(LucideIcons.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("${FREEZE_SHIELD_COST_STARS}⭐")
+                    Text("${FREEZE_SHIELD_COST_STARS}")
                 }
             }
         }
@@ -387,22 +387,22 @@ fun MorningSummaryAndDreamCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Good Morning, $childName! 🌅✨",
+                        text = "Good Morning, $childName",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = if (summary.sleepStarsEarnedToday > 0) {
-                            "Slept ${summary.sleepHoursLabel} safely • Earned +${summary.sleepStarsEarnedToday} ⭐!"
+                            "Slept ${summary.sleepHoursLabel} safely • Earned +${summary.sleepStarsEarnedToday} Stars"
                         } else {
-                            "How are you feeling this morning? (+5 ⭐ Dream Check-In)"
+                            "How are you feeling this morning? (+5 Stars Dream Check-In)"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Dismiss morning summary")
+                    Icon(LucideIcons.X, contentDescription = "Dismiss morning summary")
                 }
             }
 
@@ -419,8 +419,8 @@ fun MorningSummaryAndDreamCard(
                 OutlinedTextField(
                     value = dreamNote,
                     onValueChange = { dreamNote = it.take(140) },
-                    label = { Text("Dream or morning thought (optional) 💭") },
-                    placeholder = { Text("e.g., I dreamed about riding a friendly cloud!") },
+                    label = { Text("Dream or morning thought (optional)") },
+                    placeholder = { Text("e.g., I dreamed about riding a friendly cloud") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -436,14 +436,25 @@ fun MorningSummaryAndDreamCard(
                         .height(48.dp)
                         .testTag("save_morning_checkin_button")
                 ) {
-                    Text("Save Morning Check-In (+5 ⭐) 🌞")
+                    Text("Save Morning Check-In (+5 Stars)")
                 }
             } else {
-                Text(
-                    text = "✅ Today's Morning & Dream Check-In is saved! Have a bright day! 🌈",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = LucideIcons.CircleCheck,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Today's Morning & Dream Check-In is saved.",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
         }
     }
@@ -468,11 +479,17 @@ fun DailyQuestsCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = "Today's Bonus Quests 🎯✨",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(LucideIcons.Sparkles, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Text(
+                    text = "Today's Bonus Quests",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             quests.forEach { quest ->
                 val progress = (quest.currentCount.toFloat() / quest.targetCount.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
                 Surface(
@@ -502,7 +519,7 @@ fun DailyQuestsCard(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = "${quest.currentCount.coerceAtMost(quest.targetCount)} / ${quest.targetCount} • Reward +${quest.rewardStars} ⭐",
+                                        text = "${quest.currentCount.coerceAtMost(quest.targetCount)} / ${quest.targetCount} • +${quest.rewardStars} Stars",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -512,7 +529,7 @@ fun DailyQuestsCard(
                                 quest.claimed -> {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
-                                            Icons.Rounded.CheckCircle,
+                                            LucideIcons.CircleCheck,
                                             contentDescription = "Quest claimed",
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(20.dp)
@@ -533,7 +550,7 @@ fun DailyQuestsCard(
                                             .height(42.dp)
                                             .testTag("claim_quest_${quest.id}")
                                     ) {
-                                        Text("Claim +${quest.rewardStars}⭐")
+                                        Text("Claim +${quest.rewardStars}")
                                     }
                                 }
                                 else -> {
@@ -577,11 +594,17 @@ fun FamilyLeaderboardCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = "Family Star & Streak Leaderboard 🏆👨‍👩‍👧‍👦",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(LucideIcons.Award, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Text(
+                    text = "Family Star & Streak Leaderboard",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             entries.forEachIndexed { idx, entry ->
                 val medal = when (idx) {
                     0 -> "🥇"
@@ -619,14 +642,14 @@ fun FamilyLeaderboardCard(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "🔥 ${entry.currentStreakDays}d streak • 💧 ${entry.waterToday} today",
+                                    text = "${entry.currentStreakDays}d streak • ${entry.waterToday} cups today",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                         Text(
-                            text = "${entry.totalStars} ⭐",
+                            text = "${entry.totalStars} Stars",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
@@ -655,7 +678,13 @@ fun DreamJournalHistoryCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Morning & Dream Journal 💭🌅", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(LucideIcons.Sun, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Text("Morning & Dream Journal", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
             if (entries.isEmpty()) {
                 Text(
                     text = "Share your morning mood on Home to record your first dream note!",

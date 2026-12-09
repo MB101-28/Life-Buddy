@@ -14,12 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Email
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Security
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -48,8 +43,10 @@ import androidx.compose.ui.unit.dp
 import com.example.model.BuddyRewardItem
 import com.example.model.FamilyLeaderboardEntry
 import com.example.model.FamilyRegistry
+import com.example.model.GuardianPasscodeVaultRecord
 import com.example.model.HabitLockdownConfig
 import com.example.model.HabitLockdownState
+import com.example.model.RotatingPasscodeState
 import com.example.model.StarRewardsState
 import com.example.model.TamperEvent
 import com.example.model.WeeklyWellnessReport
@@ -69,6 +66,8 @@ fun GuardianReportsAndRewardsTab(
     familyLeaderboard: List<FamilyLeaderboardEntry> = emptyList(),
     habitLockdownConfig: HabitLockdownConfig = HabitLockdownConfig(),
     habitLockdownState: HabitLockdownState = HabitLockdownState(),
+    rotatingPasscodeState: RotatingPasscodeState = RotatingPasscodeState(),
+    parentVaultRecord: GuardianPasscodeVaultRecord? = null,
     onClearTamperEvents: () -> Unit,
     onSaveRewardItem: (BuddyRewardItem) -> Unit,
     onDeleteRewardItem: (String) -> Unit,
@@ -77,6 +76,7 @@ fun GuardianReportsAndRewardsTab(
     onDeleteKid: (String) -> Unit = {},
     onSaveHabitLockdownConfig: (HabitLockdownConfig) -> Unit = {},
     onConnectGmailAutoSend: () -> Unit = {},
+    onManualRotatePasscode: () -> Unit = {},
     onTriggerMissedHabitTest: () -> Unit = {},
     onUnlockHabitLockdown: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -122,7 +122,7 @@ fun GuardianReportsAndRewardsTab(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("📊 7-Day Wellness Digest", style = MaterialTheme.typography.titleLarge)
+                        Text("7-Day Wellness Digest", style = MaterialTheme.typography.titleLarge)
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = MaterialTheme.colorScheme.primaryContainer
@@ -141,17 +141,17 @@ fun GuardianReportsAndRewardsTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        DigestMetricBox("💧", "${report.totalWaterGlasses}", "Water", Modifier.weight(1f))
-                        DigestMetricBox("🏃", "${report.totalMovementBreaks}", "Moves", Modifier.weight(1f))
-                        DigestMetricBox("✅", "${report.totalRoutinesDone}", "Routines", Modifier.weight(1f))
+                        DigestMetricBox(LucideIcons.Droplet, "${report.totalWaterGlasses}", "Water", Modifier.weight(1f))
+                        DigestMetricBox(LucideIcons.Activity, "${report.totalMovementBreaks}", "Moves", Modifier.weight(1f))
+                        DigestMetricBox(LucideIcons.CheckSquare, "${report.totalRoutinesDone}", "Routines", Modifier.weight(1f))
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        DigestMetricBox("🌙", "${report.sleepNightsCompleted}", "Bedtimes", Modifier.weight(1f))
-                        DigestMetricBox("⭐", "${report.starsEarnedThisWeek}", "Stars/Wk", Modifier.weight(1f))
-                        DigestMetricBox("🛡️", "${report.tamperAlertCount}", "Alerts/Wk", Modifier.weight(1f))
+                        DigestMetricBox(LucideIcons.Moon, "${report.sleepNightsCompleted}", "Bedtimes", Modifier.weight(1f))
+                        DigestMetricBox(LucideIcons.Star, "${report.starsEarnedThisWeek}", "Stars/Wk", Modifier.weight(1f))
+                        DigestMetricBox(LucideIcons.Shield, "${report.tamperAlertCount}", "Alerts/Wk", Modifier.weight(1f))
                     }
                 }
             }
@@ -177,7 +177,7 @@ fun GuardianReportsAndRewardsTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("👨‍👩‍👧‍👦 Multi-Kid Family Profiles", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Multi-Kid Family Profiles", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     familyRegistry.kids.forEach { kid ->
                         val isActive = kid.id == familyRegistry.activeKidId
                         Surface(
@@ -202,7 +202,7 @@ fun GuardianReportsAndRewardsTab(
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     if (isActive) {
-                                        Text("Active ✅", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                        Text("Active", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                                     } else {
                                         OutlinedButton(onClick = { onSwitchKid(kid.id) }) {
                                             Text("Switch")
@@ -213,7 +213,7 @@ fun GuardianReportsAndRewardsTab(
                                             onClick = { onDeleteKid(kid.id) },
                                             modifier = Modifier.size(40.dp)
                                         ) {
-                                            Icon(Icons.Rounded.Delete, contentDescription = "Delete kid profile")
+                                            Icon(LucideIcons.Trash2, contentDescription = "Delete kid profile", modifier = Modifier.size(18.dp))
                                         }
                                     }
                                 }
@@ -242,7 +242,7 @@ fun GuardianReportsAndRewardsTab(
                                 .height(52.dp)
                                 .testTag("guardian_add_kid_button")
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null)
+                            Icon(LucideIcons.Plus, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Add")
                         }
@@ -258,6 +258,24 @@ fun GuardianReportsAndRewardsTab(
                     }
                 }
             }
+        }
+
+        // 1c-2. Parent One-Time Passcode Vault & Auto-Email
+        item {
+            GuardianPasscodeVaultCard(
+                rotatingPasscodeState = rotatingPasscodeState,
+                parentVaultRecord = parentVaultRecord,
+                guardianEmail = habitLockdownConfig.guardianEmail,
+                gmailConnected = habitLockdownConfig.gmailConnected,
+                onSaveRecipientEmail = { newEmail ->
+                    guardianEmailDraft = newEmail
+                    onSaveHabitLockdownConfig(
+                        habitLockdownConfig.copy(guardianEmail = newEmail)
+                    )
+                },
+                onConnectGmail = onConnectGmailAutoSend,
+                onRotateAndEmailNow = onManualRotatePasscode
+            )
         }
 
         // 1d. Habit Lockdown & Guardian Email Passcode
@@ -279,9 +297,9 @@ fun GuardianReportsAndRewardsTab(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("🔐 Habit Lockdown & Email Passcode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("Habit Lockdown & Email Passcode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text(
-                                text = "Locks LifeBuddy after $lockdownThreshold missed water/habit check-ins until Parent enters the emailed 6-digit passcode or offline 4-digit PIN.",
+                                text = "Locks LifeBuddy and guarded apps after $lockdownThreshold missed water/habit check-ins until Parent enters the rotating 6-digit passcode emailed to your inbox.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -313,7 +331,7 @@ fun GuardianReportsAndRewardsTab(
                     OutlinedTextField(
                         value = guardianEmailDraft,
                         onValueChange = { guardianEmailDraft = it.take(120) },
-                        label = { Text("Guardian Passcode Email 📧") },
+                        label = { Text("Guardian Passcode Email") },
                         placeholder = { Text("parent@example.com") },
                         singleLine = true,
                         modifier = Modifier
@@ -337,7 +355,7 @@ fun GuardianReportsAndRewardsTab(
                                 .height(48.dp)
                                 .testTag("save_lockdown_config_button")
                         ) {
-                            Text("Save Rules & Email ✅")
+                            Text("Save Rules & Email")
                         }
                         FilledTonalButton(
                             onClick = onConnectGmailAutoSend,
@@ -346,9 +364,9 @@ fun GuardianReportsAndRewardsTab(
                                 .height(48.dp)
                                 .testTag("connect_gmail_autosend_button")
                         ) {
-                            Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(LucideIcons.Mail, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (habitLockdownConfig.gmailConnected) "Gmail Ready ✅" else "Connect Gmail")
+                            Text(if (habitLockdownConfig.gmailConnected) "Gmail Connected" else "Connect Gmail")
                         }
                     }
 
@@ -388,14 +406,16 @@ fun GuardianReportsAndRewardsTab(
                             }
                             if (habitLockdownState.isLocked) {
                                 OutlinedButton(onClick = onUnlockHabitLockdown) {
-                                    Text("Unlock 🔓")
+                                    Icon(LucideIcons.Unlock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Unlock")
                                 }
                             } else {
                                 OutlinedButton(
                                     onClick = onTriggerMissedHabitTest,
                                     modifier = Modifier.testTag("test_missed_lockdown_button")
                                 ) {
-                                    Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(LucideIcons.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text("Test Miss")
                                 }
@@ -428,8 +448,8 @@ fun GuardianReportsAndRewardsTab(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text("🛡️ Security & Tamper Alerts", style = MaterialTheme.typography.titleMedium)
+                            Icon(LucideIcons.ShieldCheck, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text("Security & Tamper Alerts", style = MaterialTheme.typography.titleMedium)
                         }
                         if (tamperEvents.isNotEmpty()) {
                             OutlinedButton(
@@ -449,7 +469,7 @@ fun GuardianReportsAndRewardsTab(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "All clear — no clock changes, manual-time reboots, or reused video clips detected! 🌿✅",
+                                text = "All clear — no clock changes, manual-time reboots, or reused video clips detected.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.padding(12.dp)
                             )
@@ -502,7 +522,7 @@ fun GuardianReportsAndRewardsTab(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "🎁 Add Treat to Rewards Shop (Balance: ${starRewardsState.starBalance} ⭐)",
+                        text = "Add Treat to Rewards Shop (Balance: ${starRewardsState.starBalance} Stars)",
                         style = MaterialTheme.typography.titleMedium
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -528,7 +548,7 @@ fun GuardianReportsAndRewardsTab(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Text("Cost: $rewardCost ⭐", style = MaterialTheme.typography.labelLarge)
+                    Text("Cost: $rewardCost Stars", style = MaterialTheme.typography.labelLarge)
                     Slider(
                         value = rewardCost.toFloat(),
                         onValueChange = { rewardCost = ((it / 5f).roundToInt() * 5).coerceIn(10, 200) },
@@ -557,9 +577,9 @@ fun GuardianReportsAndRewardsTab(
                             .height(48.dp)
                             .testTag("guardian_add_reward_button")
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null)
+                        Icon(LucideIcons.Plus, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Add to Rewards Shop ⭐")
+                        Text("Add to Rewards Shop")
                     }
                 }
             }
@@ -586,7 +606,7 @@ fun GuardianReportsAndRewardsTab(
                         Text(item.emoji, style = MaterialTheme.typography.titleLarge)
                         Column {
                             Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text("${item.costStars} ⭐", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Text("${item.costStars} Stars", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -598,7 +618,7 @@ fun GuardianReportsAndRewardsTab(
                             onClick = { onDeleteRewardItem(item.id) },
                             modifier = Modifier.size(48.dp)
                         ) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Delete reward")
+                            Icon(LucideIcons.Trash2, contentDescription = "Delete reward", modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -609,7 +629,7 @@ fun GuardianReportsAndRewardsTab(
 
 @Composable
 private fun DigestMetricBox(
-    emoji: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     value: String,
     label: String,
     modifier: Modifier = Modifier
@@ -621,9 +641,15 @@ private fun DigestMetricBox(
     ) {
         Column(
             modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(emoji, style = MaterialTheme.typography.titleMedium)
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
             Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

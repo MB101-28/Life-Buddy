@@ -10,6 +10,7 @@ import com.example.model.RoomViewMode
 import com.example.model.STORYBOOK_PAGE_COUNT_OPTIONS
 import com.example.model.StorybookArtStyle
 import com.example.model.StorybookPageStatus
+import com.example.model.prebuiltPaintedBookSpecs
 import com.example.viewmodel.BuddyAiViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -25,7 +26,8 @@ class StorybookAndRoomRobolectricTest {
 
     @Test
     fun `storybook outline parser offline codecs pdf export and room 2d 3d mode round-trip cleanly`() {
-        assertEquals(listOf(10, 12, 15, 20), STORYBOOK_PAGE_COUNT_OPTIONS)
+        assertEquals(listOf(12, 15, 20, 24, 30), STORYBOOK_PAGE_COUNT_OPTIONS)
+        assertEquals(4, prebuiltPaintedBookSpecs.size)
         assertEquals(StorybookArtStyle.WATERCOLOR, StorybookArtStyle.fromId("UNKNOWN"))
         assertEquals(StorybookPageStatus.PENDING, StorybookPageStatus.fromRaw("UNKNOWN"))
 
@@ -105,5 +107,46 @@ class StorybookAndRoomRobolectricTest {
         val decodedRoom = FamilyDataCodecs.decodeCozyRoomStateJson(encodedRoom)
         assertNotNull(decodedRoom)
         assertEquals(RoomViewMode.VIEW_2D, decodedRoom!!.viewMode)
+    }
+
+    @Test
+    fun `pre-painted offline books seed once and 24-page storybook outlines save cleanly to downloads`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        val seeded = StorybookStorageAndPdf.ensurePrebuiltBooksSeeded(
+            context = context,
+            existingBooks = emptyList(),
+            childName = "Leo",
+            mascotName = "Pip"
+        )
+        assertNotNull(seeded)
+        assertEquals(4, seeded!!.size)
+        assertTrue(seeded.all { it.pages.size >= 12 })
+        assertTrue(seeded.first().pages.first().narrationText.contains("Leo"))
+        assertTrue(seeded.first().pages.first().narrationText.contains("Pip"))
+
+        // Second call returns null once all prebuilt IDs are present
+        val alreadySeeded = StorybookStorageAndPdf.ensurePrebuiltBooksSeeded(
+            context = context,
+            existingBooks = seeded,
+            childName = "Leo",
+            mascotName = "Pip"
+        )
+        assertEquals(null, alreadySeeded)
+
+        // 24-page storybook outline expands cleanly and saves PDF to Downloads folder
+        val outline24 = BuddyAiViewModel.parseStorybookOutlineJson(
+            jsonText = """{"title": "Rainbow Orchard", "pages": [{"pageNumber": 1, "narrationText": "Leo picked sunny apples.", "illustrationPrompt": "Sunny apple orchard"}]}""",
+            ideaPrompt = "Sunny apple orchard adventure",
+            targetPages = 24,
+            artStyle = StorybookArtStyle.WATERCOLOR,
+            childName = "Leo",
+            mascotName = "Pip",
+            nowMillis = 98765L
+        )
+        assertEquals(24, outline24.pages.size)
+
+        val pdfResult = StorybookStorageAndPdf.savePdfToDownloads(context, outline24)
+        assertTrue("Expected Downloads PDF export to succeed: ${pdfResult.exceptionOrNull()}", pdfResult.isSuccess)
     }
 }

@@ -4,8 +4,12 @@ import android.content.Context
 import com.example.R
 import com.example.model.AchievementBadge
 import com.example.model.CozyRoomState
+import com.example.model.DEFAULT_PARENT_GUARDIAN_EMAIL
 import com.example.model.DEFAULT_STARTER_RUG_ID
 import com.example.model.DailyHabitLog
+import com.example.model.GuardianPasscodeVaultRecord
+import com.example.model.LockScope
+import com.example.model.PasscodeRotationReason
 import com.example.model.PlacedRoomItem
 import com.example.model.RoomFurnitureCategory
 import com.example.model.RoomFurnitureItem
@@ -529,6 +533,7 @@ class LifeBuddyRepository(
             deleteSubcollection(uid, "habitLogs")
             deleteSubcollection(uid, "achievements")
             deleteSubcollection(uid, "cozyRoom")
+            deleteSubcollection(uid, "guardianVault")
             userDoc(uid).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -668,6 +673,82 @@ class LifeBuddyRepository(
                         "placedItems" to placedList,
                         "wallpaperId" to safeWallpaper,
                         "viewMode" to safeViewMode,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeGuardianPasscodeVault(userId: String): Flow<GuardianPasscodeVaultRecord?> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Signed-in user mismatch" }
+        val path = "users/$uid/guardianVault/passcodeState"
+        emitAll(
+            userDoc(uid).collection("guardianVault").document("passcodeState").snapshots()
+                .map { snap ->
+                    if (!snap.exists()) return@map null
+                    snap.toObject(
+                        GuardianPasscodeVaultRecord::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    handleFlowError(error, OperationType.GET, path, uid)
+                }
+        )
+    }
+
+    suspend fun upsertGuardianPasscodeVault(
+        recipientEmail: String,
+        activeCode: String,
+        activeCodeHash: String,
+        rotationSequence: Int,
+        reason: PasscodeRotationReason,
+        lockScope: LockScope,
+        emailDelivered: Boolean
+    ): Result<Unit> {
+        val path = "users/${auth.currentUser?.uid}/guardianVault/passcodeState"
+        return try {
+            val uid = requireUserId()
+            val safeCode = activeCode.trim().take(6)
+            if (safeCode.length != 6 || safeCode.any { !it.isDigit() } || activeCodeHash.length != 64) {
+                return Result.failure(IllegalArgumentException("Invalid rotating passcode payload"))
+            }
+            val safeRecipient = recipientEmail.trim().take(120).ifBlank { DEFAULT_PARENT_GUARDIAN_EMAIL }
+            val ref = userDoc(uid).collection("guardianVault").document("passcodeState")
+            val snap = ref.get().await()
+            if (!snap.exists()) {
+                ref.set(
+                    mapOf(
+                        "userId" to uid,
+                        "recipientEmail" to safeRecipient,
+                        "activeCode" to safeCode,
+                        "activeCodeHash" to activeCodeHash.lowercase(Locale.US),
+                        "rotationSequence" to rotationSequence.coerceIn(0, 1_000_000).toLong(),
+                        "lastRotationReason" to reason.name,
+                        "lockScope" to lockScope.name,
+                        "emailDelivered" to emailDelivered,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                ref.update(
+                    mapOf(
+                        "recipientEmail" to safeRecipient,
+                        "activeCode" to safeCode,
+                        "activeCodeHash" to activeCodeHash.lowercase(Locale.US),
+                        "rotationSequence" to rotationSequence.coerceIn(0, 1_000_000).toLong(),
+                        "lastRotationReason" to reason.name,
+                        "lockScope" to lockScope.name,
+                        "emailDelivered" to emailDelivered,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()

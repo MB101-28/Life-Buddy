@@ -16,14 +16,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
-import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.AutoAwesome
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -106,7 +102,13 @@ fun MuscleWorkoutGuideSection(
                 modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Beginner Muscle Workout Tips 💪", style = MaterialTheme.typography.titleLarge)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(LucideIcons.Dumbbell, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    Text("Beginner Muscle Workout Tips", style = MaterialTheme.typography.titleLarge)
+                }
                 Text(
                     text = "Tap any muscle area below for easy, kid-safe beginner moves and ask Gemini Coach for gentle form tips!",
                     style = MaterialTheme.typography.bodyMedium,
@@ -137,7 +139,7 @@ fun MuscleWorkoutGuideSection(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text(mg.emoji, style = MaterialTheme.typography.headlineSmall)
+                                Icon(LucideIcons.Dumbbell, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                 Text(
                                     text = mg.title,
                                     style = MaterialTheme.typography.labelLarge,
@@ -153,7 +155,7 @@ fun MuscleWorkoutGuideSection(
                     }
                 }
                 Text(
-                    text = "${selectedMuscle.emoji} ${selectedMuscle.title}: ${selectedMuscle.subtitle}",
+                    text = "${selectedMuscle.title}: ${selectedMuscle.subtitle}",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -182,7 +184,7 @@ fun MuscleWorkoutGuideSection(
                             modifier = Modifier.size(46.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text(ex.emoji, style = MaterialTheme.typography.titleLarge)
+                                Icon(LucideIcons.Activity, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                             }
                         }
                         Column(modifier = Modifier.weight(1f)) {
@@ -210,7 +212,7 @@ fun MuscleWorkoutGuideSection(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "💡 Form Tip: ${ex.beginnerTip}",
+                            text = "Form Tip: ${ex.beginnerTip}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(10.dp)
@@ -233,9 +235,9 @@ fun MuscleWorkoutGuideSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(LucideIcons.Sparkles, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Text(
-                        text = "Ask Gemini Beginner Coach (${selectedMuscle.title}) ✨",
+                        text = "Ask Gemini Beginner Coach (${selectedMuscle.title})",
                         style = MaterialTheme.typography.titleMedium
                     )
                 }
@@ -275,22 +277,23 @@ fun MuscleWorkoutGuideSection(
                             .testTag("muscle_coach_send")
                     ) {
                         if (coachState is MuscleCoachState.Loading) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            BuddyInlineLoadingSpinner(
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                size = 20.dp
+                            )
                         } else {
-                            Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Ask Gemini Coach")
+                            Icon(LucideIcons.Send, contentDescription = "Ask Gemini Coach")
                         }
                     }
                 }
 
                 when (coachState) {
                     is MuscleCoachState.Loading -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Text("Thinking of beginner ${coachState.muscleGroup.title} tips...")
-                        }
+                        BuddyLoadingVisual(
+                            kind = BuddyLoadingKind.AI_THINKING,
+                            label = "Thinking of beginner ${coachState.muscleGroup.title} tips...",
+                            compact = true
+                        )
                     }
                     is MuscleCoachState.Streaming -> {
                         Surface(
@@ -299,7 +302,7 @@ fun MuscleWorkoutGuideSection(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "${coachState.answer} ⚡",
+                                text = coachState.answer,
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.padding(14.dp)
                             )
@@ -335,9 +338,9 @@ fun MuscleWorkoutGuideSection(
                         .height(50.dp)
                         .testTag("muscle_guide_log_move_button")
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.DirectionsRun, contentDescription = null)
+                    Icon(LucideIcons.Activity, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Completed Beginner Move! 🏃")
+                    Text("Completed Beginner Move")
                 }
             }
         }

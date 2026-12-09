@@ -6,16 +6,12 @@ enum class Mascot3dQualityTier(
     val badgeEmoji: String,
     val badgeLabel: String
 ) {
-    LOW_POLY_OFFLINE("🧊", "Low-Poly 3D • Offline"),
-    ULTRA_HD_CLOUD("✨", "Ultra-HD 3D • Wi-Fi")
+    LOW_POLY_OFFLINE("", "Standard 3D"),
+    ULTRA_HD_CLOUD("", "Sculpted HD 3D")
 }
 
 fun resolveMascot3dQualityTier(connectivityTier: ConnectivityTier): Mascot3dQualityTier =
-    if (connectivityTier == ConnectivityTier.WIFI_CONNECTED) {
-        Mascot3dQualityTier.ULTRA_HD_CLOUD
-    } else {
-        Mascot3dQualityTier.LOW_POLY_OFFLINE
-    }
+    Mascot3dQualityTier.ULTRA_HD_CLOUD
 
 enum class Mascot3dMaterialFinish(
     val title: String,

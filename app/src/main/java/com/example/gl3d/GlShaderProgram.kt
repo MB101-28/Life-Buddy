@@ -4,7 +4,11 @@ import android.opengl.GLES20
 import android.util.Log
 
 /**
- * Compact ES 2.0 PBR-lite Blinn-Phong + Fresnel metallic + procedural micro-pattern + optional 2D texture shader.
+ * ES 2.0 PBR-lite studio shader supporting:
+ * - Dual key + cool fill + sky/ground hemisphere bounce lighting
+ * - Blinn-Phong + Fresnel rim + metallic reflectance
+ * - Procedural material patterns (1=plush fur/knit, 2=wood grain, 3=crystal prism, 4=ceramic glaze, 5=soft radial contact shadow)
+ * - Floor height ambient occlusion + optional 2D texture
  */
 class GlShaderProgram {
 
@@ -178,10 +182,21 @@ class GlShaderProgram {
             varying vec3 vWorldNormal;
             varying vec2 vTexCoord;
             void main() {
+                // Pattern mode 5: soft radial contact shadow disc with natural studio falloff
+                if (uPatternMode == 5) {
+                    float d = clamp(length(vTexCoord - vec2(0.5, 0.5)) * 2.0, 0.0, 1.0);
+                    float core = pow(1.0 - d, 1.9);
+                    float penumbra = smoothstep(1.0, 0.15, d) * 0.45;
+                    float falloff = clamp(core * 0.72 + penumbra * 0.28, 0.0, 1.0);
+                    gl_FragColor = vec4(uBaseColor * 0.35, uAlpha * falloff);
+                    return;
+                }
+
                 vec3 n = normalize(vWorldNormal);
                 vec3 v = normalize(uCameraPos - vWorldPos);
-                vec3 keyDir = normalize(vec3(0.48, 0.85, 0.52));
-                vec3 fillDir = normalize(vec3(-0.65, 0.35, -0.42));
+                vec3 keyDir = normalize(vec3(0.46, 0.86, 0.54));
+                vec3 fillDir = normalize(vec3(-0.68, 0.36, -0.38));
+                vec3 backRimDir = normalize(vec3(-0.22, 0.65, -0.72));
 
                 vec3 surfaceColor = uBaseColor;
                 if (uHasTexture > 0) {
@@ -190,46 +205,60 @@ class GlShaderProgram {
                 }
 
                 float sheenBoost = 0.0;
+                float glazeBoost = 0.0;
                 if (uPatternMode == 1) {
-                    // Soft plush fur knit weave + velvet rim fuzz
-                    float weave = sin(vWorldPos.x * 42.0) * sin(vWorldPos.y * 42.0) * sin(vWorldPos.z * 42.0);
-                    surfaceColor *= (0.95 + 0.06 * weave);
-                    sheenBoost = pow(1.0 - max(dot(n, v), 0.0), 1.8) * 0.16;
+                    // Plush fur & cozy knit micro-weave with soft velvet grazing sheen
+                    float weave = sin(vWorldPos.x * 46.0) * sin(vWorldPos.y * 46.0) * sin(vWorldPos.z * 46.0);
+                    float tuft = sin(vWorldPos.x * 19.0 + vWorldPos.z * 23.0);
+                    surfaceColor *= (0.95 + 0.045 * weave + 0.025 * tuft);
+                    sheenBoost = pow(1.0 - max(dot(n, v), 0.0), 1.9) * 0.20;
                 } else if (uPatternMode == 2) {
-                    // Warm hand-carved wood grain
-                    float rings = sin((vWorldPos.x * 16.0 + sin(vWorldPos.y * 5.0) * 1.6) * 2.2);
-                    surfaceColor *= (0.91 + 0.09 * rings);
+                    // Warm hand-finished oak wood grain
+                    float rings = sin((vWorldPos.x * 18.0 + sin(vWorldPos.y * 5.2 + vWorldPos.z * 3.1) * 1.6) * 2.2);
+                    float fine = sin(vWorldPos.z * 42.0 + vWorldPos.x * 12.0) * 0.35;
+                    surfaceColor *= (0.91 + 0.075 * rings + 0.025 * fine);
                 } else if (uPatternMode == 3) {
-                    // Starry crystal prism iridescence
-                    float glint = pow(max(sin(vWorldPos.x * 24.0 + uTimeSec * 2.4) * cos(vWorldPos.y * 24.0 - uTimeSec * 1.9), 0.0), 4.0);
+                    // Starry crystal & shimmer prism iridescence
+                    float glint = pow(max(sin(vWorldPos.x * 24.0 + uTimeSec * 2.2) * cos(vWorldPos.y * 24.0 - uTimeSec * 1.7), 0.0), 4.0);
                     vec3 prism = 0.5 + 0.5 * cos(vec3(0.0, 2.1, 4.2) + vWorldPos.y * 4.0 + dot(n, v) * 3.0);
-                    surfaceColor = mix(surfaceColor, prism, 0.20) + vec3(0.28, 0.26, 0.34) * glint;
+                    surfaceColor = mix(surfaceColor, prism, 0.22) + vec3(0.26, 0.24, 0.32) * glint;
+                } else if (uPatternMode == 4) {
+                    // Satin ceramic / painted clay glaze
+                    float band = sin(vWorldPos.y * 14.0) * 0.025;
+                    surfaceColor *= (0.98 + band);
+                    glazeBoost = pow(max(dot(n, normalize(keyDir + v)), 0.0), 64.0) * 0.22;
                 }
 
                 float keyDiff = max(dot(n, keyDir), 0.0);
-                float fillDiff = max(dot(n, fillDir), 0.0) * 0.34;
+                float fillDiff = max(dot(n, fillDir), 0.0) * 0.38;
+                float rimDiff = max(dot(n, backRimDir), 0.0) * 0.22;
                 float hemi = n.y * 0.5 + 0.5;
-                vec3 ambient = mix(vec3(0.45, 0.42, 0.50), vec3(0.76, 0.74, 0.72), hemi);
+                vec3 ambient = mix(vec3(0.46, 0.43, 0.52), vec3(0.80, 0.77, 0.74), hemi);
+
+                // Subtle height-based floor ambient occlusion for grounded realism
+                float floorAo = mix(0.86, 1.0, clamp(vWorldPos.y * 1.35 + 0.12, 0.0, 1.0));
+                if (uEmissive > 0.08) floorAo = 1.0;
 
                 vec3 h = normalize(keyDir + v);
                 float safeRough = clamp(uRoughness, 0.06, 1.0);
-                float shininess = mix(92.0, 10.0, safeRough);
-                float specStrength = mix(0.55, 0.09, safeRough) + uMetallic * 0.42;
-                float specFactor = pow(max(dot(n, h), 0.0), shininess) * specStrength;
-                vec3 specColor = mix(vec3(1.0, 0.98, 0.94), surfaceColor, uMetallic);
+                float shininess = mix(96.0, 12.0, safeRough);
+                float specStrength = mix(0.58, 0.10, safeRough) + uMetallic * 0.44;
+                float specFactor = pow(max(dot(n, h), 0.0), shininess) * specStrength + glazeBoost;
+                vec3 specColor = mix(vec3(1.0, 0.98, 0.95), surfaceColor, uMetallic);
 
                 float fresnel = pow(1.0 - max(dot(n, v), 0.0), 2.5);
-                vec3 metalEnv = mix(vec3(0.86, 0.90, 0.98), vec3(1.0, 0.92, 0.80), hemi) * (fresnel * uMetallic * 0.55);
-                vec3 rim = vec3(1.0, 0.92, 0.58) * (fresnel * uHighlight * 0.85) + surfaceColor * sheenBoost;
+                vec3 metalEnv = mix(vec3(0.86, 0.91, 0.99), vec3(1.0, 0.92, 0.80), hemi) * (fresnel * uMetallic * 0.58);
+                vec3 studioRim = vec3(0.95, 0.96, 1.0) * (fresnel * 0.12);
+                vec3 highlightRim = vec3(1.0, 0.92, 0.58) * (fresnel * uHighlight * 0.85) + surfaceColor * sheenBoost;
 
-                vec3 lit = surfaceColor * (ambient * 0.78 + keyDiff * 0.66 + fillDiff) +
+                vec3 lit = surfaceColor * ((ambient * 0.78 * floorAo) + keyDiff * 0.68 + fillDiff + rimDiff) +
                     specColor * specFactor +
                     surfaceColor * uEmissive +
                     metalEnv +
-                    rim;
+                    studioRim +
+                    highlightRim;
                 gl_FragColor = vec4(clamp(lit, 0.0, 1.0), uAlpha);
             }
         """
     }
 }
-

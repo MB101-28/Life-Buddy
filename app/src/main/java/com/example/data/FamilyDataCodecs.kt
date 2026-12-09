@@ -1,8 +1,13 @@
 package com.example.data
 
+import com.example.model.AppGuardConfig
+import com.example.model.BuddyVoicePersona
 import com.example.model.CozyRoomState
+import com.example.model.CustomVoiceClip
+import com.example.model.CustomVoiceSlot
 import com.example.model.DEFAULT_KID_ID
 import com.example.model.DEFAULT_MISSED_LOCKDOWN_THRESHOLD
+import com.example.model.DEFAULT_PARENT_GUARDIAN_EMAIL
 import com.example.model.DEFAULT_STARTER_RUG_ID
 import com.example.model.DailyQuest
 import com.example.model.DreamCheckInEntry
@@ -11,6 +16,7 @@ import com.example.model.FamilyRegistry
 import com.example.model.GeneratedStorybook
 import com.example.model.HabitLockdownConfig
 import com.example.model.HabitLockdownState
+import com.example.model.LockScope
 import com.example.model.MascotAccessory
 import com.example.model.MascotBondState
 import com.example.model.MascotHabitat
@@ -21,15 +27,19 @@ import com.example.model.MascotRoomDecor
 import com.example.model.MascotRoomEffect
 import com.example.model.MorningMood
 import com.example.model.MorningSummaryState
+import com.example.model.PasscodeRotationReason
 import com.example.model.PlacedRoomItem
 import com.example.model.QuestType
 import com.example.model.RoomFurnitureCategory
 import com.example.model.RoomFurnitureItem
 import com.example.model.RoomViewMode
+import com.example.model.RotatingPasscodeState
 import com.example.model.StorybookArtStyle
 import com.example.model.StorybookPage
 import com.example.model.StorybookPageStatus
 import com.example.model.StreakState
+import com.example.model.VoicePreferencesState
+import com.example.model.isValidEmailFormat
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -258,11 +268,103 @@ object FamilyDataCodecs {
         if (raw.isNullOrBlank()) return null
         return try {
             val obj = JSONObject(raw)
+            val savedEmail = obj.optString("guardianEmail", "").trim()
+            val resolvedEmail = if (isValidEmailFormat(savedEmail)) savedEmail else DEFAULT_PARENT_GUARDIAN_EMAIL
             HabitLockdownConfig(
                 enabled = obj.optBoolean("enabled", true),
                 missedThreshold = obj.optInt("missedThreshold", DEFAULT_MISSED_LOCKDOWN_THRESHOLD).coerceIn(1, 5),
-                guardianEmail = obj.optString("guardianEmail", ""),
+                guardianEmail = resolvedEmail,
                 gmailConnected = obj.optBoolean("gmailConnected", false)
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun encodeRotatingPasscodeStateJson(state: RotatingPasscodeState): String = JSONObject().apply {
+        put("recipientEmail", state.resolvedRecipientEmail)
+        put("activeCodeHash", state.activeCodeHash)
+        put("previousCodeHashes", JSONArray(state.previousCodeHashes.take(20)))
+        put("rotationSequence", state.rotationSequence)
+        put("lastRotationReason", state.lastRotationReason.name)
+        put("lockScope", state.lockScope.name)
+        put("failedAttemptsSinceRotation", state.failedAttemptsSinceRotation)
+        put("cooldownUntilMillis", state.cooldownUntilMillis)
+        put("lastRotatedAtMillis", state.lastRotatedAtMillis)
+        put("lastEmailSentTo", state.lastEmailSentTo)
+        put("lastEmailStatus", state.lastEmailStatus)
+        put("lastEmailSentMillis", state.lastEmailSentMillis)
+        put("pendingEmailDelivery", state.pendingEmailDelivery)
+        put("pendingEmailCode", state.pendingEmailCode)
+        put("vaultCodeSynced", state.vaultCodeSynced)
+    }.toString()
+
+    fun decodeRotatingPasscodeStateJson(raw: String?): RotatingPasscodeState? {
+        if (raw.isNullOrBlank()) return null
+        return try {
+            val obj = JSONObject(raw)
+            val prevArr = obj.optJSONArray("previousCodeHashes")
+            val prevHashes = buildList {
+                if (prevArr != null) {
+                    for (i in 0 until prevArr.length()) {
+                        val h = prevArr.optString(i, "")
+                        if (h.isNotBlank()) add(h)
+                    }
+                }
+            }.take(20)
+            val rawRecipient = obj.optString("recipientEmail", "").trim()
+            val resolvedRecipient = if (isValidEmailFormat(rawRecipient)) rawRecipient else DEFAULT_PARENT_GUARDIAN_EMAIL
+            RotatingPasscodeState(
+                recipientEmail = resolvedRecipient,
+                activeCodeHash = obj.optString("activeCodeHash", ""),
+                previousCodeHashes = prevHashes,
+                rotationSequence = obj.optInt("rotationSequence", 0).coerceAtLeast(0),
+                lastRotationReason = PasscodeRotationReason.fromRaw(obj.optString("lastRotationReason")),
+                lockScope = LockScope.fromRaw(obj.optString("lockScope")),
+                failedAttemptsSinceRotation = obj.optInt("failedAttemptsSinceRotation", 0).coerceAtLeast(0),
+                cooldownUntilMillis = obj.optLong("cooldownUntilMillis", 0L).coerceAtLeast(0L),
+                lastRotatedAtMillis = obj.optLong("lastRotatedAtMillis", 0L).coerceAtLeast(0L),
+                lastEmailSentTo = obj.optString("lastEmailSentTo", resolvedRecipient).ifBlank { resolvedRecipient },
+                lastEmailStatus = obj.optString("lastEmailStatus", ""),
+                lastEmailSentMillis = obj.optLong("lastEmailSentMillis", 0L).coerceAtLeast(0L),
+                pendingEmailDelivery = obj.optBoolean("pendingEmailDelivery", false),
+                pendingEmailCode = obj.optString("pendingEmailCode", ""),
+                vaultCodeSynced = obj.optBoolean("vaultCodeSynced", false)
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun encodeAppGuardConfigJson(cfg: AppGuardConfig): String = JSONObject().apply {
+        put("enabled", cfg.enabled)
+        put("blockAllOtherAppsDuringSleep", cfg.blockAllOtherAppsDuringSleep)
+        put("blockOtherAppsDuringHabitLockdown", cfg.blockOtherAppsDuringHabitLockdown)
+        put("lockDeviceSettingsDuringLock", cfg.lockDeviceSettingsDuringLock)
+        put("lockedExtraPackages", JSONArray(cfg.lockedExtraPackages.toList()))
+        put("allowlistedPackages", JSONArray(cfg.allowlistedPackages.toList()))
+    }.toString()
+
+    fun decodeAppGuardConfigJson(raw: String?): AppGuardConfig? {
+        if (raw.isNullOrBlank()) return null
+        return try {
+            val obj = JSONObject(raw)
+            fun readStrSet(key: String): Set<String> {
+                val arr = obj.optJSONArray(key) ?: return emptySet()
+                return buildSet {
+                    for (i in 0 until arr.length()) {
+                        val s = arr.optString(i, "").trim()
+                        if (s.isNotBlank()) add(s)
+                    }
+                }
+            }
+            AppGuardConfig(
+                enabled = obj.optBoolean("enabled", true),
+                blockAllOtherAppsDuringSleep = obj.optBoolean("blockAllOtherAppsDuringSleep", true),
+                blockOtherAppsDuringHabitLockdown = obj.optBoolean("blockOtherAppsDuringHabitLockdown", true),
+                lockDeviceSettingsDuringLock = obj.optBoolean("lockDeviceSettingsDuringLock", true),
+                lockedExtraPackages = readStrSet("lockedExtraPackages"),
+                allowlistedPackages = readStrSet("allowlistedPackages")
             )
         } catch (_: Exception) {
             null
@@ -513,7 +615,7 @@ object FamilyDataCodecs {
                                 title = o.optString("title", "Cozy Adventure"),
                                 ideaPrompt = o.optString("ideaPrompt", ""),
                                 artStyle = StorybookArtStyle.fromId(o.optString("artStyle")),
-                                targetPageCount = o.optInt("targetPageCount", pages.size.coerceIn(10, 20)),
+                                targetPageCount = o.optInt("targetPageCount", pages.size.coerceIn(10, 30)),
                                 childName = o.optString("childName", "Buddy"),
                                 mascotName = o.optString("mascotName", "Sprout"),
                                 createdAtMillis = o.optLong("createdAtMillis", 0L),
@@ -525,6 +627,56 @@ object FamilyDataCodecs {
             }
         } catch (_: Exception) {
             emptyList()
+        }
+    }
+
+    fun encodeVoicePrefsJson(state: VoicePreferencesState): String = JSONObject().apply {
+        put("selectedPersona", state.selectedPersona.id)
+        put("preferCustomRecordings", state.preferCustomRecordings)
+        put("customClips", JSONArray().apply {
+            state.customClips.values.forEach { clip ->
+                put(JSONObject().apply {
+                    put("slot", clip.slot.id)
+                    put("filePath", clip.filePath)
+                    put("recordedAtMillis", clip.recordedAtMillis)
+                })
+            }
+        })
+    }.toString()
+
+    fun decodeVoicePrefsJson(raw: String?): VoicePreferencesState? {
+        if (raw.isNullOrBlank()) return null
+        return try {
+            val obj = JSONObject(raw)
+            val persona = BuddyVoicePersona.fromId(obj.optString("selectedPersona"))
+            val preferCustom = obj.optBoolean("preferCustomRecordings", true)
+            val clipsArr = obj.optJSONArray("customClips")
+            val clips = buildMap<CustomVoiceSlot, CustomVoiceClip> {
+                if (clipsArr != null) {
+                    for (i in 0 until clipsArr.length()) {
+                        val c = clipsArr.optJSONObject(i) ?: continue
+                        val slot = CustomVoiceSlot.fromId(c.optString("slot")) ?: continue
+                        val path = c.optString("filePath", "")
+                        if (path.isNotBlank()) {
+                            put(
+                                slot,
+                                CustomVoiceClip(
+                                    slot = slot,
+                                    filePath = path,
+                                    recordedAtMillis = c.optLong("recordedAtMillis", 0L)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            VoicePreferencesState(
+                selectedPersona = persona,
+                preferCustomRecordings = preferCustom,
+                customClips = clips
+            )
+        } catch (_: Exception) {
+            null
         }
     }
 }

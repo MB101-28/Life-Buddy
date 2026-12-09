@@ -14,14 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Timer
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -92,13 +85,13 @@ fun SleepAudioPlayerCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = if (state.isAnythingPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
+                        imageVector = if (state.isAnythingPlaying) LucideIcons.Activity else LucideIcons.Music,
                         contentDescription = null,
                         tint = accentColor
                     )
                     Column {
                         Text(
-                            text = "🎧 Offline Sleep Sounds & Stories",
+                            text = "Offline Sleep Sounds & Stories",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = titleColor
@@ -120,7 +113,7 @@ fun SleepAudioPlayerCard(
                             .height(48.dp)
                             .testTag("sleep_audio_stop_all")
                     ) {
-                        Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(LucideIcons.Square, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Stop")
                     }
@@ -161,15 +154,15 @@ fun SleepAudioPlayerCard(
                         .testTag("sleep_audio_ambient_toggle")
                 ) {
                     Icon(
-                        imageVector = if (state.isAmbientPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        imageVector = if (state.isAmbientPlaying) LucideIcons.Pause else LucideIcons.Play,
                         contentDescription = null
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
                         if (state.isAmbientPlaying) {
-                            "Pause ${state.selectedTrack.emoji} ${state.selectedTrack.title}"
+                            "Pause ${state.selectedTrack.title}"
                         } else {
-                            "Play ${state.selectedTrack.emoji} ${state.selectedTrack.title}"
+                            "Play ${state.selectedTrack.title}"
                         }
                     )
                 }
@@ -184,7 +177,7 @@ fun SleepAudioPlayerCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.AutoStories,
+                        imageVector = LucideIcons.BookOpen,
                         contentDescription = null,
                         tint = accentColor,
                         modifier = Modifier.size(18.dp)
@@ -254,15 +247,16 @@ fun SleepAudioPlayerCard(
                             .testTag("sleep_audio_story_toggle")
                     ) {
                         Icon(
-                            imageVector = if (state.isStoryPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = null
+                            imageVector = if (state.isStoryPlaying) LucideIcons.Pause else LucideIcons.Play,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
                             if (state.isStoryPlaying) {
                                 "Pause (${state.currentParagraphIndex + 1}/${state.selectedStory.paragraphs.size})"
                             } else {
-                                "Read Aloud 🔊"
+                                "Read Aloud"
                             },
                             maxLines = 1
                         )
@@ -276,7 +270,9 @@ fun SleepAudioPlayerCard(
                             .height(48.dp)
                             .testTag("open_story_theater_button")
                     ) {
-                        Text("Theater 📖✨", maxLines = 1)
+                        Icon(LucideIcons.BookOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Theater", maxLines = 1)
                     }
                 }
             }
@@ -292,7 +288,7 @@ fun SleepAudioPlayerCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Timer,
+                        imageVector = LucideIcons.Clock,
                         contentDescription = null,
                         tint = accentColor,
                         modifier = Modifier.size(18.dp)

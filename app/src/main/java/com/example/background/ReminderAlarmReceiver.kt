@@ -61,8 +61,15 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                         }
                         ACTION_SLEEP_LOCK_ENDED -> {
                             if (!eval.status.isLocked && !eval.status.isTamperLocked) {
+                                store.clearManualSleepLock()
                                 NotificationHelper.cancelSleepLockNotification(appContext)
                                 NotificationHelper.cancelBedtimeWarningNotification(appContext)
+                                com.example.guard.AppGuardOverlayController.dismiss(appContext)
+                                val guardSnap = com.example.guard.AppGuardManager.evaluateActiveSnapshot(appContext, store)
+                                com.example.guard.AppGuardManager.syncServiceState(
+                                    context = appContext,
+                                    shouldRun = guardSnap.isAnyLockActive || (guardSnap.appGuardConfig.enabled && guardSnap.appGuardConfig.lockedExtraPackages.isNotEmpty())
+                                )
                                 if (anchor.activeLockSaved) {
                                     store.earnStars(
                                         title = StarEarnReason.SLEEP_NIGHT.label,
@@ -78,12 +85,23 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                                 }
                             } else if (eval.status.isLocked) {
                                 NotificationHelper.showSleepLockPopupNotification(appContext, config, eval.status)
+                                com.example.guard.AppGuardManager.syncServiceState(appContext, shouldRun = true)
                             }
                         }
                         else -> {
                             if (eval.status.isLocked) {
                                 NotificationHelper.cancelBedtimeWarningNotification(appContext)
                                 NotificationHelper.showSleepLockPopupNotification(appContext, config, eval.status)
+                                com.example.guard.AppGuardManager.rotateAndDeliverFromBackground(
+                                    context = appContext,
+                                    store = store,
+                                    reason = com.example.model.PasscodeRotationReason.SLEEP_LOCK_START,
+                                    lockScope = com.example.model.LockScope.SLEEP_LOCK,
+                                    lockTitle = "Bedtime Sleep Lock",
+                                    details = "Sleep Lock started at ${config.formattedStartTime()} until ${eval.status.unlockTimeFormatted}."
+                                )
+                                com.example.guard.AppGuardManager.syncServiceState(appContext, shouldRun = true)
+                                com.example.guard.AppGuardManager.bringLockScreenToFront(appContext, "sleep_lock")
                             } else {
                                 NotificationHelper.cancelSleepLockNotification(appContext)
                             }

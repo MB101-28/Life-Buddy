@@ -355,3 +355,75 @@ test("Cozy room catalog is read-only for signed-in users and user cozyRoom layou
   );
 });
 
+test("Guardian passcode vault allows owner rotating updates and denies cross-user or malformed writes", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+  const updated = new Date(Date.now() - 1000);
+  const validHash = "a".repeat(64);
+  const nextHash = "b".repeat(64);
+
+  // Unauthenticated denied
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("guardianVault").doc("passcodeState").get()
+  );
+
+  // Owner create succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("guardianVault").doc("passcodeState").set({
+      userId: ALICE_UID,
+      recipientEmail: "munezeroboncoeur4@gmail.com",
+      activeCode: "482913",
+      activeCodeHash: validHash,
+      rotationSequence: 1,
+      lastRotationReason: "SLEEP_LOCK_START",
+      lockScope: "SLEEP_LOCK",
+      emailDelivered: true,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Owner post-unlock rotation update succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("guardianVault").doc("passcodeState").update({
+      activeCode: "917304",
+      activeCodeHash: nextHash,
+      rotationSequence: 2,
+      lastRotationReason: "POST_UNLOCK_ROTATION",
+      lockScope: "NONE",
+      emailDelivered: true,
+      updatedAt: updated,
+    })
+  );
+
+  // Cross-user read & write rejected
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("guardianVault").doc("passcodeState").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("guardianVault").doc("passcodeState").update({
+      activeCode: "000000",
+      updatedAt: updated,
+    })
+  );
+
+  // Malformed code or static 4-digit PIN rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("guardianVault").doc("passcodeState").update({
+      activeCode: "1234",
+      updatedAt: updated,
+    })
+  );
+
+  // Invalid rotation reason or extra ghost field rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("guardianVault").doc("passcodeState").update({
+      lastRotationReason: "STATIC_FOREVER",
+      updatedAt: updated,
+    })
+  );
+});
+
+

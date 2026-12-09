@@ -130,6 +130,25 @@ service cloud.firestore {
              (!('viewMode' in data) || (data.viewMode is string && data.viewMode in ['VIEW_2D', 'VIEW_3D']));
     }
 
+    function isValidGuardianVault(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.recipientEmail is string && data.recipientEmail.size() >= 5 && data.recipientEmail.size() <= 120 &&
+             data.activeCode is string && data.activeCode.size() == 6 && data.activeCode.matches('^[0-9]{6}$') &&
+             data.activeCodeHash is string && data.activeCodeHash.size() == 64 && data.activeCodeHash.matches('^[a-fA-F0-9]{64}$') &&
+             data.rotationSequence is int && data.rotationSequence >= 0 && data.rotationSequence <= 1000000 &&
+             data.lastRotationReason in [
+               'INITIAL_SETUP',
+               'SLEEP_LOCK_START',
+               'HABIT_LOCKDOWN_START',
+               'APP_GUARD_TRIGGER',
+               'POST_UNLOCK_ROTATION',
+               'FAILED_ATTEMPTS_ROTATION',
+               'MANUAL_ROTATE'
+             ] &&
+             data.lockScope in ['NONE', 'SLEEP_LOCK', 'HABIT_LOCKDOWN', 'APP_GUARD'] &&
+             data.emailDelivered is bool;
+    }
+
     match /roomCatalog/{itemId} {
       allow get: if isSignedIn() && isValidId(itemId);
       allow list: if isSignedIn();
@@ -343,6 +362,42 @@ service cloud.firestore {
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(roomId);
+      }
+
+      match /guardianVault/{vaultId} {
+        allow get: if isOwner(userId) && isValidId(vaultId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(vaultId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'recipientEmail', 'activeCode', 'activeCodeHash',
+                           'rotationSequence', 'lastRotationReason', 'lockScope',
+                           'emailDelivered', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'recipientEmail', 'activeCode', 'activeCodeHash',
+                           'rotationSequence', 'lastRotationReason', 'lockScope',
+                           'emailDelivered', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidGuardianVault(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(vaultId) &&
+                         isValidGuardianVault(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'recipientEmail', 'activeCode', 'activeCodeHash',
+                           'rotationSequence', 'lastRotationReason', 'lockScope',
+                           'emailDelivered', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(vaultId);
       }
     }
   }

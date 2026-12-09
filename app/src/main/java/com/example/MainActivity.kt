@@ -1,6 +1,8 @@
 package com.example
 
 import android.app.Activity
+import android.app.ActivityManager
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -14,20 +16,20 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.WaterDrop
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import com.example.ui.theme.LucideIcons
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -69,7 +71,10 @@ import com.example.data.LocalPreferencesStore
 import com.example.data.NetworkMonitor
 import com.example.data.PhotoPrivacyManager
 import com.example.data.configureAppCheck
+import com.example.guard.AppGuardManager
+import com.example.guard.AppGuardOverlayController
 import com.example.model.DailyHabitLog
+import com.example.model.HealthQuickAction
 import com.example.model.MascotMood
 import com.example.model.ScheduleItem
 import com.example.model.ScheduleType
@@ -80,6 +85,8 @@ import com.example.model.formatClockTime
 import com.example.ui.AlarmRingScreen
 import com.example.ui.AuthScreen
 import com.example.ui.BedtimeScreen
+import com.example.ui.BuddyLoadingKind
+import com.example.ui.BuddyLoadingVisual
 import com.example.ui.ChildSettingsScreen
 import com.example.ui.FamilyKidSwitcherDialog
 import com.example.ui.GuardianDashboardScreen
@@ -112,11 +119,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
-    HOME("Home", Icons.Rounded.Home),
-    WATER("Water", Icons.Rounded.WaterDrop),
-    ROUTINES("Routines", Icons.Rounded.Checklist),
-    PROGRESS("Buddy", Icons.Rounded.EmojiEvents),
-    SETTINGS("Settings", Icons.Rounded.Settings)
+    TODAY("Today", LucideIcons.Home),
+    HABITS("Habits", LucideIcons.CheckSquare),
+    STUDIO("Studio", LucideIcons.Sparkles),
+    SETTINGS("Settings", LucideIcons.Settings)
 }
 
 private sealed interface FullScreenOverlay {
@@ -133,6 +139,13 @@ class MainActivity : ComponentActivity() {
 
     private var deepLinkRoute by mutableStateOf<String?>(null)
     private var deepLinkScheduleId by mutableStateOf<String?>(null)
+    private var isWindowFocused by mutableStateOf(false)
+
+    @Volatile
+    private var isLockActiveNow: Boolean = false
+
+    @Volatile
+    private var activeLockRoute: String = "sleep_lock"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -144,12 +157,66 @@ class MainActivity : ComponentActivity() {
             LifeBuddyRootApp(
                 deepLinkRoute = deepLinkRoute,
                 deepLinkScheduleId = deepLinkScheduleId,
+                isWindowFocused = isWindowFocused,
+                onSyncLockContainmentState = { locked, route ->
+                    isLockActiveNow = locked
+                    activeLockRoute = route
+                },
+                onSyncLockTaskPinning = { shouldPin -> syncLockTaskPinning(shouldPin) },
                 onDeepLinkConsumed = {
                     deepLinkRoute = null
                     deepLinkScheduleId = null
                 }
             )
         }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        triggerInstantDepartureContainment()
+    }
+
+    private fun triggerInstantDepartureContainment() {
+        val snap = AppGuardManager.getCachedSnapshotFast(maxAgeMs = 60_000L)
+        val locked = isLockActiveNow || (snap?.isAnyLockActive == true)
+        if (!locked || AppGuardManager.isExternalLaunchGraceActive()) return
+        AppGuardManager.setOwnAppForegroundState(
+            ownPackageName = applicationContext.packageName,
+            resumed = false,
+            focused = false
+        )
+        val route = snap?.let { if (it.isSleepLocked) "sleep_lock" else "habit_lockdown" } ?: activeLockRoute
+        AppGuardManager.showLockOverlayImmediatelyFromApp(applicationContext)
+        AppGuardManager.syncServiceState(applicationContext, shouldRun = true)
+        AppGuardManager.bringLockScreenToFront(applicationContext, route = route)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        isWindowFocused = hasFocus
+        AppGuardManager.setOwnAppForegroundState(
+            ownPackageName = applicationContext.packageName,
+            resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+            focused = hasFocus
+        )
+        if (hasFocus) {
+            AppGuardOverlayController.dismissOnlyIfOwnAppFocused(applicationContext)
+        }
+    }
+
+    private fun syncLockTaskPinning(shouldPin: Boolean): Boolean {
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+        val isPinned = runCatching {
+            am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
+        }.getOrDefault(false)
+        if (shouldPin && !isPinned) {
+            runCatching { startLockTask() }
+        } else if (!shouldPin && isPinned) {
+            runCatching { stopLockTask() }
+        }
+        return runCatching {
+            am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
+        }.getOrDefault(false)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -193,6 +260,9 @@ class MainActivity : ComponentActivity() {
 private fun LifeBuddyRootApp(
     deepLinkRoute: String?,
     deepLinkScheduleId: String?,
+    isWindowFocused: Boolean,
+    onSyncLockContainmentState: (Boolean, String) -> Unit,
+    onSyncLockTaskPinning: (Boolean) -> Boolean,
     onDeepLinkConsumed: () -> Unit
 ) {
     val context = LocalContext.current
@@ -253,8 +323,16 @@ private fun LifeBuddyRootApp(
             if (user == null && !isGuestMode) {
                 LifeBuddyTheme {
                     if (!checkedAutoSignIn) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
+                        Box(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            BuddyLoadingVisual(
+                                kind = BuddyLoadingKind.HEALTH_SYNC,
+                                label = "Waking up LifeBuddy... ✨",
+                                compact = true,
+                                modifier = Modifier.widthIn(max = 340.dp)
+                            )
                         }
                     } else {
                         AuthScreen(
@@ -285,6 +363,9 @@ private fun LifeBuddyRootApp(
                         isGuestMode = effectiveGuest,
                         deepLinkRoute = deepLinkRoute,
                         deepLinkScheduleId = deepLinkScheduleId,
+                        isWindowFocused = isWindowFocused,
+                        onSyncLockContainmentState = onSyncLockContainmentState,
+                        onSyncLockTaskPinning = onSyncLockTaskPinning,
                         onDeepLinkConsumed = onDeepLinkConsumed,
                         onDisableGuestMode = {
                             scope.launch { localStore.setGuestMode(false) }
@@ -313,6 +394,9 @@ private fun AuthenticatedLifeBuddyShell(
     isGuestMode: Boolean,
     deepLinkRoute: String?,
     deepLinkScheduleId: String?,
+    isWindowFocused: Boolean,
+    onSyncLockContainmentState: (Boolean, String) -> Unit,
+    onSyncLockTaskPinning: (Boolean) -> Boolean,
     onDeepLinkConsumed: () -> Unit,
     onDisableGuestMode: () -> Unit,
     onSignOutClick: () -> Unit
@@ -374,12 +458,19 @@ private fun AuthenticatedLifeBuddyShell(
     val isRoomCatalogSyncing by lifeBuddyVm.isRoomCatalogSyncing.collectAsStateWithLifecycle()
     val storybooks by lifeBuddyVm.storybooks.collectAsStateWithLifecycle()
     val voiceCheerEnabled by lifeBuddyVm.voiceCheerEnabled.collectAsStateWithLifecycle()
+    val voicePrefs by lifeBuddyVm.voicePrefs.collectAsStateWithLifecycle()
+    val dailyHealthAssessment by lifeBuddyVm.dailyHealthAssessment.collectAsStateWithLifecycle()
     val dailyQuests by lifeBuddyVm.dailyQuests.collectAsStateWithLifecycle()
     val morningSummary by lifeBuddyVm.morningSummary.collectAsStateWithLifecycle()
     val dreamEntries by lifeBuddyVm.dreamEntries.collectAsStateWithLifecycle()
     val habitLockdownConfig by lifeBuddyVm.habitLockdownConfig.collectAsStateWithLifecycle()
     val habitLockdownState by lifeBuddyVm.habitLockdownState.collectAsStateWithLifecycle()
     val pendingEmailConsentIntent by lifeBuddyVm.pendingEmailConsentIntent.collectAsStateWithLifecycle()
+    val hydrationStreakState by lifeBuddyVm.hydrationStreakState.collectAsStateWithLifecycle()
+    val rotatingPasscodeState by lifeBuddyVm.rotatingPasscodeState.collectAsStateWithLifecycle()
+    val appGuardConfig by lifeBuddyVm.appGuardConfig.collectAsStateWithLifecycle()
+    val appGuardPermissions by lifeBuddyVm.appGuardPermissions.collectAsStateWithLifecycle()
+    val parentVaultRecord by lifeBuddyVm.parentVaultRecord.collectAsStateWithLifecycle()
 
     val chatMessages by buddyAiVm.messages.collectAsStateWithLifecycle()
     val isChatSending by buddyAiVm.isSending.collectAsStateWithLifecycle()
@@ -398,9 +489,10 @@ private fun AuthenticatedLifeBuddyShell(
     val aiSculptState by buddyAiVm.aiSculptState.collectAsStateWithLifecycle()
     val activeAi3dProp by buddyAiVm.activeAi3dProp.collectAsStateWithLifecycle()
     val selected3dFinish by buddyAiVm.selected3dFinish.collectAsStateWithLifecycle()
-    val aiSculptState by buddyAiVm.aiSculptState.collectAsStateWithLifecycle()
-    val activeAi3dProp by buddyAiVm.activeAi3dProp.collectAsStateWithLifecycle()
-    val selected3dFinish by buddyAiVm.selected3dFinish.collectAsStateWithLifecycle()
+
+    LaunchedEffect(voicePrefs.selectedPersona) {
+        buddyAiVm.setSelectedVoicePersona(voicePrefs.selectedPersona)
+    }
 
     val gmailConsentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -429,8 +521,9 @@ private fun AuthenticatedLifeBuddyShell(
     val habitLogs = (habitLogsState as? UiState.Success)?.data ?: emptyList()
     val achievements = (achievementsState as? UiState.Success)?.data ?: emptyList()
 
-    var selectedTab by remember { mutableStateOf(MainTab.HOME) }
-    var progressSubTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember { mutableStateOf(MainTab.TODAY) }
+    var habitsSubTab by remember { mutableIntStateOf(0) }
+    var progressSubTab by remember { mutableIntStateOf(1) }
     var activeOverlay by remember { mutableStateOf<FullScreenOverlay>(FullScreenOverlay.None) }
     var showGuardianPinDialog by remember { mutableStateOf(false) }
     var showTreeBuddyPasscodeDialog by remember { mutableStateOf(false) }
@@ -483,7 +576,7 @@ private fun AuthenticatedLifeBuddyShell(
     LaunchedEffect(deepLinkRoute, deepLinkScheduleId) {
         when (deepLinkRoute) {
             "home" -> {
-                selectedTab = MainTab.HOME
+                selectedTab = MainTab.TODAY
                 activeOverlay = FullScreenOverlay.None
                 onDeepLinkConsumed()
             }
@@ -500,37 +593,39 @@ private fun AuthenticatedLifeBuddyShell(
                 activeOverlay = FullScreenOverlay.Bedtime
                 onDeepLinkConsumed()
             }
-            "sleep_lock" -> {
+            "sleep_lock", "habit_lockdown" -> {
                 sleepLockNowMillis = System.currentTimeMillis()
                 sleepLockElapsedMs = SystemClock.elapsedRealtime()
+                lifeBuddyVm.refreshAppGuardPermissions()
                 onDeepLinkConsumed()
             }
             "routines" -> {
-                selectedTab = MainTab.ROUTINES
+                habitsSubTab = 1
+                selectedTab = MainTab.HABITS
                 activeOverlay = FullScreenOverlay.None
                 onDeepLinkConsumed()
             }
             "rewards" -> {
                 progressSubTab = 6
-                selectedTab = MainTab.PROGRESS
+                selectedTab = MainTab.STUDIO
                 activeOverlay = FullScreenOverlay.None
                 onDeepLinkConsumed()
             }
             "boutique" -> {
                 progressSubTab = 4
-                selectedTab = MainTab.PROGRESS
+                selectedTab = MainTab.STUDIO
                 activeOverlay = FullScreenOverlay.None
                 onDeepLinkConsumed()
             }
             "storybooks" -> {
                 progressSubTab = 3
-                selectedTab = MainTab.PROGRESS
+                selectedTab = MainTab.STUDIO
                 activeOverlay = FullScreenOverlay.None
                 onDeepLinkConsumed()
             }
             "cozy_room" -> {
                 progressSubTab = 2
-                selectedTab = MainTab.PROGRESS
+                selectedTab = MainTab.STUDIO
                 activeOverlay = FullScreenOverlay.None
                 onDeepLinkConsumed()
             }
@@ -540,7 +635,7 @@ private fun AuthenticatedLifeBuddyShell(
             }
             "homework_art" -> {
                 progressSubTab = 7
-                selectedTab = MainTab.PROGRESS
+                selectedTab = MainTab.STUDIO
                 activeOverlay = FullScreenOverlay.None
                 onDeepLinkConsumed()
             }
@@ -554,16 +649,66 @@ private fun AuthenticatedLifeBuddyShell(
         }
     }
 
+    val anyContainmentLockActive = activeOverlay !is FullScreenOverlay.AlarmRing &&
+        (sleepLockStatus.isLocked || habitLockdownState.isLocked)
+
+    LaunchedEffect(anyContainmentLockActive, sleepLockStatus.isLocked) {
+        onSyncLockContainmentState(
+            anyContainmentLockActive,
+            if (sleepLockStatus.isLocked) "sleep_lock" else "habit_lockdown"
+        )
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, isWindowFocused, sleepLockStatus.isLocked, habitLockdownState.isLocked) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                sleepLockNowMillis = System.currentTimeMillis()
-                sleepLockElapsedMs = SystemClock.elapsedRealtime()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    sleepLockNowMillis = System.currentTimeMillis()
+                    sleepLockElapsedMs = SystemClock.elapsedRealtime()
+                    AppGuardManager.setOwnAppForegroundState(
+                        ownPackageName = appContext.packageName,
+                        resumed = true,
+                        focused = isWindowFocused
+                    )
+                    if (isWindowFocused) {
+                        AppGuardOverlayController.dismissOnlyIfOwnAppFocused(appContext)
+                    }
+                    lifeBuddyVm.refreshAppGuardPermissions()
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    AppGuardManager.setOwnAppForegroundState(
+                        ownPackageName = appContext.packageName,
+                        resumed = false,
+                        focused = false
+                    )
+                    if ((sleepLockStatus.isLocked || habitLockdownState.isLocked) &&
+                        !AppGuardManager.isExternalLaunchGraceActive()
+                    ) {
+                        val targetRoute = if (sleepLockStatus.isLocked) "sleep_lock" else "habit_lockdown"
+                        AppGuardManager.showLockOverlayImmediatelyFromApp(appContext)
+                        AppGuardManager.syncServiceState(appContext, shouldRun = true)
+                        AppGuardManager.bringLockScreenToFront(appContext, route = targetRoute)
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val needsFallbackPinning = anyContainmentLockActive && !appGuardPermissions.isFullHardenedGuardReady
+
+    LaunchedEffect(needsFallbackPinning, isWindowFocused) {
+        if (needsFallbackPinning && isWindowFocused && !AppGuardManager.isExternalLaunchGraceActive()) {
+            onSyncLockTaskPinning(true)
+            delay(350L)
+            lifeBuddyVm.refreshAppGuardPermissions()
+        } else if (!needsFallbackPinning) {
+            onSyncLockTaskPinning(false)
+            lifeBuddyVm.refreshAppGuardPermissions()
+        }
     }
 
     LaunchedEffect(sleepLockStatus.isLocked) {
@@ -618,11 +763,27 @@ private fun AuthenticatedLifeBuddyShell(
         fontScaleLevel = activeProfile.resolvedFontScale()
     ) {
         if (activeOverlay !is FullScreenOverlay.AlarmRing && sleepLockStatus.isLocked) {
+            val allowlistedSleepApps = remember(appGuardConfig.allowlistedPackages) {
+                if (appGuardConfig.allowlistedPackages.isEmpty()) {
+                    emptyList()
+                } else {
+                    lifeBuddyVm.getInstalledLaunchableApps()
+                        .filter { it.packageName in appGuardConfig.allowlistedPackages }
+                }
+            }
             SleepLockScreen(
                 childName = activeProfile.childName,
                 status = sleepLockStatus,
                 morningAlarms = schedules,
                 sleepAudioState = sleepAudioState,
+                rotatingPasscodeState = rotatingPasscodeState,
+                appGuardPermissions = appGuardPermissions,
+                allowlistedApps = allowlistedSleepApps,
+                onLaunchAllowedApp = { pkg ->
+                    onSyncLockTaskPinning(false)
+                    AppGuardManager.markApprovedExternalLaunch(pkg, graceMs = 2_500L)
+                    AppGuardManager.launchAllowedPackage(appContext, pkg)
+                },
                 onSelectAmbientTrack = { lifeBuddyVm.selectAmbientTrack(it) },
                 onToggleAmbientAudio = { lifeBuddyVm.toggleAmbientAudio() },
                 onSelectBedtimeStory = { lifeBuddyVm.selectBedtimeStory(it) },
@@ -631,13 +792,19 @@ private fun AuthenticatedLifeBuddyShell(
                 onJumpStoryParagraph = { lifeBuddyVm.jumpToStoryParagraph(it) },
                 onSelectSleepTimer = { lifeBuddyVm.selectSleepTimer(it) },
                 onStopSleepAudio = { lifeBuddyVm.stopSleepAudio() },
-                onUnlockWithParentPin = { pin ->
-                    val ok = lifeBuddyVm.unlockSleepLockWithParentPin(pin)
-                    if (ok) {
+                onVerifyRotatingUnlock = { code ->
+                    val res = lifeBuddyVm.verifySleepLockUnlock(code)
+                    if (res is com.example.model.PasscodeVerifyResult.Valid) {
+                        onSyncLockTaskPinning(false)
                         sleepLockNowMillis = System.currentTimeMillis()
                         sleepLockElapsedMs = SystemClock.elapsedRealtime()
                     }
-                    ok
+                    res
+                },
+                onResendRotateCode = { lifeBuddyVm.manualRotateAndEmailPasscode() },
+                onEmergencyCall = {
+                    onSyncLockTaskPinning(false)
+                    AppGuardManager.launchEmergencyDialer(appContext)
                 }
             )
         } else if (activeOverlay !is FullScreenOverlay.AlarmRing && habitLockdownState.isLocked) {
@@ -645,9 +812,19 @@ private fun AuthenticatedLifeBuddyShell(
                 childName = activeProfile.childName,
                 lockdownConfig = habitLockdownConfig,
                 lockdownState = habitLockdownState,
-                onUnlockWithCode = { code -> lifeBuddyVm.unlockHabitLockdownWithCode(code) },
+                rotatingPasscodeState = rotatingPasscodeState,
+                onVerifyRotatingUnlock = { code ->
+                    val res = lifeBuddyVm.verifyHabitLockdownUnlock(code)
+                    if (res is com.example.model.PasscodeVerifyResult.Valid) {
+                        onSyncLockTaskPinning(false)
+                    }
+                    res
+                },
                 onResendEmail = { lifeBuddyVm.resendLockdownPasscodeEmail() },
-                onUnlockWithParentPin = { pin -> lifeBuddyVm.unlockHabitLockdownWithParentPin(pin) }
+                onEmergencyCall = {
+                    onSyncLockTaskPinning(false)
+                    AppGuardManager.launchEmergencyDialer(appContext)
+                }
             )
         } else when (val overlay = activeOverlay) {
             is FullScreenOverlay.WaterCheckIn -> {
@@ -658,10 +835,10 @@ private fun AuthenticatedLifeBuddyShell(
                     onCreatePhotoTarget = { lifeBuddyVm.createPhotoCaptureTarget() },
                     onCreateVideoTarget = { lifeBuddyVm.createVideoCaptureTarget() },
                     onDeleteTempVideo = { lifeBuddyVm.deleteTempVideo(it) },
-                    onVerifyWaterVideo = { bytes, mime ->
-                        buddyAiVm.verifyWaterDrinkingVideo(
-                            videoBytes = bytes,
-                            mimeType = mime,
+                    onVerifyWaterVideoFile = { filePath ->
+                        buddyAiVm.verifyWaterDrinkingVideoFromFile(
+                            filePath = filePath,
+                            mimeType = "video/mp4",
                             childName = activeProfile.childName,
                             onVerifiedPasscodeIssue = { lifeBuddyVm.issuePasscodeAfterFullGlass() }
                         )
@@ -700,9 +877,17 @@ private fun AuthenticatedLifeBuddyShell(
                     isOnline = isOnline,
                     onCreateVideoTarget = { lifeBuddyVm.createVideoCaptureTarget() },
                     onDeleteTempVideo = { lifeBuddyVm.deleteTempVideo(it) },
-                    onVerifyActivityVideo = { bytes, mime, activity ->
-                        buddyAiVm.verifyActivityVideo(
-                            videoBytes = bytes,
+                    onVerifyActivityVideoFile = { filePath, activity ->
+                        buddyAiVm.verifyActivityVideoFromFile(
+                            filePath = filePath,
+                            mimeType = "video/mp4",
+                            activity = activity,
+                            childName = activeProfile.childName
+                        )
+                    },
+                    onVerifyActivityVideoUri = { uri, mime, activity ->
+                        buddyAiVm.verifyActivityVideoFromUri(
+                            videoUri = uri,
                             mimeType = mime,
                             activity = activity,
                             childName = activeProfile.childName
@@ -756,7 +941,14 @@ private fun AuthenticatedLifeBuddyShell(
                     schedules = schedules,
                     habitLogs = habitLogs,
                     sleepLockConfig = sleepLockConfig,
+                    appGuardPermissions = appGuardPermissions,
                     sleepAudioState = sleepAudioState,
+                    onStartSleepLockNow = {
+                        lifeBuddyVm.startManualSleepLockNow()
+                        sleepLockNowMillis = System.currentTimeMillis()
+                        sleepLockElapsedMs = SystemClock.elapsedRealtime()
+                        activeOverlay = FullScreenOverlay.None
+                    },
                     onSelectAmbientTrack = { lifeBuddyVm.selectAmbientTrack(it) },
                     onToggleAmbientAudio = { lifeBuddyVm.toggleAmbientAudio() },
                     onSelectBedtimeStory = { lifeBuddyVm.selectBedtimeStory(it) },
@@ -768,6 +960,11 @@ private fun AuthenticatedLifeBuddyShell(
                     onToggleSleepItem = { itemId, selectedIds ->
                         lifeBuddyVm.toggleSleepPrepItem(itemId, selectedIds)
                     },
+                    onOpenOverlaySettings = { AppGuardManager.openOverlaySettings(appContext) },
+                    onOpenAccessibilitySettings = { AppGuardManager.openAccessibilitySettings(appContext) },
+                    onOpenUsageSettings = { AppGuardManager.openUsageAccessSettings(appContext) },
+                    onOpenPinningSettings = { AppGuardManager.openAppPinningSettings(appContext) },
+                    onRefreshPermissions = { lifeBuddyVm.refreshAppGuardPermissions() },
                     onOpenGuardianMode = { showGuardianPinDialog = true },
                     onBack = { activeOverlay = FullScreenOverlay.None }
                 )
@@ -803,6 +1000,9 @@ private fun AuthenticatedLifeBuddyShell(
             }
 
             is FullScreenOverlay.Guardian -> {
+                val installedLaunchableApps = remember(activeOverlay) {
+                    lifeBuddyVm.getInstalledLaunchableApps()
+                }
                 GuardianDashboardScreen(
                     profile = activeProfile,
                     isGuestMode = isGuestMode,
@@ -820,13 +1020,33 @@ private fun AuthenticatedLifeBuddyShell(
                     familyLeaderboard = familyLeaderboard,
                     habitLockdownConfig = habitLockdownConfig,
                     habitLockdownState = habitLockdownState,
+                    appGuardConfig = appGuardConfig,
+                    appGuardPermissions = appGuardPermissions,
+                    installedApps = installedLaunchableApps,
+                    rotatingPasscodeState = rotatingPasscodeState,
+                    parentVaultRecord = parentVaultRecord,
                     allowMobileDataForAi = connectivityStatus.allowMobileDataForAi,
                     onSetAllowMobileDataForAi = { lifeBuddyVm.setAllowMobileDataForAi(it) },
                     onLivePreviewProfile = { lifeBuddyVm.setLivePreviewProfile(it) },
                     onSaveProfile = { lifeBuddyVm.saveProfile(it) },
                     onUpdateScreenTimeLimit = { lifeBuddyVm.updateScreenTimeLimit(it) },
                     onUpdateSleepLockConfig = { lifeBuddyVm.updateSleepLockConfig(it) },
+                    onStartManualSleepLockNow = {
+                        lifeBuddyVm.startManualSleepLockNow()
+                        sleepLockNowMillis = System.currentTimeMillis()
+                        sleepLockElapsedMs = SystemClock.elapsedRealtime()
+                        activeOverlay = FullScreenOverlay.None
+                    },
                     onRearmSleepLockTonight = { lifeBuddyVm.rearmSleepLockTonight() },
+                    onSaveAppGuardConfig = { lifeBuddyVm.saveAppGuardConfig(it) },
+                    onOpenOverlaySettings = { AppGuardManager.openOverlaySettings(appContext) },
+                    onOpenUsageSettings = { AppGuardManager.openUsageAccessSettings(appContext) },
+                    onOpenAccessibilitySettings = { AppGuardManager.openAccessibilitySettings(appContext) },
+                    onOpenNotificationSettings = { AppGuardManager.openNotificationSettings(appContext) },
+                    onOpenExactAlarmSettings = { AppGuardManager.openExactAlarmSettings(appContext) },
+                    onOpenBatterySettings = { AppGuardManager.openBatteryOptimizationSettings(appContext) },
+                    onRefreshAppGuardPermissions = { lifeBuddyVm.refreshAppGuardPermissions() },
+                    onManualRotatePasscode = { lifeBuddyVm.manualRotateAndEmailPasscode() },
                     onClearTamperEvents = { lifeBuddyVm.clearTamperAlerts() },
                     onSaveRewardItem = { lifeBuddyVm.saveRewardItem(it) },
                     onDeleteRewardItem = { lifeBuddyVm.deleteRewardItem(it) },
@@ -881,7 +1101,9 @@ private fun AuthenticatedLifeBuddyShell(
                                         NavigationBarItem(
                                             selected = selectedTab == tab,
                                             onClick = {
-                                                if (tab == MainTab.PROGRESS) progressSubTab = 0
+                                                if (tab == MainTab.STUDIO && selectedTab != MainTab.STUDIO) {
+                                                    progressSubTab = 1
+                                                }
                                                 selectedTab = tab
                                             },
                                             icon = { Icon(tab.icon, contentDescription = tab.label) },
@@ -904,7 +1126,9 @@ private fun AuthenticatedLifeBuddyShell(
                                         NavigationRailItem(
                                             selected = selectedTab == tab,
                                             onClick = {
-                                                if (tab == MainTab.PROGRESS) progressSubTab = 0
+                                                if (tab == MainTab.STUDIO && selectedTab != MainTab.STUDIO) {
+                                                    progressSubTab = 1
+                                                }
                                                 selectedTab = tab
                                             },
                                             icon = { Icon(tab.icon, contentDescription = tab.label) },
@@ -917,7 +1141,7 @@ private fun AuthenticatedLifeBuddyShell(
 
                             Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                                 when (selectedTab) {
-                                    MainTab.HOME -> {
+                                    MainTab.TODAY -> {
                                         HomeDashboardScreen(
                                             profile = activeProfile,
                                             schedules = schedules,
@@ -942,6 +1166,22 @@ private fun AuthenticatedLifeBuddyShell(
                                             habitLockdownConfig = habitLockdownConfig,
                                             habitLockdownState = habitLockdownState,
                                             mascotBondState = mascotBondState,
+                                            hydrationStreak = hydrationStreakState,
+                                            healthAssessment = dailyHealthAssessment,
+                                            onHealthQuickAction = { action ->
+                                                when (action) {
+                                                    HealthQuickAction.LOG_WATER ->
+                                                        activeOverlay = FullScreenOverlay.WaterCheckIn
+                                                    HealthQuickAction.OPEN_ROUTINES -> {
+                                                        habitsSubTab = 1
+                                                        selectedTab = MainTab.HABITS
+                                                    }
+                                                    HealthQuickAction.LOG_MOVEMENT ->
+                                                        lifeBuddyVm.quickLogMovementBreak()
+                                                    HealthQuickAction.OPEN_SLEEP_WELLNESS ->
+                                                        activeOverlay = FullScreenOverlay.Bedtime
+                                                }
+                                            },
                                             onPetMascot = { isRub -> lifeBuddyVm.petMascot(isRub) },
                                             onOpenKidSwitcher = { showKidSwitcherDialog = true },
                                             onBuyFreezeShield = { lifeBuddyVm.buyFreezeShield() },
@@ -952,7 +1192,6 @@ private fun AuthenticatedLifeBuddyShell(
                                             onDismissMorningSummary = { lifeBuddyVm.dismissMorningSummary() },
                                             onRefreshHealth = { lifeBuddyVm.refreshSystemHealth() },
                                             onOpenWaterCheckIn = { activeOverlay = FullScreenOverlay.WaterCheckIn },
-                                            onQuickLogWaterSip = { lifeBuddyVm.quickLogWaterSip() },
                                             onOpenPasscodeGate = { showTreeBuddyPasscodeDialog = true },
                                             onSummonTreeBuddy = { lifeBuddyVm.triggerTreeBuddyReminder() },
                                             onRefreshMascotUpdate = {
@@ -969,23 +1208,23 @@ private fun AuthenticatedLifeBuddyShell(
                                             },
                                             onOpenMascotStudio = {
                                                 progressSubTab = 1
-                                                selectedTab = MainTab.PROGRESS
+                                                selectedTab = MainTab.STUDIO
                                             },
                                             onOpenCozyRoom = {
                                                 progressSubTab = 2
-                                                selectedTab = MainTab.PROGRESS
+                                                selectedTab = MainTab.STUDIO
                                             },
                                             onOpenStorybooks = {
                                                 progressSubTab = 3
-                                                selectedTab = MainTab.PROGRESS
+                                                selectedTab = MainTab.STUDIO
                                             },
                                             onOpenDocsAndArt = {
                                                 progressSubTab = 7
-                                                selectedTab = MainTab.PROGRESS
+                                                selectedTab = MainTab.STUDIO
                                             },
                                             onOpenMascotBoutique = {
                                                 progressSubTab = 4
-                                                selectedTab = MainTab.PROGRESS
+                                                selectedTab = MainTab.STUDIO
                                             },
                                             onAddOutsideScreenMinutes = { mins ->
                                                 lifeBuddyVm.logOutsideScreenMinutes(mins)
@@ -999,16 +1238,19 @@ private fun AuthenticatedLifeBuddyShell(
                                             onOpenBedtime = { activeOverlay = FullScreenOverlay.Bedtime },
                                             onOpenRewards = {
                                                 progressSubTab = 6
-                                                selectedTab = MainTab.PROGRESS
+                                                selectedTab = MainTab.STUDIO
                                             },
                                             onOpenWidgetStudio = {
                                                 activeOverlay = FullScreenOverlay.WidgetStudio
                                             },
                                             onOpenBuddyChat = {
                                                 progressSubTab = 5
-                                                selectedTab = MainTab.PROGRESS
+                                                selectedTab = MainTab.STUDIO
                                             },
-                                            onOpenRoutines = { selectedTab = MainTab.ROUTINES },
+                                            onOpenRoutines = {
+                                                habitsSubTab = 1
+                                                selectedTab = MainTab.HABITS
+                                            },
                                             onOpenGuardianPin = { showGuardianPinDialog = true },
                                             onRequestAiTip = {
                                                 buddyAiVm.generateRoutineTip(
@@ -1020,35 +1262,80 @@ private fun AuthenticatedLifeBuddyShell(
                                         )
                                     }
 
-                                    MainTab.WATER -> HydrationHubScreen(
-                                        profile = activeProfile,
-                                        schedules = schedules,
-                                        habitLogs = habitLogs,
-                                        treeBuddyPending = treeBuddyPending,
-                                        earnedPasscode = activeWaterPasscode,
-                                        onStartCheckIn = { activeOverlay = FullScreenOverlay.WaterCheckIn },
-                                        onOpenPasscodeGate = { showTreeBuddyPasscodeDialog = true },
-                                        onSummonTreeBuddy = { lifeBuddyVm.triggerTreeBuddyReminder() },
-                                        onSnoozeReminder = { lifeBuddyVm.snoozeScheduleNow(it) },
-                                        onLogMissedGently = { lifeBuddyVm.completeWaterCheckIn(missed = true) },
-                                        onOpenGuardianSchedules = { showGuardianPinDialog = true }
-                                    )
+                                    MainTab.HABITS -> {
+                                        Column(
+                                            modifier = Modifier.fillMaxSize(),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .widthIn(max = 640.dp)
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                FilterChip(
+                                                    selected = habitsSubTab == 0,
+                                                    onClick = { habitsSubTab = 0 },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = LucideIcons.Droplet,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    },
+                                                    label = { Text("Water & Hydration") },
+                                                    modifier = Modifier.testTag("habits_subtab_water")
+                                                )
+                                                FilterChip(
+                                                    selected = habitsSubTab == 1,
+                                                    onClick = { habitsSubTab = 1 },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = LucideIcons.CheckSquare,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    },
+                                                    label = { Text("Routines & Move") },
+                                                    modifier = Modifier.testTag("habits_subtab_routines")
+                                                )
+                                            }
+                                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                                if (habitsSubTab == 0) {
+                                                    HydrationHubScreen(
+                                                        profile = activeProfile,
+                                                        schedules = schedules,
+                                                        habitLogs = habitLogs,
+                                                        treeBuddyPending = treeBuddyPending,
+                                                        earnedPasscode = activeWaterPasscode,
+                                                        onStartCheckIn = { activeOverlay = FullScreenOverlay.WaterCheckIn },
+                                                        onOpenPasscodeGate = { showTreeBuddyPasscodeDialog = true },
+                                                        onSummonTreeBuddy = { lifeBuddyVm.triggerTreeBuddyReminder() },
+                                                        onSnoozeReminder = { lifeBuddyVm.snoozeScheduleNow(it) },
+                                                        onLogMissedGently = { lifeBuddyVm.completeWaterCheckIn(missed = true) },
+                                                        onOpenGuardianSchedules = { showGuardianPinDialog = true }
+                                                    )
+                                                } else {
+                                                    RoutinesAndMovementScreen(
+                                                        childName = activeProfile.childName,
+                                                        routines = routines,
+                                                        schedules = schedules,
+                                                        habitLogs = habitLogs,
+                                                        muscleCoachState = muscleCoachState,
+                                                        onToggleRoutine = { task -> lifeBuddyVm.toggleRoutineTask(task, routines) },
+                                                        onLogMovementBreak = { lifeBuddyVm.completeMovementBreak() },
+                                                        onAskMuscleCoach = { mg, question ->
+                                                            buddyAiVm.askMuscleCoach(mg, question, activeProfile.childName)
+                                                        },
+                                                        onOpenGuardianRoutines = { showGuardianPinDialog = true }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
 
-                                    MainTab.ROUTINES -> RoutinesAndMovementScreen(
-                                        childName = activeProfile.childName,
-                                        routines = routines,
-                                        schedules = schedules,
-                                        habitLogs = habitLogs,
-                                        muscleCoachState = muscleCoachState,
-                                        onToggleRoutine = { task -> lifeBuddyVm.toggleRoutineTask(task, routines) },
-                                        onLogMovementBreak = { lifeBuddyVm.completeMovementBreak() },
-                                        onAskMuscleCoach = { mg, question ->
-                                            buddyAiVm.askMuscleCoach(mg, question, activeProfile.childName)
-                                        },
-                                        onOpenGuardianRoutines = { showGuardianPinDialog = true }
-                                    )
-
-                                    MainTab.PROGRESS -> ProgressAndBuddyScreen(
+                                    MainTab.STUDIO -> ProgressAndBuddyScreen(
                                         profile = activeProfile,
                                         habitLogs = habitLogs,
                                         achievements = achievements,
@@ -1136,6 +1423,7 @@ private fun AuthenticatedLifeBuddyShell(
                                         onResetStorybookGen = { buddyAiVm.resetStorybookGenState() },
                                         onDeleteStorybook = { lifeBuddyVm.deleteStorybookOffline(it) },
                                         onShareStorybookPdf = { lifeBuddyVm.shareStorybookPdf(it) },
+                                        onDownloadStorybookPdf = { lifeBuddyVm.downloadStorybookPdf(it) },
                                         onReadStorybookAloud = { book, startIdx ->
                                             lifeBuddyVm.readStorybookAloud(book, startIdx)
                                         },
@@ -1192,6 +1480,16 @@ private fun AuthenticatedLifeBuddyShell(
                                         onStartLiveVoice = { buddyAiVm.startLiveVoiceChat(activeProfile.childName) },
                                         onStopLiveVoice = { buddyAiVm.stopLiveVoiceChat() },
                                         onDismissLiveVoiceError = { buddyAiVm.dismissLiveVoiceError() },
+                                        voicePrefs = voicePrefs,
+                                        voiceCheerEnabled = voiceCheerEnabled,
+                                        onToggleVoiceCheer = { lifeBuddyVm.setVoiceCheerEnabled(it) },
+                                        onSelectVoicePersona = { lifeBuddyVm.selectVoicePersona(it) },
+                                        onPreviewVoicePersona = { lifeBuddyVm.previewVoicePersona(it) },
+                                        onTogglePreferCustomVoice = { lifeBuddyVm.setPreferCustomVoiceRecordings(it) },
+                                        onCreateVoiceTarget = { slot -> lifeBuddyVm.createCustomVoiceTarget(slot) },
+                                        onSaveCustomVoiceClip = { slot, path -> lifeBuddyVm.saveCustomVoiceClip(slot, path) },
+                                        onPlayCustomVoiceClip = { slot -> lifeBuddyVm.playCustomVoiceClip(slot) },
+                                        onDeleteCustomVoiceClip = { slot -> lifeBuddyVm.deleteCustomVoiceClip(slot) },
                                         onRedeemRewardWithPin = { item, pin ->
                                             lifeBuddyVm.redeemRewardWithParentPin(item, pin)
                                         }
@@ -1203,7 +1501,17 @@ private fun AuthenticatedLifeBuddyShell(
                                         systemHealth = systemHealth,
                                         connectivityStatus = connectivityStatus,
                                         voiceCheerEnabled = voiceCheerEnabled,
+                                        voicePrefs = voicePrefs,
+                                        streakState = streakState,
+                                        healthAssessment = dailyHealthAssessment,
                                         onToggleVoiceCheer = { lifeBuddyVm.setVoiceCheerEnabled(it) },
+                                        onSelectVoicePersona = { lifeBuddyVm.selectVoicePersona(it) },
+                                        onPreviewVoicePersona = { lifeBuddyVm.previewVoicePersona(it) },
+                                        onTogglePreferCustomVoice = { lifeBuddyVm.setPreferCustomVoiceRecordings(it) },
+                                        onCreateVoiceTarget = { slot -> lifeBuddyVm.createCustomVoiceTarget(slot) },
+                                        onSaveCustomVoiceClip = { slot, path -> lifeBuddyVm.saveCustomVoiceClip(slot, path) },
+                                        onPlayCustomVoiceClip = { slot -> lifeBuddyVm.playCustomVoiceClip(slot) },
+                                        onDeleteCustomVoiceClip = { slot -> lifeBuddyVm.deleteCustomVoiceClip(slot) },
                                         onUpdateProfile = { lifeBuddyVm.saveProfile(it) },
                                         onGoogleSyncSuccess = onDisableGuestMode,
                                         onOpenBedtime = { activeOverlay = FullScreenOverlay.Bedtime },
@@ -1221,11 +1529,16 @@ private fun AuthenticatedLifeBuddyShell(
 
         if (!sleepLockStatus.isLocked && !habitLockdownState.isLocked && showGuardianPinDialog) {
             GuardianPinDialog(
-                onVerifyPin = { pin -> lifeBuddyVm.verifyGuardianPin(pin) },
+                rotatingPasscodeState = rotatingPasscodeState,
+                canUnlockWithParentAccount = lifeBuddyVm.canUnlockGuardianWithParentAccount(),
+                onVerifyRotatingCode = { code -> lifeBuddyVm.verifyGuardianModeAccess(code) },
+                onResendRotateCode = { lifeBuddyVm.manualRotateAndEmailPasscode() },
+                onUnlockWithParentAccount = {},
                 onUnlocked = {
                     showGuardianPinDialog = false
                     lifeBuddyVm.refreshLocalPhotos()
                     lifeBuddyVm.refreshSystemHealth()
+                    lifeBuddyVm.refreshAppGuardPermissions()
                     activeOverlay = FullScreenOverlay.Guardian
                 },
                 onDismiss = { showGuardianPinDialog = false }

@@ -226,6 +226,27 @@ object GlMath {
 
 object GlCozyModels {
 
+    private fun contactShadow(
+        tx: Float = 0f,
+        tz: Float = 0f,
+        sx: Float,
+        sz: Float = sx,
+        alpha: Float = 0.32f,
+        ty: Float = 0.011f
+    ) = GlPart(
+        primitive = GlPrimitive.DISC,
+        tx = tx,
+        ty = ty,
+        tz = tz,
+        sx = sx,
+        sy = 1f,
+        sz = sz,
+        argb = 0xFF2E2925,
+        alpha = alpha,
+        roughness = 0.95f,
+        patternMode = 5
+    )
+
     private fun wallpaperWallColor(wallpaperId: String): Long = when (wallpaperId) {
         "MINT_BREEZE" -> 0xFFD9F3E4
         "STARRY_LILAC" -> 0xFFE3DBFB
@@ -243,25 +264,49 @@ object GlCozyModels {
     fun buildRoomShellParts(wallpaperId: String): List<GlPart> {
         val wallColor = wallpaperWallColor(wallpaperId)
         val trimColor = wallpaperTrimColor(wallpaperId)
-        val parts = ArrayList<GlPart>(16)
+        val wainscotColor = when (wallpaperId) {
+            "MINT_BREEZE" -> 0xFFC0E4CE
+            "STARRY_LILAC" -> 0xFFCFC3F0
+            "PEACH_SUNSET" -> 0xFFF7CCB0
+            else -> 0xFFF2DFC2
+        }
+        val parts = ArrayList<GlPart>(44)
 
-        // Floor deck & wood base trim
-        parts.add(GlPart(GlPrimitive.BOX, 0f, -0.10f, 0f, 4.9f, 0.20f, 4.9f, argb = 0xFFDAB68C))
-        parts.add(GlPart(GlPrimitive.BOX, 0f, -0.004f, 0f, 4.7f, 0.015f, 4.7f, argb = 0xFFF3DEC0))
-        // Subtle floor plank lines
+        // Beveled oak floor apron + inlaid warm parquet deck & plank grooves
+        parts.add(GlPart(GlPrimitive.BOX, 0f, -0.11f, 0f, 5.00f, 0.22f, 5.00f, argb = 0xFFC6986A, roughness = 0.58f, patternMode = 2))
+        parts.add(GlPart(GlPrimitive.BOX, 0f, -0.004f, 0f, 4.78f, 0.018f, 4.78f, argb = 0xFFF3DEC0, roughness = 0.48f, patternMode = 2))
         for (i in -3..3) {
-            parts.add(GlPart(GlPrimitive.BOX, 0f, 0.005f, i * 0.62f, 4.6f, 0.004f, 0.02f, argb = 0xFFDFBE95))
+            parts.add(GlPart(GlPrimitive.BOX, 0f, 0.005f, i * 0.62f, 4.68f, 0.004f, 0.016f, argb = 0xFFD7B184, roughness = 0.62f, patternMode = 2))
+        }
+        for (i in -2..2) {
+            parts.add(GlPart(GlPrimitive.BOX, i * 1.12f, 0.006f, 0f, 0.016f, 0.003f, 4.68f, argb = 0xFFE0BF96, roughness = 0.62f, patternMode = 2))
         }
 
-        // Back (-Z) and Left (-X) diorama walls
-        parts.add(GlPart(GlPrimitive.BOX, 0f, 1.35f, -2.42f, 4.9f, 2.9f, 0.14f, argb = wallColor))
-        parts.add(GlPart(GlPrimitive.BOX, -2.42f, 1.35f, 0f, 0.14f, 2.9f, 4.9f, argb = wallColor))
-        // Baseboard molding
-        parts.add(GlPart(GlPrimitive.BOX, 0f, 0.09f, -2.33f, 4.75f, 0.18f, 0.06f, argb = trimColor))
-        parts.add(GlPart(GlPrimitive.BOX, -2.33f, 0.09f, 0f, 0.06f, 0.18f, 4.75f, argb = trimColor))
-        // Top crown molding
-        parts.add(GlPart(GlPrimitive.BOX, 0f, 2.78f, -2.35f, 4.9f, 0.10f, 0.18f, argb = trimColor))
-        parts.add(GlPart(GlPrimitive.BOX, -2.35f, 2.78f, 0f, 0.18f, 0.10f, 4.9f, argb = trimColor))
+        // Back (-Z) and Left (-X) diorama walls with matte plaster finish
+        parts.add(GlPart(GlPrimitive.BOX, 0f, 1.38f, -2.42f, 4.96f, 2.96f, 0.14f, argb = wallColor, roughness = 0.84f))
+        parts.add(GlPart(GlPrimitive.BOX, -2.42f, 1.38f, 0f, 0.14f, 2.96f, 4.96f, argb = wallColor, roughness = 0.84f))
+
+        // Lower wainscoting bays + framed stiles
+        parts.add(GlPart(GlPrimitive.BOX, 0f, 0.42f, -2.34f, 4.76f, 0.68f, 0.03f, argb = wainscotColor, roughness = 0.68f))
+        parts.add(GlPart(GlPrimitive.BOX, -2.34f, 0.42f, 0f, 0.03f, 0.68f, 4.76f, argb = wainscotColor, roughness = 0.68f))
+        for (idx in -2..2) {
+            val offset = idx * 1.05f
+            parts.add(GlPart(GlPrimitive.BOX, offset, 0.43f, -2.315f, 0.08f, 0.56f, 0.035f, argb = trimColor, roughness = 0.46f))
+            parts.add(GlPart(GlPrimitive.BOX, -2.315f, 0.43f, offset, 0.035f, 0.56f, 0.08f, argb = trimColor, roughness = 0.46f))
+        }
+
+        // Chair-rail trim & stepped baseboard molding
+        parts.add(GlPart(GlPrimitive.BOX, 0f, 0.77f, -2.315f, 4.78f, 0.065f, 0.06f, argb = trimColor, roughness = 0.45f))
+        parts.add(GlPart(GlPrimitive.BOX, -2.315f, 0.77f, 0f, 0.06f, 0.065f, 4.78f, argb = trimColor, roughness = 0.45f))
+        parts.add(GlPart(GlPrimitive.BOX, 0f, 0.085f, -2.325f, 4.78f, 0.17f, 0.065f, argb = trimColor, roughness = 0.48f))
+        parts.add(GlPart(GlPrimitive.BOX, -2.325f, 0.085f, 0f, 0.065f, 0.17f, 4.78f, argb = trimColor, roughness = 0.48f))
+
+        // Corner column + double-tier crown molding
+        parts.add(GlPart(GlPrimitive.BOX, -2.34f, 1.38f, -2.34f, 0.16f, 2.94f, 0.16f, argb = trimColor, roughness = 0.46f))
+        parts.add(GlPart(GlPrimitive.BOX, 0f, 2.81f, -2.34f, 4.95f, 0.11f, 0.18f, argb = trimColor, roughness = 0.44f))
+        parts.add(GlPart(GlPrimitive.BOX, -2.34f, 2.81f, 0f, 0.18f, 0.11f, 4.95f, argb = trimColor, roughness = 0.44f))
+        parts.add(GlPart(GlPrimitive.BOX, 0f, 2.72f, -2.36f, 4.86f, 0.045f, 0.10f, argb = wainscotColor, roughness = 0.50f))
+        parts.add(GlPart(GlPrimitive.BOX, -2.36f, 2.72f, 0f, 0.10f, 0.045f, 4.86f, argb = wainscotColor, roughness = 0.50f))
         return parts
     }
 
@@ -272,370 +317,204 @@ object GlCozyModels {
         timeSec: Float,
         includePedestalShadow: Boolean = true
     ): List<GlPart> {
-        val parts = ArrayList<GlPart>(28)
+        return buildMascotGeometryInternal(
+            config = config,
+            mood = mood,
+            petBounce01 = petBounce01,
+            timeSec = timeSec,
+            finish = Mascot3dMaterialFinish.PLUSH_FUR,
+            aiProp = null,
+            includePedestalShadow = includePedestalShadow,
+            ultraDetailed = false
+        )
+    }
+
+    fun resolveGlPrimitive(raw: String): GlPrimitive {
+        return when (raw.trim().uppercase()) {
+            "CAPSULE" -> GlPrimitive.CAPSULE
+            "BOX", "CUBE" -> GlPrimitive.BOX
+            "CYLINDER" -> GlPrimitive.CYLINDER
+            "CONE" -> GlPrimitive.CONE
+            "TORUS", "RING" -> GlPrimitive.TORUS
+            "DISC" -> GlPrimitive.DISC
+            else -> GlPrimitive.SPHERE
+        }
+    }
+
+    fun buildMascotHdPedestalParts(
+        finish: Mascot3dMaterialFinish,
+        hasTexture: Boolean,
+        habitat: MascotHabitat,
+        timeSec: Float
+    ): List<GlPart> {
+        val trimColor = when (habitat) {
+            MascotHabitat.COZY_TREEHOUSE -> 0xFFE5B48C
+            MascotHabitat.BLOSSOM_GARDEN -> 0xFFF3B7C9
+            MascotHabitat.STARRY_CAMP -> 0xFF8C7EE0
+            MascotHabitat.CORAL_COVE -> 0xFF7AD4E6
+            MascotHabitat.SUNNY_MEADOW -> 0xFF9ED48A
+        }
+        val shimmer = 0.22f + 0.08f * sin(timeSec * 2.2f)
+        return listOf(
+            GlPart(
+                primitive = GlPrimitive.CYLINDER,
+                tx = 0f, ty = -0.11f, tz = 0f,
+                sx = 2.22f, sy = 0.09f, sz = 2.22f,
+                argb = 0xFFCDA77D,
+                roughness = 0.45f,
+                metallic = 0.06f,
+                patternMode = 2
+            ),
+            GlPart(
+                primitive = GlPrimitive.CYLINDER,
+                tx = 0f, ty = -0.055f, tz = 0f,
+                sx = 2.04f, sy = 0.04f, sz = 2.04f,
+                argb = 0xFFF5ECE0,
+                roughness = 0.24f,
+                metallic = 0.05f,
+                patternMode = 4
+            ),
+            GlPart(
+                primitive = GlPrimitive.CYLINDER,
+                tx = 0f, ty = -0.025f, tz = 0f,
+                sx = 1.92f, sy = 0.055f, sz = 1.92f,
+                argb = if (hasTexture) 0xFFFFFFFF else 0xFFFFF4E3,
+                roughness = finish.roughness * 0.85f,
+                metallic = finish.metallic * 0.5f,
+                useTexture = hasTexture,
+                patternMode = finish.patternMode
+            ),
+            GlPart(
+                primitive = GlPrimitive.DISC,
+                tx = 0f, ty = 0.003f, tz = 0f,
+                sx = 1.88f, sy = 1f, sz = 1.88f,
+                argb = if (hasTexture) 0xFFFFFFFF else 0xFFFFF8EE,
+                roughness = finish.roughness * 0.72f,
+                metallic = finish.metallic * 0.35f,
+                useTexture = hasTexture,
+                patternMode = finish.patternMode
+            ),
+            GlPart(
+                primitive = GlPrimitive.TORUS,
+                tx = 0f, ty = -0.002f, tz = 0f,
+                sx = 2.60f, sy = 0.14f, sz = 2.60f,
+                argb = trimColor,
+                emissive = shimmer,
+                roughness = 0.20f,
+                metallic = 0.46f
+            )
+        )
+    }
+
+    fun buildMascotHdParts(
+        config: MascotConfig,
+        mood: MascotMood,
+        petBounce01: Float,
+        timeSec: Float,
+        finish: Mascot3dMaterialFinish = Mascot3dMaterialFinish.PLUSH_FUR,
+        aiProp: AiGenerated3dProp? = null,
+        ultraDetailed: Boolean = true
+    ): List<GlPart> {
+        return buildMascotGeometryInternal(
+            config = config,
+            mood = mood,
+            petBounce01 = petBounce01,
+            timeSec = timeSec,
+            finish = finish,
+            aiProp = aiProp,
+            includePedestalShadow = true,
+            ultraDetailed = ultraDetailed
+        )
+    }
+
+    private fun buildMascotGeometryInternal(
+        config: MascotConfig,
+        mood: MascotMood,
+        petBounce01: Float,
+        timeSec: Float,
+        finish: Mascot3dMaterialFinish,
+        aiProp: AiGenerated3dProp?,
+        includePedestalShadow: Boolean,
+        ultraDetailed: Boolean
+    ): List<GlPart> {
+        val parts = ArrayList<GlPart>(if (ultraDetailed) 80 else 44)
         val primary = config.palette.bodyHex
         val secondary = config.palette.accentHex
         val accent = config.palette.cheekHex
-        val idleBob = sin(timeSec * 2.6f) * 0.04f + petBounce01 * 0.34f
-        val swayDeg = sin(timeSec * 1.8f) * 4f
-        val scaleSquash = 1f + petBounce01 * 0.08f
+        val r = finish.roughness
+        val m = finish.metallic
+        val pat = finish.patternMode
+
+        val idleRate = when (mood) {
+            MascotMood.THRIVING -> 2.8f
+            MascotMood.NEEDS_BREAK -> 1.7f
+            else -> 2.4f
+        }
+        val idleBob = sin(timeSec * idleRate) * 0.036f + petBounce01 * 0.32f
+        val swayDeg = sin(timeSec * 1.7f) * 4.5f
+        val armWaveDeg = sin(timeSec * 2.8f) * 10f + petBounce01 * 26f
+        val earBounceDeg = sin(timeSec * 3.1f) * 5.5f + petBounce01 * 13f
+        val scaleSquashX = 1f + petBounce01 * 0.09f
+        val scaleSquashY = 1f - petBounce01 * 0.055f
         val yBase = 0.02f + idleBob
 
+        val blinkCycle = timeSec % 3.6f
+        val blinkAmount = if (!ultraDetailed) 0f else when {
+            petBounce01 > 0.22f -> 0.58f
+            blinkCycle in 3.24f..3.38f -> ((blinkCycle - 3.24f) / 0.14f).coerceIn(0f, 1f)
+            blinkCycle in 3.38f..3.52f -> (1f - (blinkCycle - 3.38f) / 0.14f).coerceIn(0f, 1f)
+            else -> 0f
+        }
+
+        // 1. Soft studio contact shadows (always drawn first)
         if (includePedestalShadow) {
-            val shadowScale = (1.15f - petBounce01 * 0.32f).coerceIn(0.65f, 1.25f)
-            parts.add(
-                GlPart(
-                    primitive = GlPrimitive.DISC,
-                    tx = 0f, ty = 0.014f, tz = 0f,
-                    sx = shadowScale, sy = 1f, sz = shadowScale,
-                    argb = 0xFF3E3A36, alpha = 0.24f
-                )
-            )
+            val shadowScale = (1.26f - petBounce01 * 0.34f).coerceIn(0.68f, 1.34f)
+            parts.add(contactShadow(tx = 0f, tz = 0f, sx = shadowScale, sz = shadowScale * 0.94f, alpha = 0.34f))
         }
-
-        // Feet
-        parts.add(GlPart(GlPrimitive.SPHERE, -0.22f, 0.09f + petBounce01 * 0.18f, 0.10f, 0.20f, 0.14f, 0.28f, argb = accent))
-        parts.add(GlPart(GlPrimitive.SPHERE, 0.22f, 0.09f + petBounce01 * 0.18f, 0.10f, 0.20f, 0.14f, 0.28f, argb = accent))
-
-        var headTopY = 1.05f
-        var neckY = 0.62f
-        var faceZ = 0.42f
-        var eyeY = yBase + 0.68f
-
-        when (config.species) {
-            MascotSpecies.SPROUT_TREE -> {
-                // Trunk + layered round foliage canopies
-                parts.add(GlPart(GlPrimitive.CYLINDER, 0f, yBase + 0.28f, 0f, 0.30f, 0.46f, 0.30f, argb = 0xFF8C6239))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.68f, 0f, 0.88f * scaleSquash, 0.72f, 0.82f, ry = swayDeg, argb = primary))
-                parts.add(GlPart(GlPrimitive.SPHERE, -0.26f, yBase + 0.82f, 0.04f, 0.46f, 0.42f, 0.46f, argb = secondary))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0.26f, yBase + 0.82f, 0.04f, 0.46f, 0.42f, 0.46f, argb = secondary))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.98f, -0.02f, 0.50f, 0.40f, 0.48f, argb = primary))
-                headTopY = yBase + 1.18f
-                neckY = yBase + 0.45f
-                faceZ = 0.40f
-                eyeY = yBase + 0.68f
-            }
-
-            MascotSpecies.SUNNY_BEAR -> {
-                // Plump cozy bear cub with round ears & sunny belly patch
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.34f, -0.02f, 0.72f, 0.56f, 0.62f, argb = primary))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.34f, 0.24f, 0.42f, 0.40f, 0.18f, argb = secondary))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.78f, 0.04f, 0.76f * scaleSquash, 0.64f, 0.68f, ry = swayDeg, argb = primary))
-                // Round bear ears
-                parts.add(GlPart(GlPrimitive.SPHERE, -0.28f, yBase + 1.06f, 0.02f, 0.24f, 0.24f, 0.16f, argb = primary))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0.28f, yBase + 1.06f, 0.02f, 0.24f, 0.24f, 0.16f, argb = primary))
-                parts.add(GlPart(GlPrimitive.SPHERE, -0.28f, yBase + 1.06f, 0.07f, 0.13f, 0.13f, 0.08f, argb = secondary))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0.28f, yBase + 1.06f, 0.07f, 0.13f, 0.13f, 0.08f, argb = secondary))
-                // Muzzle & cute button nose
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.71f, 0.35f, 0.28f, 0.20f, 0.20f, argb = secondary))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.75f, 0.44f, 0.10f, 0.08f, 0.07f, argb = 0xFF332622))
-                headTopY = yBase + 1.12f
-                neckY = yBase + 0.52f
-                faceZ = 0.38f
-                eyeY = yBase + 0.84f
-            }
-
-            MascotSpecies.DEWDROP_FOX -> {
-                // Cute sitting fox body + head + pointed ears + fluffy tail
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.34f, -0.04f, 0.64f, 0.54f, 0.60f, argb = primary))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.34f, 0.22f, 0.36f, 0.38f, 0.20f, argb = 0xFFFFF3E4))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.78f, 0.04f, 0.74f * scaleSquash, 0.62f, 0.68f, ry = swayDeg, argb = primary))
-                // Snout
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.70f, 0.36f, 0.28f, 0.20f, 0.24f, argb = 0xFFFFF3E4))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.74f, 0.47f, 0.09f, 0.07f, 0.07f, argb = 0xFF2B2220))
-                // Pointed fox ears
-                parts.add(GlPart(GlPrimitive.CONE, -0.25f, yBase + 1.12f, 0.02f, 0.24f, 0.34f, 0.22f, rz = 16f, argb = primary))
-                parts.add(GlPart(GlPrimitive.CONE, 0.25f, yBase + 1.12f, 0.02f, 0.24f, 0.34f, 0.22f, rz = -16f, argb = primary))
-                // Fluffy tail behind
-                parts.add(GlPart(GlPrimitive.SPHERE, -0.34f, yBase + 0.28f, -0.34f, 0.30f, 0.28f, 0.54f, rx = 25f, ry = -35f + swayDeg, argb = primary))
-                parts.add(GlPart(GlPrimitive.SPHERE, -0.46f, yBase + 0.36f, -0.52f, 0.22f, 0.22f, 0.24f, argb = secondary))
-                headTopY = yBase + 1.14f
-                neckY = yBase + 0.52f
-                faceZ = 0.38f
-                eyeY = yBase + 0.84f
-            }
-
-            MascotSpecies.STARRY_BUNNY -> {
-                // Soft rounded bunny with tall floppy ears & cotton tail
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.34f, -0.02f, 0.64f, 0.54f, 0.60f, argb = primary))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.34f, 0.22f, 0.36f, 0.36f, 0.18f, argb = secondary))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.76f, 0.04f, 0.70f * scaleSquash, 0.60f, 0.64f, ry = swayDeg, argb = primary))
-                // Tall bunny ears
-                parts.add(GlPart(GlPrimitive.SPHERE, -0.18f, yBase + 1.20f, 0.02f, 0.18f, 0.48f, 0.14f, rz = 12f + swayDeg * 0.4f, argb = primary))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0.18f, yBase + 1.20f, 0.02f, 0.18f, 0.48f, 0.14f, rz = -12f - swayDeg * 0.4f, argb = primary))
-                parts.add(GlPart(GlPrimitive.SPHERE, -0.18f, yBase + 1.18f, 0.06f, 0.10f, 0.34f, 0.08f, rz = 12f + swayDeg * 0.4f, argb = accent))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0.18f, yBase + 1.18f, 0.06f, 0.10f, 0.34f, 0.08f, rz = -12f - swayDeg * 0.4f, argb = accent))
-                // Cotton puff tail & star badge
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.24f, -0.34f, 0.24f, 0.24f, 0.24f, argb = 0xFFFFF8F2))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.72f, 0.36f, 0.10f, 0.08f, 0.08f, argb = accent))
-                headTopY = yBase + 1.06f
-                neckY = yBase + 0.50f
-                faceZ = 0.36f
-                eyeY = yBase + 0.81f
-            }
-
-            MascotSpecies.LEAFY_DINO -> {
-                // Friendly chubby baby dino with rounded snout, tail & back crests
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.38f, -0.02f, 0.72f * scaleSquash, 0.62f, 0.72f, argb = primary))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.36f, 0.26f, 0.42f, 0.42f, 0.20f, argb = secondary))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.78f, 0.08f, 0.66f, 0.56f, 0.66f, ry = swayDeg, argb = primary))
-                // Dino snout
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.72f, 0.38f, 0.36f, 0.26f, 0.30f, argb = primary))
-                // Leafy back crests
-                parts.add(GlPart(GlPrimitive.CONE, 0f, yBase + 1.08f, -0.08f, 0.16f, 0.24f, 0.18f, rx = -18f, argb = secondary))
-                parts.add(GlPart(GlPrimitive.CONE, 0f, yBase + 0.82f, -0.34f, 0.16f, 0.24f, 0.18f, rx = -48f, argb = secondary))
-                parts.add(GlPart(GlPrimitive.CONE, 0f, yBase + 0.54f, -0.44f, 0.16f, 0.24f, 0.18f, rx = -72f, argb = secondary))
-                // Tail behind
-                parts.add(GlPart(GlPrimitive.CONE, 0f, yBase + 0.26f, -0.48f, 0.34f, 0.52f, 0.34f, rx = -84f, ry = swayDeg, argb = primary))
-                headTopY = yBase + 1.06f
-                neckY = yBase + 0.54f
-                faceZ = 0.42f
-                eyeY = yBase + 0.84f
-            }
-        }
-
-        // 3D Outfit props
-        when (config.outfit) {
-            MascotOutfit.NONE -> Unit
-            MascotOutfit.COZY_HOODIE -> {
-                parts.add(GlPart(GlPrimitive.CYLINDER, 0f, neckY - 0.14f, 0f, 0.74f, 0.32f, 0.68f, argb = 0xFF9AC8FF))
-                parts.add(GlPart(GlPrimitive.TORUS, 0f, neckY + 0.02f, -0.04f, 0.62f, 0.24f, 0.62f, rx = 18f, argb = 0xFF79AEF2))
-            }
-            MascotOutfit.STARRY_PAJAMAS -> {
-                parts.add(GlPart(GlPrimitive.CYLINDER, 0f, neckY - 0.14f, 0f, 0.72f, 0.32f, 0.66f, argb = 0xFF3E4C8A))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, neckY - 0.10f, 0.33f, 0.14f, 0.14f, 0.06f, argb = 0xFFFFE066, emissive = 0.45f))
-            }
-            MascotOutfit.HERO_CAPE -> {
-                parts.add(GlPart(GlPrimitive.BOX, 0f, neckY - 0.16f, -0.38f, 0.68f, 0.54f, 0.08f, rx = 16f, argb = 0xFFE65353))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, neckY, 0.32f, 0.14f, 0.14f, 0.08f, argb = 0xFFFFD54F, emissive = 0.35f))
-            }
-            MascotOutfit.EXPLORER_VEST -> {
-                parts.add(GlPart(GlPrimitive.CYLINDER, 0f, neckY - 0.14f, 0f, 0.73f, 0.30f, 0.67f, argb = 0xFF8D9F5B))
-                parts.add(GlPart(GlPrimitive.BOX, -0.18f, neckY - 0.16f, 0.33f, 0.15f, 0.13f, 0.05f, argb = 0xFFD9C38C))
-                parts.add(GlPart(GlPrimitive.BOX, 0.18f, neckY - 0.16f, 0.33f, 0.15f, 0.13f, 0.05f, argb = 0xFFD9C38C))
-            }
-        }
-
-        // Face features (Eyes, blush, cheerful smile)
-        val eyeColor = if (mood == MascotMood.THRIVING) 0xFF1F2724 else 0xFF282828
-        parts.add(GlPart(GlPrimitive.SPHERE, -0.15f, eyeY, faceZ, 0.11f, 0.13f, 0.07f, argb = eyeColor))
-        parts.add(GlPart(GlPrimitive.SPHERE, 0.15f, eyeY, faceZ, 0.11f, 0.13f, 0.07f, argb = eyeColor))
-        // Eye highlights
-        parts.add(GlPart(GlPrimitive.SPHERE, -0.13f, eyeY + 0.03f, faceZ + 0.03f, 0.04f, 0.04f, 0.04f, argb = 0xFFFFFFFF, emissive = 0.5f))
-        parts.add(GlPart(GlPrimitive.SPHERE, 0.17f, eyeY + 0.03f, faceZ + 0.03f, 0.04f, 0.04f, 0.04f, argb = 0xFFFFFFFF, emissive = 0.5f))
-        // Rosy cheeks
-        parts.add(GlPart(GlPrimitive.SPHERE, -0.25f, eyeY - 0.08f, faceZ - 0.02f, 0.12f, 0.07f, 0.05f, argb = accent))
-        parts.add(GlPart(GlPrimitive.SPHERE, 0.25f, eyeY - 0.08f, faceZ - 0.02f, 0.12f, 0.07f, 0.05f, argb = accent))
-
-        // 3D Accessories
-        when (config.accessory) {
-            MascotAccessory.NONE -> Unit
-            MascotAccessory.LEAF_CROWN -> {
-                parts.add(GlPart(GlPrimitive.CYLINDER, 0f, headTopY + 0.06f, 0f, 0.06f, 0.22f, 0.06f, argb = 0xFF538E49))
-                parts.add(GlPart(GlPrimitive.SPHERE, -0.12f, headTopY + 0.16f, 0f, 0.24f, 0.10f, 0.14f, rz = 22f, argb = 0xFF74C967))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0.12f, headTopY + 0.16f, 0f, 0.24f, 0.10f, 0.14f, rz = -22f, argb = 0xFF8BE07D))
-            }
-            MascotAccessory.BASEBALL_CAP -> {
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, headTopY - 0.02f, -0.02f, 0.62f, 0.34f, 0.60f, argb = 0xFF4285F4))
-                parts.add(GlPart(GlPrimitive.BOX, 0f, headTopY - 0.04f, 0.30f, 0.46f, 0.05f, 0.28f, rx = 10f, argb = 0xFF1D62D1))
-            }
-            MascotAccessory.COOL_SHADES -> {
-                parts.add(GlPart(GlPrimitive.BOX, -0.16f, eyeY, faceZ + 0.05f, 0.22f, 0.13f, 0.05f, argb = 0xFF1B1F26))
-                parts.add(GlPart(GlPrimitive.BOX, 0.16f, eyeY, faceZ + 0.05f, 0.22f, 0.13f, 0.05f, argb = 0xFF1B1F26))
-                parts.add(GlPart(GlPrimitive.BOX, 0f, eyeY + 0.02f, faceZ + 0.05f, 0.16f, 0.04f, 0.04f, argb = 0xFF2D333B))
-            }
-            MascotAccessory.COZY_SCARF -> {
-                parts.add(GlPart(GlPrimitive.TORUS, 0f, neckY - 0.05f, 0f, 0.72f, 0.26f, 0.72f, argb = 0xFFF26D7D))
-                parts.add(GlPart(GlPrimitive.BOX, 0.20f, neckY - 0.22f, 0.32f, 0.14f, 0.28f, 0.07f, rz = -12f, argb = 0xFFD95363))
-            }
-            MascotAccessory.WIZARD_HAT -> {
-                parts.add(GlPart(GlPrimitive.CYLINDER, 0f, headTopY - 0.02f, 0f, 0.82f, 0.05f, 0.82f, argb = 0xFF5A42B5))
-                parts.add(GlPart(GlPrimitive.CONE, 0f, headTopY + 0.28f, 0f, 0.48f, 0.62f, 0.48f, rz = -6f, argb = 0xFF6B52D1))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, headTopY + 0.15f, 0.22f, 0.10f, 0.10f, 0.06f, argb = 0xFFFFE066, emissive = 0.55f))
-            }
-        }
-
-        // Pet Pal Companion hopping beside the mascot
         if (config.petPal != MascotPetPal.NONE) {
             val palBob = abs(sin(timeSec * 3.4f)) * 0.09f + petBounce01 * 0.22f
-            val px = 0.72f
-            val pz = 0.20f
-            val py = 0.14f + palBob
-            when (config.petPal) {
-                MascotPetPal.BABY_DUCKLING -> {
-                    parts.add(GlPart(GlPrimitive.SPHERE, px, py, pz, 0.26f, 0.24f, 0.28f, argb = 0xFFFFE066))
-                    parts.add(GlPart(GlPrimitive.SPHERE, px, py + 0.18f, pz + 0.04f, 0.20f, 0.19f, 0.20f, argb = 0xFFFFEA8A))
-                    parts.add(GlPart(GlPrimitive.CONE, px, py + 0.17f, pz + 0.15f, 0.08f, 0.10f, 0.08f, rx = 90f, argb = 0xFFFF9838))
-                }
-                MascotPetPal.GLOW_FIREFLY -> {
-                    parts.add(GlPart(GlPrimitive.SPHERE, px, py + 0.34f, pz, 0.20f, 0.20f, 0.20f, argb = 0xFFFFF176, emissive = 0.85f))
-                    parts.add(GlPart(GlPrimitive.SPHERE, px - 0.10f, py + 0.44f, pz, 0.14f, 0.06f, 0.10f, rz = 25f, argb = 0xFFE3F7FF, alpha = 0.75f))
-                    parts.add(GlPart(GlPrimitive.SPHERE, px + 0.10f, py + 0.44f, pz, 0.14f, 0.06f, 0.10f, rz = -25f, argb = 0xFFE3F7FF, alpha = 0.75f))
-                }
-                MascotPetPal.BOUNCY_FROG -> {
-                    parts.add(GlPart(GlPrimitive.SPHERE, px, py, pz, 0.30f, 0.22f, 0.28f, argb = 0xFF6DD17A))
-                    parts.add(GlPart(GlPrimitive.SPHERE, px - 0.08f, py + 0.14f, pz + 0.06f, 0.09f, 0.09f, 0.09f, argb = 0xFFBCEFB4))
-                    parts.add(GlPart(GlPrimitive.SPHERE, px + 0.08f, py + 0.14f, pz + 0.06f, 0.09f, 0.09f, 0.09f, argb = 0xFFBCEFB4))
-                }
-                MascotPetPal.SLEEPY_KITTEN -> {
-                    parts.add(GlPart(GlPrimitive.SPHERE, px, py, pz, 0.28f, 0.22f, 0.30f, argb = 0xFFFFC9A6))
-                    parts.add(GlPart(GlPrimitive.SPHERE, px, py + 0.16f, pz + 0.06f, 0.22f, 0.20f, 0.22f, argb = 0xFFFFD8BD))
-                    parts.add(GlPart(GlPrimitive.CONE, px - 0.08f, py + 0.29f, pz + 0.06f, 0.07f, 0.10f, 0.07f, argb = 0xFFFFB48A))
-                    parts.add(GlPart(GlPrimitive.CONE, px + 0.08f, py + 0.29f, pz + 0.06f, 0.07f, 0.10f, 0.07f, argb = 0xFFFFB48A))
-                }
-                MascotPetPal.NONE -> Unit
-            }
+            val palShadow = (0.48f - palBob * 0.35f).coerceIn(0.28f, 0.52f)
+            parts.add(contactShadow(tx = 0.72f, tz = 0.20f, sx = palShadow, alpha = 0.28f, ty = 0.0115f))
         }
 
-        // Pet heart sparkles rising cleanly when petted
-        if (petBounce01 > 0.05f) {
-            val rise = (1f - petBounce01) * 0.75f
-            parts.add(GlPart(GlPrimitive.SPHERE, -0.35f, headTopY + 0.25f + rise, 0.12f, 0.13f, 0.13f, 0.13f, argb = 0xFFFF6E91, emissive = 0.5f))
-            parts.add(GlPart(GlPrimitive.SPHERE, 0.36f, headTopY + 0.40f + rise * 1.15f, 0.10f, 0.11f, 0.11f, 0.11f, argb = 0xFFFFE066, emissive = 0.6f))
-        }
-
-        return parts
-    }
-
-    fun resolveGlPrimitive(raw: String): GlPrimitive {
-        return when (raw.trim().uppercase()) {
-            "CAPSULE" -> GlPrimitive.CAPSULE
-            "BOX", "CUBE" -> GlPrimitive.BOX
-            "CYLINDER" -> GlPrimitive.CYLINDER
-            "CONE" -> GlPrimitive.CONE
-            "TORUS", "RING" -> GlPrimitive.TORUS
-            "DISC" -> GlPrimitive.DISC
-            else -> GlPrimitive.SPHERE
-        }
-    }
-
-    fun buildMascotHdPedestalParts(
-        finish: Mascot3dMaterialFinish,
-        hasTexture: Boolean,
-        habitat: MascotHabitat,
-        timeSec: Float
-    ): List<GlPart> {
-        val trimColor = when (habitat) {
-            MascotHabitat.COZY_TREEHOUSE -> 0xFFE5B48C
-            MascotHabitat.BLOSSOM_GARDEN -> 0xFFF3B7C9
-            MascotHabitat.STARRY_CAMP -> 0xFF8C7EE0
-            MascotHabitat.CORAL_COVE -> 0xFF7AD4E6
-            MascotHabitat.SUNNY_MEADOW -> 0xFF9ED48A
-        }
-        val shimmer = 0.24f + 0.10f * sin(timeSec * 2.2f)
-        return listOf(
-            GlPart(
-                primitive = GlPrimitive.CYLINDER,
-                tx = 0f, ty = -0.10f, tz = 0f,
-                sx = 2.15f, sy = 0.09f, sz = 2.15f,
-                argb = 0xFFD9C3A8,
-                roughness = 0.50f,
-                metallic = 0.08f,
-                patternMode = 2
-            ),
-            GlPart(
-                primitive = GlPrimitive.CYLINDER,
-                tx = 0f, ty = -0.03f, tz = 0f,
-                sx = 1.92f, sy = 0.06f, sz = 1.92f,
-                argb = if (hasTexture) 0xFFFFFFFF else 0xFFFFF4E3,
-                roughness = finish.roughness * 0.85f,
-                metallic = finish.metallic * 0.5f,
-                useTexture = hasTexture,
-                patternMode = finish.patternMode
-            ),
-            GlPart(
-                primitive = GlPrimitive.DISC,
-                tx = 0f, ty = 0.002f, tz = 0f,
-                sx = 1.88f, sy = 1f, sz = 1.88f,
-                argb = if (hasTexture) 0xFFFFFFFF else 0xFFFFF8EE,
-                roughness = finish.roughness * 0.75f,
-                metallic = finish.metallic * 0.35f,
-                useTexture = hasTexture,
-                patternMode = finish.patternMode
-            ),
-            GlPart(
-                primitive = GlPrimitive.TORUS,
-                tx = 0f, ty = -0.002f, tz = 0f,
-                sx = 2.58f, sy = 0.14f, sz = 2.58f,
-                argb = trimColor,
-                emissive = shimmer,
-                roughness = 0.22f,
-                metallic = 0.42f
-            )
-        )
-    }
-
-    fun buildMascotHdParts(
-        config: MascotConfig,
-        mood: MascotMood,
-        petBounce01: Float,
-        timeSec: Float,
-        finish: Mascot3dMaterialFinish = Mascot3dMaterialFinish.PLUSH_FUR,
-        aiProp: AiGenerated3dProp? = null
-    ): List<GlPart> {
-        val parts = ArrayList<GlPart>(64)
-        val primary = config.palette.bodyHex
-        val secondary = config.palette.accentHex
-        val accent = config.palette.cheekHex
-        val r = finish.roughness
-        val m = finish.metallic
-        val pat = finish.patternMode
-
-        val idleBob = sin(timeSec * 2.5f) * 0.038f + petBounce01 * 0.32f
-        val swayDeg = sin(timeSec * 1.7f) * 4.5f
-        val armWaveDeg = sin(timeSec * 2.8f) * 10f + petBounce01 * 28f
-        val earBounceDeg = sin(timeSec * 3.1f) * 5.5f + petBounce01 * 14f
-        val scaleSquashX = 1f + petBounce01 * 0.10f
-        val scaleSquashY = 1f - petBounce01 * 0.06f
-        val yBase = 0.02f + idleBob
-
-        val blinkCycle = timeSec % 3.6f
-        val blinkAmount = when {
-            petBounce01 > 0.22f -> 0.58f
-            blinkCycle in 3.24f..3.38f -> ((blinkCycle - 3.24f) / 0.14f).coerceIn(0f, 1f)
-            blinkCycle in 3.38f..3.52f -> (1f - (blinkCycle - 3.38f) / 0.14f).coerceIn(0f, 1f)
-            else -> 0f
-        }
-
-        // Ground shadow
-        val shadowScale = (1.22f - petBounce01 * 0.34f).coerceIn(0.65f, 1.30f)
-        parts.add(
-            GlPart(
-                primitive = GlPrimitive.DISC,
-                tx = 0f, ty = 0.013f, tz = 0f,
-                sx = shadowScale, sy = 1f, sz = shadowScale,
-                argb = 0xFF3E3A36, alpha = 0.26f, roughness = 0.9f
-            )
-        )
-
-        // Articulated capsule legs + feet + paw pads
+        // 2. Sculpted legs, ankle cuffs, paws & soft toe pads
         val footLift = petBounce01 * 0.16f
-        parts.add(GlPart(GlPrimitive.CAPSULE, -0.21f, 0.14f + footLift, 0.06f, 0.24f, 0.22f, 0.24f, rx = 12f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-        parts.add(GlPart(GlPrimitive.CAPSULE, 0.21f, 0.14f + footLift, 0.06f, 0.24f, 0.22f, 0.24f, rx = 12f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-        parts.add(GlPart(GlPrimitive.SPHERE, -0.22f, 0.08f + footLift, 0.13f, 0.22f, 0.13f, 0.27f, argb = accent, roughness = r, metallic = m, patternMode = pat))
-        parts.add(GlPart(GlPrimitive.SPHERE, 0.22f, 0.08f + footLift, 0.13f, 0.22f, 0.13f, 0.27f, argb = accent, roughness = r, metallic = m, patternMode = pat))
+        parts.add(GlPart(GlPrimitive.CAPSULE, -0.21f, 0.14f + footLift, 0.05f, 0.23f, 0.22f, 0.23f, rx = 10f, argb = primary, roughness = r, metallic = m, patternMode = pat))
+        parts.add(GlPart(GlPrimitive.CAPSULE, 0.21f, 0.14f + footLift, 0.05f, 0.23f, 0.22f, 0.23f, rx = 10f, argb = primary, roughness = r, metallic = m, patternMode = pat))
+        parts.add(GlPart(GlPrimitive.SPHERE, -0.22f, 0.08f + footLift, 0.13f, 0.22f, 0.13f, 0.28f, argb = accent, roughness = r, metallic = m, patternMode = pat))
+        parts.add(GlPart(GlPrimitive.SPHERE, 0.22f, 0.08f + footLift, 0.13f, 0.22f, 0.13f, 0.28f, argb = accent, roughness = r, metallic = m, patternMode = pat))
+        if (ultraDetailed) {
+            parts.add(GlPart(GlPrimitive.SPHERE, -0.22f, 0.075f + footLift, 0.24f, 0.10f, 0.06f, 0.06f, argb = secondary, roughness = 0.5f))
+            parts.add(GlPart(GlPrimitive.SPHERE, 0.22f, 0.075f + footLift, 0.24f, 0.10f, 0.06f, 0.06f, argb = secondary, roughness = 0.5f))
+        }
 
         var headTopY = 1.08f
         var neckY = 0.62f
         var faceZ = 0.42f
         var eyeY = yBase + 0.72f
 
+        // 3. Species-specific sculpted silhouette & anatomy
         when (config.species) {
             MascotSpecies.SPROUT_TREE -> {
-                // Sculpted trunk with root flare, articulated leafy branch arms & rich layered canopy
                 parts.add(GlPart(GlPrimitive.CAPSULE, 0f, yBase + 0.27f, 0f, 0.34f, 0.50f, 0.34f, argb = 0xFF8C6239, roughness = 0.62f, patternMode = 2))
-                parts.add(GlPart(GlPrimitive.TORUS, 0f, yBase + 0.11f, 0f, 0.44f, 0.16f, 0.44f, argb = 0xFF7B5430, roughness = 0.68f, patternMode = 2))
-                parts.add(GlPart(GlPrimitive.CAPSULE, -0.34f, yBase + 0.42f, 0.04f, 0.16f, 0.32f, 0.16f, rz = 44f + armWaveDeg, argb = 0xFF8C6239, roughness = 0.60f, patternMode = 2))
-                parts.add(GlPart(GlPrimitive.CAPSULE, 0.34f, yBase + 0.42f, 0.04f, 0.16f, 0.32f, 0.16f, rz = -44f - armWaveDeg, argb = 0xFF8C6239, roughness = 0.60f, patternMode = 2))
+                parts.add(GlPart(GlPrimitive.TORUS, 0f, yBase + 0.10f, 0f, 0.44f, 0.16f, 0.44f, argb = 0xFF7B5430, roughness = 0.68f, patternMode = 2))
+                if (ultraDetailed) {
+                    parts.add(GlPart(GlPrimitive.TORUS, 0f, yBase + 0.13f, 0f, 0.48f, 0.09f, 0.48f, argb = 0xFF69A869, roughness = 0.8f, patternMode = 1))
+                }
+                parts.add(GlPart(GlPrimitive.CAPSULE, -0.34f, yBase + 0.42f, 0.04f, 0.15f, 0.31f, 0.15f, rz = 44f + armWaveDeg, argb = 0xFF8C6239, roughness = 0.60f, patternMode = 2))
+                parts.add(GlPart(GlPrimitive.CAPSULE, 0.34f, yBase + 0.42f, 0.04f, 0.15f, 0.31f, 0.15f, rz = -44f - armWaveDeg, argb = 0xFF8C6239, roughness = 0.60f, patternMode = 2))
                 parts.add(GlPart(GlPrimitive.SPHERE, -0.45f, yBase + 0.53f, 0.06f, 0.24f, 0.16f, 0.22f, rz = 22f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0.45f, yBase + 0.53f, 0.06f, 0.24f, 0.16f, 0.22f, rz = -22f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
-                // Multi-cluster lush canopy
+
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.70f, 0f, 0.90f * scaleSquashX, 0.72f * scaleSquashY, 0.84f, ry = swayDeg, argb = primary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.SPHERE, -0.30f, yBase + 0.84f, 0.06f, 0.48f, 0.42f, 0.46f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0.30f, yBase + 0.84f, 0.06f, 0.48f, 0.42f, 0.46f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 1.00f, -0.02f, 0.52f, 0.42f, 0.48f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, -0.14f, yBase + 0.92f, 0.24f, 0.32f, 0.26f, 0.30f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0.14f, yBase + 0.92f, 0.24f, 0.32f, 0.26f, 0.30f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
+                if (ultraDetailed) {
+                    parts.add(GlPart(GlPrimitive.SPHERE, -0.14f, yBase + 0.92f, 0.24f, 0.32f, 0.26f, 0.30f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
+                    parts.add(GlPart(GlPrimitive.SPHERE, 0.14f, yBase + 0.92f, 0.24f, 0.32f, 0.26f, 0.30f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
+                    parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.86f, -0.30f, 0.46f, 0.38f, 0.38f, argb = primary, roughness = r, metallic = m, patternMode = pat))
+                }
                 headTopY = yBase + 1.20f
                 neckY = yBase + 0.46f
                 faceZ = 0.42f
@@ -643,9 +522,9 @@ object GlCozyModels {
             }
 
             MascotSpecies.SUNNY_BEAR -> {
-                // Sculpted torso, tummy tuft, articulated capsule arms, fluffy cheeks & bouncing ears
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.35f, -0.02f, 0.74f * scaleSquashX, 0.58f * scaleSquashY, 0.64f, argb = primary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.34f, 0.25f, 0.44f, 0.42f, 0.19f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
+                parts.add(GlPart(GlPrimitive.TORUS, 0f, yBase + 0.54f, 0.02f, 0.46f, 0.14f, 0.44f, argb = primary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.CAPSULE, -0.38f, yBase + 0.42f, 0.05f, 0.22f, 0.34f, 0.22f, rz = 32f + armWaveDeg, rx = -14f, argb = primary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.CAPSULE, 0.38f, yBase + 0.42f, 0.05f, 0.22f, 0.34f, 0.22f, rz = -32f - armWaveDeg, rx = -14f, argb = primary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.78f, 0.04f, 0.78f * scaleSquashX, 0.65f * scaleSquashY, 0.70f, ry = swayDeg, argb = primary, roughness = r, metallic = m, patternMode = pat))
@@ -655,6 +534,11 @@ object GlCozyModels {
                 parts.add(GlPart(GlPrimitive.SPHERE, 0.29f, yBase + 1.08f, 0.08f, 0.14f, 0.14f, 0.08f, argb = secondary, roughness = r, metallic = m))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.71f, 0.36f, 0.30f, 0.21f, 0.22f, argb = secondary, roughness = 0.45f))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.75f, 0.46f, 0.10f, 0.08f, 0.08f, argb = 0xFF332622, roughness = 0.15f))
+                if (ultraDetailed) {
+                    parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.22f, -0.34f, 0.18f, 0.18f, 0.18f, argb = secondary, roughness = 0.85f, patternMode = 1))
+                    parts.add(GlPart(GlPrimitive.SPHERE, -0.45f, yBase + 0.30f, 0.13f, 0.13f, 0.13f, 0.13f, argb = secondary, roughness = r))
+                    parts.add(GlPart(GlPrimitive.SPHERE, 0.45f, yBase + 0.30f, 0.13f, 0.13f, 0.13f, 0.13f, argb = secondary, roughness = r))
+                }
                 headTopY = yBase + 1.13f
                 neckY = yBase + 0.53f
                 faceZ = 0.39f
@@ -664,19 +548,22 @@ object GlCozyModels {
             MascotSpecies.DEWDROP_FOX -> {
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.35f, -0.04f, 0.66f * scaleSquashX, 0.56f * scaleSquashY, 0.62f, argb = primary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.35f, 0.23f, 0.38f, 0.40f, 0.20f, argb = 0xFFFFF3E4, roughness = r, metallic = m, patternMode = pat))
+                parts.add(GlPart(GlPrimitive.TORUS, 0f, yBase + 0.53f, 0.04f, 0.46f, 0.15f, 0.44f, argb = 0xFFFFF3E4, roughness = r, patternMode = 1))
                 parts.add(GlPart(GlPrimitive.CAPSULE, -0.35f, yBase + 0.42f, 0.05f, 0.20f, 0.32f, 0.20f, rz = 30f + armWaveDeg, rx = -12f, argb = primary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.CAPSULE, 0.35f, yBase + 0.42f, 0.05f, 0.20f, 0.32f, 0.20f, rz = -30f - armWaveDeg, rx = -12f, argb = primary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.78f, 0.04f, 0.76f * scaleSquashX, 0.63f * scaleSquashY, 0.70f, ry = swayDeg, argb = primary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.70f, 0.37f, 0.30f, 0.21f, 0.25f, argb = 0xFFFFF3E4, roughness = 0.45f))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.74f, 0.48f, 0.09f, 0.07f, 0.07f, argb = 0xFF2B2220, roughness = 0.14f))
-                // Sculpted ears + inner tufts
                 parts.add(GlPart(GlPrimitive.CONE, -0.26f, yBase + 1.13f, 0.02f, 0.26f, 0.36f, 0.22f, rz = 16f + earBounceDeg * 0.6f, argb = primary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.CONE, 0.26f, yBase + 1.13f, 0.02f, 0.26f, 0.36f, 0.22f, rz = -16f - earBounceDeg * 0.6f, argb = primary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.CONE, -0.25f, yBase + 1.10f, 0.06f, 0.14f, 0.22f, 0.12f, rz = 16f + earBounceDeg * 0.6f, argb = secondary, roughness = r))
                 parts.add(GlPart(GlPrimitive.CONE, 0.25f, yBase + 1.10f, 0.06f, 0.14f, 0.22f, 0.12f, rz = -16f - earBounceDeg * 0.6f, argb = secondary, roughness = r))
-                // Multi-segment fluffy tail
                 parts.add(GlPart(GlPrimitive.CAPSULE, -0.34f, yBase + 0.28f, -0.34f, 0.34f, 0.54f, 0.34f, rx = 32f, ry = -38f + swayDeg * 1.4f, argb = primary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.SPHERE, -0.47f, yBase + 0.38f, -0.53f, 0.24f, 0.24f, 0.25f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
+                if (ultraDetailed) {
+                    parts.add(GlPart(GlPrimitive.SPHERE, -0.22f, yBase + 1.00f, 0.08f, 0.13f, 0.11f, 0.09f, argb = 0xFFFFF3E4, roughness = 0.8f, patternMode = 1))
+                    parts.add(GlPart(GlPrimitive.SPHERE, 0.22f, yBase + 1.00f, 0.08f, 0.13f, 0.11f, 0.09f, argb = 0xFFFFF3E4, roughness = 0.8f, patternMode = 1))
+                }
                 headTopY = yBase + 1.15f
                 neckY = yBase + 0.52f
                 faceZ = 0.39f
@@ -686,16 +573,20 @@ object GlCozyModels {
             MascotSpecies.STARRY_BUNNY -> {
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.35f, -0.02f, 0.66f * scaleSquashX, 0.56f * scaleSquashY, 0.62f, argb = primary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.35f, 0.23f, 0.38f, 0.38f, 0.19f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
+                parts.add(GlPart(GlPrimitive.TORUS, 0f, yBase + 0.52f, 0.02f, 0.44f, 0.13f, 0.42f, argb = primary, roughness = r, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.CAPSULE, -0.35f, yBase + 0.42f, 0.05f, 0.20f, 0.32f, 0.20f, rz = 32f + armWaveDeg, rx = -10f, argb = primary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.CAPSULE, 0.35f, yBase + 0.42f, 0.05f, 0.20f, 0.32f, 0.20f, rz = -32f - armWaveDeg, rx = -10f, argb = primary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.77f, 0.04f, 0.72f * scaleSquashX, 0.61f * scaleSquashY, 0.66f, ry = swayDeg, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                // Articulated capsule ears with gentle bounce
                 parts.add(GlPart(GlPrimitive.CAPSULE, -0.19f, yBase + 1.22f, 0.02f, 0.24f, 0.54f, 0.18f, rz = 12f + earBounceDeg, argb = primary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.CAPSULE, 0.19f, yBase + 1.22f, 0.02f, 0.24f, 0.54f, 0.18f, rz = -12f - earBounceDeg, argb = primary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.CAPSULE, -0.19f, yBase + 1.20f, 0.07f, 0.14f, 0.38f, 0.10f, rz = 12f + earBounceDeg, argb = accent, roughness = r))
                 parts.add(GlPart(GlPrimitive.CAPSULE, 0.19f, yBase + 1.20f, 0.07f, 0.14f, 0.38f, 0.10f, rz = -12f - earBounceDeg, argb = accent, roughness = r))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.25f, -0.35f, 0.25f, 0.25f, 0.25f, argb = 0xFFFFF8F2, roughness = 0.85f, patternMode = 1))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.73f, 0.38f, 0.10f, 0.08f, 0.08f, argb = accent, roughness = 0.2f))
+                if (ultraDetailed) {
+                    parts.add(GlPart(GlPrimitive.SPHERE, -0.06f, yBase + 0.69f, 0.36f, 0.14f, 0.11f, 0.12f, argb = secondary, roughness = 0.75f))
+                    parts.add(GlPart(GlPrimitive.SPHERE, 0.06f, yBase + 0.69f, 0.36f, 0.14f, 0.11f, 0.12f, argb = secondary, roughness = 0.75f))
+                }
                 headTopY = yBase + 1.07f
                 neckY = yBase + 0.51f
                 faceZ = 0.37f
@@ -709,11 +600,15 @@ object GlCozyModels {
                 parts.add(GlPart(GlPrimitive.CAPSULE, 0.38f, yBase + 0.44f, 0.06f, 0.21f, 0.30f, 0.21f, rz = -34f - armWaveDeg, rx = -16f, argb = primary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.78f, 0.08f, 0.68f * scaleSquashX, 0.58f * scaleSquashY, 0.68f, ry = swayDeg, argb = primary, roughness = r, metallic = m, patternMode = pat))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.72f, 0.39f, 0.38f, 0.27f, 0.31f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                // Layered leafy back crests
                 parts.add(GlPart(GlPrimitive.CONE, 0f, yBase + 1.09f, -0.08f, 0.17f, 0.26f, 0.19f, rx = -18f + earBounceDeg * 0.4f, argb = secondary, roughness = r))
                 parts.add(GlPart(GlPrimitive.CONE, 0f, yBase + 0.83f, -0.35f, 0.17f, 0.26f, 0.19f, rx = -48f, argb = secondary, roughness = r))
                 parts.add(GlPart(GlPrimitive.CONE, 0f, yBase + 0.55f, -0.45f, 0.17f, 0.26f, 0.19f, rx = -72f, argb = secondary, roughness = r))
                 parts.add(GlPart(GlPrimitive.CONE, 0f, yBase + 0.27f, -0.50f, 0.36f, 0.56f, 0.36f, rx = -84f, ry = swayDeg * 1.4f, argb = primary, roughness = r, metallic = m, patternMode = pat))
+                if (ultraDetailed) {
+                    parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.26f, -0.78f, 0.19f, 0.13f, 0.16f, argb = secondary, roughness = 0.5f))
+                    parts.add(GlPart(GlPrimitive.SPHERE, -0.07f, yBase + 0.77f, 0.52f, 0.04f, 0.04f, 0.04f, argb = 0xFF283E2B, roughness = 0.3f))
+                    parts.add(GlPart(GlPrimitive.SPHERE, 0.07f, yBase + 0.77f, 0.52f, 0.04f, 0.04f, 0.04f, argb = 0xFF283E2B, roughness = 0.3f))
+                }
                 headTopY = yBase + 1.08f
                 neckY = yBase + 0.55f
                 faceZ = 0.43f
@@ -721,52 +616,71 @@ object GlCozyModels {
             }
         }
 
-        // 3D Outfits
+        // 4. Sculpted 3D Outfits
         when (config.outfit) {
             MascotOutfit.NONE -> Unit
             MascotOutfit.COZY_HOODIE -> {
                 parts.add(GlPart(GlPrimitive.CYLINDER, 0f, neckY - 0.14f, 0f, 0.76f, 0.34f, 0.70f, argb = 0xFF9AC8FF, roughness = 0.82f, patternMode = 1))
                 parts.add(GlPart(GlPrimitive.TORUS, 0f, neckY + 0.02f, -0.04f, 0.65f, 0.26f, 0.65f, rx = 18f, argb = 0xFF79AEF2, roughness = 0.82f, patternMode = 1))
+                if (ultraDetailed) {
+                    parts.add(GlPart(GlPrimitive.BOX, 0f, neckY - 0.21f, 0.33f, 0.36f, 0.15f, 0.06f, argb = 0xFF83B8FA, roughness = 0.82f, patternMode = 1))
+                    parts.add(GlPart(GlPrimitive.CAPSULE, -0.09f, neckY - 0.07f, 0.35f, 0.03f, 0.15f, 0.03f, rz = 6f, argb = 0xFFFFF8EC, roughness = 0.55f))
+                    parts.add(GlPart(GlPrimitive.CAPSULE, 0.09f, neckY - 0.07f, 0.35f, 0.03f, 0.15f, 0.03f, rz = -6f, argb = 0xFFFFF8EC, roughness = 0.55f))
+                }
             }
             MascotOutfit.STARRY_PAJAMAS -> {
                 parts.add(GlPart(GlPrimitive.CYLINDER, 0f, neckY - 0.14f, 0f, 0.74f, 0.34f, 0.68f, argb = 0xFF3E4C8A, roughness = 0.76f, patternMode = 3))
+                parts.add(GlPart(GlPrimitive.TORUS, 0f, neckY + 0.01f, 0f, 0.56f, 0.14f, 0.54f, argb = 0xFF5A6AB8, roughness = 0.6f))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, neckY - 0.10f, 0.34f, 0.14f, 0.14f, 0.06f, argb = 0xFFFFE066, emissive = 0.55f, roughness = 0.2f))
             }
             MascotOutfit.HERO_CAPE -> {
                 parts.add(GlPart(GlPrimitive.BOX, 0f, neckY - 0.16f, -0.39f, 0.70f, 0.56f, 0.08f, rx = 16f, argb = 0xFFE65353, roughness = 0.65f))
+                parts.add(GlPart(GlPrimitive.TORUS, 0f, neckY + 0.01f, -0.02f, 0.58f, 0.15f, 0.56f, rx = 12f, argb = 0xFFC73D3D, roughness = 0.6f))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, neckY, 0.34f, 0.14f, 0.14f, 0.08f, argb = 0xFFFFD54F, emissive = 0.35f, roughness = 0.2f, metallic = 0.6f))
             }
             MascotOutfit.EXPLORER_VEST -> {
                 parts.add(GlPart(GlPrimitive.CYLINDER, 0f, neckY - 0.14f, 0f, 0.75f, 0.32f, 0.69f, argb = 0xFF8D9F5B, roughness = 0.74f, patternMode = 1))
                 parts.add(GlPart(GlPrimitive.BOX, -0.18f, neckY - 0.16f, 0.35f, 0.15f, 0.13f, 0.05f, argb = 0xFFD9C38C, roughness = 0.72f))
                 parts.add(GlPart(GlPrimitive.BOX, 0.18f, neckY - 0.16f, 0.35f, 0.15f, 0.13f, 0.05f, argb = 0xFFD9C38C, roughness = 0.72f))
+                if (ultraDetailed) {
+                    parts.add(GlPart(GlPrimitive.SPHERE, 0f, neckY - 0.08f, 0.35f, 0.05f, 0.05f, 0.04f, argb = 0xFFE5BA56, metallic = 0.7f, roughness = 0.25f))
+                    parts.add(GlPart(GlPrimitive.SPHERE, 0f, neckY - 0.20f, 0.35f, 0.05f, 0.05f, 0.04f, argb = 0xFFE5BA56, metallic = 0.7f, roughness = 0.25f))
+                }
             }
         }
 
-        // Expressive blinking eyes, brows, catchlights & rosy cheeks
+        // 5. Expressive blinking eyes, twin specular glints, brows, rosy blush & smile
         val eyeColor = if (mood == MascotMood.THRIVING) 0xFF1F2724 else 0xFF282828
         val eyeHeight = (0.14f * (1f - 0.82f * blinkAmount)).coerceAtLeast(0.025f)
-        parts.add(GlPart(GlPrimitive.SPHERE, -0.15f, eyeY, faceZ, 0.115f, eyeHeight, 0.075f, argb = eyeColor, roughness = 0.10f, metallic = 0.12f))
-        parts.add(GlPart(GlPrimitive.SPHERE, 0.15f, eyeY, faceZ, 0.115f, eyeHeight, 0.075f, argb = eyeColor, roughness = 0.10f, metallic = 0.12f))
+        parts.add(GlPart(GlPrimitive.SPHERE, -0.15f, eyeY, faceZ, 0.115f, eyeHeight, 0.075f, argb = eyeColor, roughness = 0.08f, metallic = 0.12f))
+        parts.add(GlPart(GlPrimitive.SPHERE, 0.15f, eyeY, faceZ, 0.115f, eyeHeight, 0.075f, argb = eyeColor, roughness = 0.08f, metallic = 0.12f))
         if (blinkAmount > 0.08f) {
             parts.add(GlPart(GlPrimitive.SPHERE, -0.15f, eyeY + 0.045f * (1f - blinkAmount * 0.5f), faceZ + 0.01f, 0.13f, 0.075f * blinkAmount + 0.02f, 0.085f, argb = primary, roughness = r))
             parts.add(GlPart(GlPrimitive.SPHERE, 0.15f, eyeY + 0.045f * (1f - blinkAmount * 0.5f), faceZ + 0.01f, 0.13f, 0.075f * blinkAmount + 0.02f, 0.085f, argb = primary, roughness = r))
         } else {
             parts.add(GlPart(GlPrimitive.SPHERE, -0.13f, eyeY + 0.032f, faceZ + 0.034f, 0.042f, 0.042f, 0.042f, argb = 0xFFFFFFFF, emissive = 0.55f, roughness = 0.1f))
             parts.add(GlPart(GlPrimitive.SPHERE, 0.17f, eyeY + 0.032f, faceZ + 0.034f, 0.042f, 0.042f, 0.042f, argb = 0xFFFFFFFF, emissive = 0.55f, roughness = 0.1f))
+            if (ultraDetailed) {
+                parts.add(GlPart(GlPrimitive.SPHERE, -0.165f, eyeY - 0.02f, faceZ + 0.032f, 0.022f, 0.022f, 0.022f, argb = 0xFFFFFFFF, emissive = 0.45f))
+                parts.add(GlPart(GlPrimitive.SPHERE, 0.135f, eyeY - 0.02f, faceZ + 0.032f, 0.022f, 0.022f, 0.022f, argb = 0xFFFFFFFF, emissive = 0.45f))
+            }
         }
-        // Sculpted cute brows
         val browLift = petBounce01 * 0.03f
         parts.add(GlPart(GlPrimitive.CAPSULE, -0.15f, eyeY + 0.10f + browLift, faceZ - 0.01f, 0.045f, 0.12f, 0.045f, rz = 78f, argb = 0xFF3E312D, roughness = 0.6f))
         parts.add(GlPart(GlPrimitive.CAPSULE, 0.15f, eyeY + 0.10f + browLift, faceZ - 0.01f, 0.045f, 0.12f, 0.045f, rz = -78f, argb = 0xFF3E312D, roughness = 0.6f))
-        // Rosy cheeks
         parts.add(GlPart(GlPrimitive.SPHERE, -0.25f, eyeY - 0.08f, faceZ - 0.01f, 0.125f, 0.075f, 0.055f, argb = accent, roughness = 0.65f))
         parts.add(GlPart(GlPrimitive.SPHERE, 0.25f, eyeY - 0.08f, faceZ - 0.01f, 0.125f, 0.075f, 0.055f, argb = accent, roughness = 0.65f))
+        val smileTilt = if (mood == MascotMood.NEEDS_BREAK) -12f else 24f
+        parts.add(GlPart(GlPrimitive.CAPSULE, -0.045f, eyeY - 0.11f, faceZ + 0.018f, 0.032f, 0.085f, 0.032f, rz = 72f + smileTilt, argb = 0xFF3E2D27, roughness = 0.45f))
+        parts.add(GlPart(GlPrimitive.CAPSULE, 0.045f, eyeY - 0.11f, faceZ + 0.018f, 0.032f, 0.085f, 0.032f, rz = -72f - smileTilt, argb = 0xFF3E2D27, roughness = 0.45f))
 
-        // 3D Accessories
+        // 6. 3D Accessories
         when (config.accessory) {
             MascotAccessory.NONE -> Unit
             MascotAccessory.LEAF_CROWN -> {
+                if (ultraDetailed) {
+                    parts.add(GlPart(GlPrimitive.TORUS, 0f, headTopY - 0.01f, 0f, 0.50f, 0.10f, 0.50f, argb = 0xFF538E49, roughness = 0.52f))
+                }
                 parts.add(GlPart(GlPrimitive.CYLINDER, 0f, headTopY + 0.06f, 0f, 0.065f, 0.22f, 0.065f, argb = 0xFF538E49, roughness = 0.5f))
                 parts.add(GlPart(GlPrimitive.SPHERE, -0.12f, headTopY + 0.16f, 0f, 0.25f, 0.10f, 0.14f, rz = 22f + earBounceDeg * 0.5f, argb = 0xFF74C967, roughness = 0.42f))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0.12f, headTopY + 0.16f, 0f, 0.25f, 0.10f, 0.14f, rz = -22f - earBounceDeg * 0.5f, argb = 0xFF8BE07D, roughness = 0.42f))
@@ -774,24 +688,31 @@ object GlCozyModels {
             MascotAccessory.BASEBALL_CAP -> {
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, headTopY - 0.02f, -0.02f, 0.64f, 0.35f, 0.62f, argb = 0xFF4285F4, roughness = 0.62f))
                 parts.add(GlPart(GlPrimitive.BOX, 0f, headTopY - 0.04f, 0.30f, 0.48f, 0.05f, 0.29f, rx = 10f, argb = 0xFF1D62D1, roughness = 0.55f))
+                if (ultraDetailed) {
+                    parts.add(GlPart(GlPrimitive.SPHERE, 0f, headTopY + 0.155f, -0.02f, 0.08f, 0.06f, 0.08f, argb = 0xFFFFD54F, roughness = 0.35f))
+                }
             }
             MascotAccessory.COOL_SHADES -> {
-                parts.add(GlPart(GlPrimitive.BOX, -0.16f, eyeY, faceZ + 0.055f, 0.22f, 0.13f, 0.05f, argb = 0xFF1B1F26, roughness = 0.12f, metallic = 0.5f))
-                parts.add(GlPart(GlPrimitive.BOX, 0.16f, eyeY, faceZ + 0.055f, 0.22f, 0.13f, 0.05f, argb = 0xFF1B1F26, roughness = 0.12f, metallic = 0.5f))
-                parts.add(GlPart(GlPrimitive.BOX, 0f, eyeY + 0.02f, faceZ + 0.055f, 0.16f, 0.04f, 0.04f, argb = 0xFF2D333B, roughness = 0.18f, metallic = 0.45f))
+                parts.add(GlPart(GlPrimitive.BOX, -0.16f, eyeY, faceZ + 0.055f, 0.22f, 0.13f, 0.05f, argb = 0xFF1B1F26, roughness = 0.10f, metallic = 0.55f))
+                parts.add(GlPart(GlPrimitive.BOX, 0.16f, eyeY, faceZ + 0.055f, 0.22f, 0.13f, 0.05f, argb = 0xFF1B1F26, roughness = 0.10f, metallic = 0.55f))
+                parts.add(GlPart(GlPrimitive.BOX, 0f, eyeY + 0.02f, faceZ + 0.055f, 0.16f, 0.04f, 0.04f, argb = 0xFF9EAAB8, roughness = 0.18f, metallic = 0.72f))
             }
             MascotAccessory.COZY_SCARF -> {
                 parts.add(GlPart(GlPrimitive.TORUS, 0f, neckY - 0.05f, 0f, 0.74f, 0.28f, 0.74f, argb = 0xFFF26D7D, roughness = 0.85f, patternMode = 1))
                 parts.add(GlPart(GlPrimitive.CAPSULE, 0.21f, neckY - 0.22f, 0.33f, 0.16f, 0.32f, 0.10f, rz = -12f, argb = 0xFFD95363, roughness = 0.85f, patternMode = 1))
+                if (ultraDetailed) {
+                    parts.add(GlPart(GlPrimitive.CAPSULE, 0.08f, neckY - 0.17f, 0.34f, 0.13f, 0.22f, 0.09f, rz = 10f, argb = 0xFFF26D7D, roughness = 0.85f, patternMode = 1))
+                }
             }
             MascotAccessory.WIZARD_HAT -> {
                 parts.add(GlPart(GlPrimitive.CYLINDER, 0f, headTopY - 0.02f, 0f, 0.84f, 0.05f, 0.84f, argb = 0xFF5A42B5, roughness = 0.45f, patternMode = 3))
+                parts.add(GlPart(GlPrimitive.TORUS, 0f, headTopY + 0.025f, 0f, 0.50f, 0.06f, 0.50f, argb = 0xFFFFD54F, metallic = 0.55f, roughness = 0.25f))
                 parts.add(GlPart(GlPrimitive.CONE, 0f, headTopY + 0.29f, 0f, 0.50f, 0.64f, 0.50f, rz = -6f, argb = 0xFF6B52D1, roughness = 0.45f, patternMode = 3))
                 parts.add(GlPart(GlPrimitive.SPHERE, 0f, headTopY + 0.15f, 0.23f, 0.10f, 0.10f, 0.06f, argb = 0xFFFFE066, emissive = 0.60f, roughness = 0.15f, metallic = 0.6f))
             }
         }
 
-        // Pet Pal Companion hopping beside the mascot (+right)
+        // 7. Pet Pal Companion
         if (config.petPal != MascotPetPal.NONE) {
             val palBob = abs(sin(timeSec * 3.4f)) * 0.09f + petBounce01 * 0.22f
             val px = 0.72f
@@ -802,72 +723,85 @@ object GlCozyModels {
                     parts.add(GlPart(GlPrimitive.SPHERE, px, py, pz, 0.26f, 0.24f, 0.28f, argb = 0xFFFFE066, roughness = r))
                     parts.add(GlPart(GlPrimitive.SPHERE, px, py + 0.18f, pz + 0.04f, 0.20f, 0.19f, 0.20f, argb = 0xFFFFEA8A, roughness = r))
                     parts.add(GlPart(GlPrimitive.CONE, px, py + 0.17f, pz + 0.15f, 0.08f, 0.10f, 0.08f, rx = 90f, argb = 0xFFFF9838, roughness = 0.3f))
+                    if (ultraDetailed) {
+                        parts.add(GlPart(GlPrimitive.SPHERE, px - 0.13f, py + 0.02f, pz, 0.07f, 0.12f, 0.16f, rz = 16f, argb = 0xFFFAD34D, roughness = r))
+                        parts.add(GlPart(GlPrimitive.SPHERE, px + 0.13f, py + 0.02f, pz, 0.07f, 0.12f, 0.16f, rz = -16f, argb = 0xFFFAD34D, roughness = r))
+                    }
                 }
                 MascotPetPal.GLOW_FIREFLY -> {
                     parts.add(GlPart(GlPrimitive.SPHERE, px, py + 0.34f, pz, 0.20f, 0.20f, 0.20f, argb = 0xFFFFF176, emissive = 0.85f, roughness = 0.2f))
-                    parts.add(GlPart(GlPrimitive.SPHERE, px - 0.10f, py + 0.44f, pz, 0.14f, 0.06f, 0.10f, rz = 25f, argb = 0xFFE3F7FF, alpha = 0.75f, roughness = 0.15f))
-                    parts.add(GlPart(GlPrimitive.SPHERE, px + 0.10f, py + 0.44f, pz, 0.14f, 0.06f, 0.10f, rz = -25f, argb = 0xFFE3F7FF, alpha = 0.75f, roughness = 0.15f))
+                    parts.add(GlPart(GlPrimitive.SPHERE, px - 0.10f, py + 0.44f, pz, 0.14f, 0.06f, 0.10f, rz = 25f, argb = 0xFFE3F7FF, alpha = 0.72f, roughness = 0.15f))
+                    parts.add(GlPart(GlPrimitive.SPHERE, px + 0.10f, py + 0.44f, pz, 0.14f, 0.06f, 0.10f, rz = -25f, argb = 0xFFE3F7FF, alpha = 0.72f, roughness = 0.15f))
                 }
                 MascotPetPal.BOUNCY_FROG -> {
-                    parts.add(GlPart(GlPrimitive.SPHERE, px, py, pz, 0.30f, 0.22f, 0.28f, argb = 0xFF6DD17A, roughness = 0.25f))
-                    parts.add(GlPart(GlPrimitive.SPHERE, px - 0.08f, py + 0.14f, pz + 0.06f, 0.09f, 0.09f, 0.09f, argb = 0xFFBCEFB4, roughness = 0.2f))
-                    parts.add(GlPart(GlPrimitive.SPHERE, px + 0.08f, py + 0.14f, pz + 0.06f, 0.09f, 0.09f, 0.09f, argb = 0xFFBCEFB4, roughness = 0.2f))
+                    parts.add(GlPart(GlPrimitive.SPHERE, px, py, pz, 0.30f, 0.22f, 0.28f, argb = 0xFF6DD17A, roughness = 0.22f, patternMode = 4))
+                    parts.add(GlPart(GlPrimitive.SPHERE, px - 0.08f, py + 0.14f, pz + 0.06f, 0.09f, 0.09f, 0.09f, argb = 0xFFBCEFB4, roughness = 0.18f, patternMode = 4))
+                    parts.add(GlPart(GlPrimitive.SPHERE, px + 0.08f, py + 0.14f, pz + 0.06f, 0.09f, 0.09f, 0.09f, argb = 0xFFBCEFB4, roughness = 0.18f, patternMode = 4))
+                    if (ultraDetailed) {
+                        parts.add(GlPart(GlPrimitive.SPHERE, px - 0.08f, py + 0.15f, pz + 0.11f, 0.04f, 0.04f, 0.03f, argb = 0xFF1F2724, roughness = 0.08f))
+                        parts.add(GlPart(GlPrimitive.SPHERE, px + 0.08f, py + 0.15f, pz + 0.11f, 0.04f, 0.04f, 0.03f, argb = 0xFF1F2724, roughness = 0.08f))
+                    }
                 }
                 MascotPetPal.SLEEPY_KITTEN -> {
                     parts.add(GlPart(GlPrimitive.SPHERE, px, py, pz, 0.28f, 0.22f, 0.30f, argb = 0xFFFFC9A6, roughness = r))
                     parts.add(GlPart(GlPrimitive.SPHERE, px, py + 0.16f, pz + 0.06f, 0.22f, 0.20f, 0.22f, argb = 0xFFFFD8BD, roughness = r))
                     parts.add(GlPart(GlPrimitive.CONE, px - 0.08f, py + 0.29f, pz + 0.06f, 0.07f, 0.10f, 0.07f, argb = 0xFFFFB48A, roughness = r))
                     parts.add(GlPart(GlPrimitive.CONE, px + 0.08f, py + 0.29f, pz + 0.06f, 0.07f, 0.10f, 0.07f, argb = 0xFFFFB48A, roughness = r))
+                    if (ultraDetailed) {
+                        parts.add(GlPart(GlPrimitive.CAPSULE, px - 0.12f, py + 0.06f, pz - 0.16f, 0.06f, 0.22f, 0.06f, rx = -35f, rz = 25f, argb = 0xFFFFB48A, roughness = r))
+                        parts.add(GlPart(GlPrimitive.SPHERE, px, py + 0.06f, pz + 0.14f, 0.05f, 0.05f, 0.05f, argb = 0xFFFFD54F, metallic = 0.72f, roughness = 0.2f))
+                    }
                 }
                 MascotPetPal.NONE -> Unit
             }
         }
 
-        // Floating 3D habitat & room effect particles orbiting the mascot
-        val particleColor = when (config.roomEffect) {
-            MascotRoomEffect.CHERRY_BLOSSOMS -> 0xFFFFB7D2
-            MascotRoomEffect.BUBBLE_FLOAT -> 0xFFB8ECFF
-            MascotRoomEffect.FIREFLY_GLOW -> 0xFFFFEE66
-            MascotRoomEffect.FLOATING_SPARKLES -> 0xFFFFE57F
-            MascotRoomEffect.NONE -> when (config.habitat) {
-                MascotHabitat.BLOSSOM_GARDEN -> 0xFFFFC0D9
-                MascotHabitat.STARRY_CAMP -> 0xFFFFEA8A
-                MascotHabitat.CORAL_COVE -> 0xFF9CE8FF
-                MascotHabitat.COZY_TREEHOUSE -> 0xFFFFD8A8
-                MascotHabitat.SUNNY_MEADOW -> 0xFFC5F29A
+        // 8. Ultra-HD Orbiting Habitat & Effect Particles + AI 3D Composite Prop
+        if (ultraDetailed) {
+            val particleColor = when (config.roomEffect) {
+                MascotRoomEffect.CHERRY_BLOSSOMS -> 0xFFFFB7D2
+                MascotRoomEffect.BUBBLE_FLOAT -> 0xFFB8ECFF
+                MascotRoomEffect.FIREFLY_GLOW -> 0xFFFFEE66
+                MascotRoomEffect.FLOATING_SPARKLES -> 0xFFFFE57F
+                MascotRoomEffect.NONE -> when (config.habitat) {
+                    MascotHabitat.BLOSSOM_GARDEN -> 0xFFFFC0D9
+                    MascotHabitat.STARRY_CAMP -> 0xFFFFEA8A
+                    MascotHabitat.CORAL_COVE -> 0xFF9CE8FF
+                    MascotHabitat.COZY_TREEHOUSE -> 0xFFFFD8A8
+                    MascotHabitat.SUNNY_MEADOW -> 0xFFC5F29A
+                }
+            }
+            val particlePrim = when (config.roomEffect) {
+                MascotRoomEffect.CHERRY_BLOSSOMS -> GlPrimitive.DISC
+                MascotRoomEffect.FLOATING_SPARKLES -> GlPrimitive.CONE
+                else -> GlPrimitive.SPHERE
+            }
+            val particleCount = 14
+            for (i in 0 until particleCount) {
+                val angle = (i.toFloat() / particleCount.toFloat()) * (2f * PI.toFloat()) + timeSec * (0.35f + (i % 3) * 0.08f)
+                val orbitR = 0.88f + (i % 4) * 0.14f
+                val py = 0.24f + ((i % 5) * 0.24f) + sin(timeSec * 2.1f + i * 0.9f) * 0.09f
+                val pSize = 0.042f + (i % 3) * 0.014f
+                parts.add(
+                    GlPart(
+                        primitive = particlePrim,
+                        tx = cos(angle) * orbitR,
+                        ty = py,
+                        tz = sin(angle) * orbitR,
+                        sx = pSize,
+                        sy = if (particlePrim == GlPrimitive.DISC) 1f else pSize,
+                        sz = pSize,
+                        rx = sin(timeSec + i) * 28f,
+                        ry = timeSec * 45f + i * 25f,
+                        argb = particleColor,
+                        emissive = 0.72f,
+                        alpha = if (config.roomEffect == MascotRoomEffect.BUBBLE_FLOAT) 0.72f else 0.92f,
+                        roughness = 0.18f
+                    )
+                )
             }
         }
-        val particlePrim = when (config.roomEffect) {
-            MascotRoomEffect.CHERRY_BLOSSOMS -> GlPrimitive.DISC
-            MascotRoomEffect.FLOATING_SPARKLES -> GlPrimitive.CONE
-            else -> GlPrimitive.SPHERE
-        }
-        val particleCount = 14
-        for (i in 0 until particleCount) {
-            val angle = (i.toFloat() / particleCount.toFloat()) * (2f * PI.toFloat()) + timeSec * (0.35f + (i % 3) * 0.08f)
-            val orbitR = 0.88f + (i % 4) * 0.14f
-            val py = 0.24f + ((i % 5) * 0.24f) + sin(timeSec * 2.1f + i * 0.9f) * 0.09f
-            val pSize = 0.042f + (i % 3) * 0.014f
-            parts.add(
-                GlPart(
-                    primitive = particlePrim,
-                    tx = cos(angle) * orbitR,
-                    ty = py,
-                    tz = sin(angle) * orbitR,
-                    sx = pSize,
-                    sy = if (particlePrim == GlPrimitive.DISC) 1f else pSize,
-                    sz = pSize,
-                    rx = sin(timeSec + i) * 28f,
-                    ry = timeSec * 45f + i * 25f,
-                    argb = particleColor,
-                    emissive = 0.72f,
-                    alpha = if (config.roomEffect == MascotRoomEffect.BUBBLE_FLOAT) 0.72f else 0.92f,
-                    roughness = 0.18f
-                )
-            )
-        }
 
-        // Wi-Fi AI-Generated 3D Composite Prop anchored beside mascot on pedestal
         if (aiProp != null && aiProp.parts.isNotEmpty()) {
             val propBob = sin(timeSec * 2.2f) * 0.04f
             val propSpinDeg = sin(timeSec * 0.85f) * 14f
@@ -876,6 +810,7 @@ object GlCozyModels {
             val anchorZ = 0.16f
             val propScale = 0.52f
             val propHasTex = aiProp.texturePath.isNotBlank()
+            parts.add(contactShadow(tx = anchorX, tz = anchorZ, sx = 0.52f, alpha = 0.28f))
             for (spec in aiProp.parts.take(14)) {
                 parts.add(
                     GlPart(
@@ -900,420 +835,7 @@ object GlCozyModels {
             }
         }
 
-        // Pet heart sparkles rising cleanly when petted
-        if (petBounce01 > 0.05f) {
-            val rise = (1f - petBounce01) * 0.78f
-            parts.add(GlPart(GlPrimitive.SPHERE, -0.35f, headTopY + 0.25f + rise, 0.12f, 0.14f, 0.14f, 0.14f, argb = 0xFFFF6E91, emissive = 0.55f))
-            parts.add(GlPart(GlPrimitive.SPHERE, 0.36f, headTopY + 0.40f + rise * 1.15f, 0.10f, 0.12f, 0.12f, 0.12f, argb = 0xFFFFE066, emissive = 0.65f))
-        }
-
-        return parts
-    }
-
-    fun resolveGlPrimitive(raw: String): GlPrimitive {
-        return when (raw.trim().uppercase()) {
-            "CAPSULE" -> GlPrimitive.CAPSULE
-            "BOX", "CUBE" -> GlPrimitive.BOX
-            "CYLINDER" -> GlPrimitive.CYLINDER
-            "CONE" -> GlPrimitive.CONE
-            "TORUS", "RING" -> GlPrimitive.TORUS
-            "DISC" -> GlPrimitive.DISC
-            else -> GlPrimitive.SPHERE
-        }
-    }
-
-    fun buildMascotHdPedestalParts(
-        finish: Mascot3dMaterialFinish,
-        hasTexture: Boolean,
-        habitat: MascotHabitat,
-        timeSec: Float
-    ): List<GlPart> {
-        val trimColor = when (habitat) {
-            MascotHabitat.COZY_TREEHOUSE -> 0xFFE5B48C
-            MascotHabitat.BLOSSOM_GARDEN -> 0xFFF3B7C9
-            MascotHabitat.STARRY_CAMP -> 0xFF8C7EE0
-            MascotHabitat.CORAL_COVE -> 0xFF7AD4E6
-            MascotHabitat.SUNNY_MEADOW -> 0xFF9ED48A
-        }
-        val shimmer = 0.24f + 0.10f * sin(timeSec * 2.2f)
-        return listOf(
-            GlPart(
-                primitive = GlPrimitive.CYLINDER,
-                tx = 0f, ty = -0.10f, tz = 0f,
-                sx = 2.15f, sy = 0.09f, sz = 2.15f,
-                argb = 0xFFD9C3A8,
-                roughness = 0.50f,
-                metallic = 0.08f,
-                patternMode = 2
-            ),
-            GlPart(
-                primitive = GlPrimitive.CYLINDER,
-                tx = 0f, ty = -0.03f, tz = 0f,
-                sx = 1.92f, sy = 0.06f, sz = 1.92f,
-                argb = if (hasTexture) 0xFFFFFFFF else 0xFFFFF4E3,
-                roughness = finish.roughness * 0.85f,
-                metallic = finish.metallic * 0.5f,
-                useTexture = hasTexture,
-                patternMode = finish.patternMode
-            ),
-            GlPart(
-                primitive = GlPrimitive.DISC,
-                tx = 0f, ty = 0.002f, tz = 0f,
-                sx = 1.88f, sy = 1f, sz = 1.88f,
-                argb = if (hasTexture) 0xFFFFFFFF else 0xFFFFF8EE,
-                roughness = finish.roughness * 0.75f,
-                metallic = finish.metallic * 0.35f,
-                useTexture = hasTexture,
-                patternMode = finish.patternMode
-            ),
-            GlPart(
-                primitive = GlPrimitive.TORUS,
-                tx = 0f, ty = -0.002f, tz = 0f,
-                sx = 2.58f, sy = 0.14f, sz = 2.58f,
-                argb = trimColor,
-                emissive = shimmer,
-                roughness = 0.22f,
-                metallic = 0.42f
-            )
-        )
-    }
-
-    fun buildMascotHdParts(
-        config: MascotConfig,
-        mood: MascotMood,
-        petBounce01: Float,
-        timeSec: Float,
-        finish: Mascot3dMaterialFinish = Mascot3dMaterialFinish.PLUSH_FUR,
-        aiProp: AiGenerated3dProp? = null
-    ): List<GlPart> {
-        val parts = ArrayList<GlPart>(64)
-        val primary = config.palette.bodyHex
-        val secondary = config.palette.accentHex
-        val accent = config.palette.cheekHex
-        val r = finish.roughness
-        val m = finish.metallic
-        val pat = finish.patternMode
-
-        val idleBob = sin(timeSec * 2.5f) * 0.038f + petBounce01 * 0.32f
-        val swayDeg = sin(timeSec * 1.7f) * 4.5f
-        val armWaveDeg = sin(timeSec * 2.8f) * 10f + petBounce01 * 28f
-        val earBounceDeg = sin(timeSec * 3.1f) * 5.5f + petBounce01 * 14f
-        val scaleSquashX = 1f + petBounce01 * 0.10f
-        val scaleSquashY = 1f - petBounce01 * 0.06f
-        val yBase = 0.02f + idleBob
-
-        val blinkCycle = timeSec % 3.6f
-        val blinkAmount = when {
-            petBounce01 > 0.22f -> 0.58f
-            blinkCycle in 3.24f..3.38f -> ((blinkCycle - 3.24f) / 0.14f).coerceIn(0f, 1f)
-            blinkCycle in 3.38f..3.52f -> (1f - (blinkCycle - 3.38f) / 0.14f).coerceIn(0f, 1f)
-            else -> 0f
-        }
-
-        // Ground shadow
-        val shadowScale = (1.22f - petBounce01 * 0.34f).coerceIn(0.65f, 1.30f)
-        parts.add(
-            GlPart(
-                primitive = GlPrimitive.DISC,
-                tx = 0f, ty = 0.013f, tz = 0f,
-                sx = shadowScale, sy = 1f, sz = shadowScale,
-                argb = 0xFF3E3A36, alpha = 0.26f, roughness = 0.9f
-            )
-        )
-
-        // Articulated capsule legs + feet + paw pads
-        val footLift = petBounce01 * 0.16f
-        parts.add(GlPart(GlPrimitive.CAPSULE, -0.21f, 0.14f + footLift, 0.06f, 0.24f, 0.22f, 0.24f, rx = 12f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-        parts.add(GlPart(GlPrimitive.CAPSULE, 0.21f, 0.14f + footLift, 0.06f, 0.24f, 0.22f, 0.24f, rx = 12f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-        parts.add(GlPart(GlPrimitive.SPHERE, -0.22f, 0.08f + footLift, 0.13f, 0.22f, 0.13f, 0.27f, argb = accent, roughness = r, metallic = m, patternMode = pat))
-        parts.add(GlPart(GlPrimitive.SPHERE, 0.22f, 0.08f + footLift, 0.13f, 0.22f, 0.13f, 0.27f, argb = accent, roughness = r, metallic = m, patternMode = pat))
-
-        var headTopY = 1.08f
-        var neckY = 0.62f
-        var faceZ = 0.42f
-        var eyeY = yBase + 0.72f
-
-        when (config.species) {
-            MascotSpecies.SPROUT_TREE -> {
-                // Sculpted trunk with root flare, articulated leafy branch arms & rich layered canopy
-                parts.add(GlPart(GlPrimitive.CAPSULE, 0f, yBase + 0.27f, 0f, 0.34f, 0.50f, 0.34f, argb = 0xFF8C6239, roughness = 0.62f, patternMode = 2))
-                parts.add(GlPart(GlPrimitive.TORUS, 0f, yBase + 0.11f, 0f, 0.44f, 0.16f, 0.44f, argb = 0xFF7B5430, roughness = 0.68f, patternMode = 2))
-                parts.add(GlPart(GlPrimitive.CAPSULE, -0.34f, yBase + 0.42f, 0.04f, 0.16f, 0.32f, 0.16f, rz = 44f + armWaveDeg, argb = 0xFF8C6239, roughness = 0.60f, patternMode = 2))
-                parts.add(GlPart(GlPrimitive.CAPSULE, 0.34f, yBase + 0.42f, 0.04f, 0.16f, 0.32f, 0.16f, rz = -44f - armWaveDeg, argb = 0xFF8C6239, roughness = 0.60f, patternMode = 2))
-                parts.add(GlPart(GlPrimitive.SPHERE, -0.45f, yBase + 0.53f, 0.06f, 0.24f, 0.16f, 0.22f, rz = 22f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0.45f, yBase + 0.53f, 0.06f, 0.24f, 0.16f, 0.22f, rz = -22f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
-                // Multi-cluster lush canopy
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.70f, 0f, 0.90f * scaleSquashX, 0.72f * scaleSquashY, 0.84f, ry = swayDeg, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, -0.30f, yBase + 0.84f, 0.06f, 0.48f, 0.42f, 0.46f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0.30f, yBase + 0.84f, 0.06f, 0.48f, 0.42f, 0.46f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 1.00f, -0.02f, 0.52f, 0.42f, 0.48f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, -0.14f, yBase + 0.92f, 0.24f, 0.32f, 0.26f, 0.30f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0.14f, yBase + 0.92f, 0.24f, 0.32f, 0.26f, 0.30f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
-                headTopY = yBase + 1.20f
-                neckY = yBase + 0.46f
-                faceZ = 0.42f
-                eyeY = yBase + 0.70f
-            }
-
-            MascotSpecies.SUNNY_BEAR -> {
-                // Sculpted torso, tummy tuft, articulated capsule arms, fluffy cheeks & bouncing ears
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.35f, -0.02f, 0.74f * scaleSquashX, 0.58f * scaleSquashY, 0.64f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.34f, 0.25f, 0.44f, 0.42f, 0.19f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.CAPSULE, -0.38f, yBase + 0.42f, 0.05f, 0.22f, 0.34f, 0.22f, rz = 32f + armWaveDeg, rx = -14f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.CAPSULE, 0.38f, yBase + 0.42f, 0.05f, 0.22f, 0.34f, 0.22f, rz = -32f - armWaveDeg, rx = -14f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.78f, 0.04f, 0.78f * scaleSquashX, 0.65f * scaleSquashY, 0.70f, ry = swayDeg, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, -0.29f, yBase + 1.08f, 0.02f, 0.25f, 0.25f, 0.16f, rz = earBounceDeg * 0.4f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0.29f, yBase + 1.08f, 0.02f, 0.25f, 0.25f, 0.16f, rz = -earBounceDeg * 0.4f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, -0.29f, yBase + 1.08f, 0.08f, 0.14f, 0.14f, 0.08f, argb = secondary, roughness = r, metallic = m))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0.29f, yBase + 1.08f, 0.08f, 0.14f, 0.14f, 0.08f, argb = secondary, roughness = r, metallic = m))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.71f, 0.36f, 0.30f, 0.21f, 0.22f, argb = secondary, roughness = 0.45f))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.75f, 0.46f, 0.10f, 0.08f, 0.08f, argb = 0xFF332622, roughness = 0.15f))
-                headTopY = yBase + 1.13f
-                neckY = yBase + 0.53f
-                faceZ = 0.39f
-                eyeY = yBase + 0.85f
-            }
-
-            MascotSpecies.DEWDROP_FOX -> {
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.35f, -0.04f, 0.66f * scaleSquashX, 0.56f * scaleSquashY, 0.62f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.35f, 0.23f, 0.38f, 0.40f, 0.20f, argb = 0xFFFFF3E4, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.CAPSULE, -0.35f, yBase + 0.42f, 0.05f, 0.20f, 0.32f, 0.20f, rz = 30f + armWaveDeg, rx = -12f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.CAPSULE, 0.35f, yBase + 0.42f, 0.05f, 0.20f, 0.32f, 0.20f, rz = -30f - armWaveDeg, rx = -12f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.78f, 0.04f, 0.76f * scaleSquashX, 0.63f * scaleSquashY, 0.70f, ry = swayDeg, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.70f, 0.37f, 0.30f, 0.21f, 0.25f, argb = 0xFFFFF3E4, roughness = 0.45f))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.74f, 0.48f, 0.09f, 0.07f, 0.07f, argb = 0xFF2B2220, roughness = 0.14f))
-                // Sculpted ears + inner tufts
-                parts.add(GlPart(GlPrimitive.CONE, -0.26f, yBase + 1.13f, 0.02f, 0.26f, 0.36f, 0.22f, rz = 16f + earBounceDeg * 0.6f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.CONE, 0.26f, yBase + 1.13f, 0.02f, 0.26f, 0.36f, 0.22f, rz = -16f - earBounceDeg * 0.6f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.CONE, -0.25f, yBase + 1.10f, 0.06f, 0.14f, 0.22f, 0.12f, rz = 16f + earBounceDeg * 0.6f, argb = secondary, roughness = r))
-                parts.add(GlPart(GlPrimitive.CONE, 0.25f, yBase + 1.10f, 0.06f, 0.14f, 0.22f, 0.12f, rz = -16f - earBounceDeg * 0.6f, argb = secondary, roughness = r))
-                // Multi-segment fluffy tail
-                parts.add(GlPart(GlPrimitive.CAPSULE, -0.34f, yBase + 0.28f, -0.34f, 0.34f, 0.54f, 0.34f, rx = 32f, ry = -38f + swayDeg * 1.4f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, -0.47f, yBase + 0.38f, -0.53f, 0.24f, 0.24f, 0.25f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
-                headTopY = yBase + 1.15f
-                neckY = yBase + 0.52f
-                faceZ = 0.39f
-                eyeY = yBase + 0.85f
-            }
-
-            MascotSpecies.STARRY_BUNNY -> {
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.35f, -0.02f, 0.66f * scaleSquashX, 0.56f * scaleSquashY, 0.62f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.35f, 0.23f, 0.38f, 0.38f, 0.19f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.CAPSULE, -0.35f, yBase + 0.42f, 0.05f, 0.20f, 0.32f, 0.20f, rz = 32f + armWaveDeg, rx = -10f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.CAPSULE, 0.35f, yBase + 0.42f, 0.05f, 0.20f, 0.32f, 0.20f, rz = -32f - armWaveDeg, rx = -10f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.77f, 0.04f, 0.72f * scaleSquashX, 0.61f * scaleSquashY, 0.66f, ry = swayDeg, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                // Articulated capsule ears with gentle bounce
-                parts.add(GlPart(GlPrimitive.CAPSULE, -0.19f, yBase + 1.22f, 0.02f, 0.24f, 0.54f, 0.18f, rz = 12f + earBounceDeg, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.CAPSULE, 0.19f, yBase + 1.22f, 0.02f, 0.24f, 0.54f, 0.18f, rz = -12f - earBounceDeg, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.CAPSULE, -0.19f, yBase + 1.20f, 0.07f, 0.14f, 0.38f, 0.10f, rz = 12f + earBounceDeg, argb = accent, roughness = r))
-                parts.add(GlPart(GlPrimitive.CAPSULE, 0.19f, yBase + 1.20f, 0.07f, 0.14f, 0.38f, 0.10f, rz = -12f - earBounceDeg, argb = accent, roughness = r))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.25f, -0.35f, 0.25f, 0.25f, 0.25f, argb = 0xFFFFF8F2, roughness = 0.85f, patternMode = 1))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.73f, 0.38f, 0.10f, 0.08f, 0.08f, argb = accent, roughness = 0.2f))
-                headTopY = yBase + 1.07f
-                neckY = yBase + 0.51f
-                faceZ = 0.37f
-                eyeY = yBase + 0.82f
-            }
-
-            MascotSpecies.LEAFY_DINO -> {
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.38f, -0.02f, 0.74f * scaleSquashX, 0.63f * scaleSquashY, 0.74f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.36f, 0.27f, 0.44f, 0.44f, 0.21f, argb = secondary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.CAPSULE, -0.38f, yBase + 0.44f, 0.06f, 0.21f, 0.30f, 0.21f, rz = 34f + armWaveDeg, rx = -16f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.CAPSULE, 0.38f, yBase + 0.44f, 0.06f, 0.21f, 0.30f, 0.21f, rz = -34f - armWaveDeg, rx = -16f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.78f, 0.08f, 0.68f * scaleSquashX, 0.58f * scaleSquashY, 0.68f, ry = swayDeg, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, yBase + 0.72f, 0.39f, 0.38f, 0.27f, 0.31f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                // Layered leafy back crests
-                parts.add(GlPart(GlPrimitive.CONE, 0f, yBase + 1.09f, -0.08f, 0.17f, 0.26f, 0.19f, rx = -18f + earBounceDeg * 0.4f, argb = secondary, roughness = r))
-                parts.add(GlPart(GlPrimitive.CONE, 0f, yBase + 0.83f, -0.35f, 0.17f, 0.26f, 0.19f, rx = -48f, argb = secondary, roughness = r))
-                parts.add(GlPart(GlPrimitive.CONE, 0f, yBase + 0.55f, -0.45f, 0.17f, 0.26f, 0.19f, rx = -72f, argb = secondary, roughness = r))
-                parts.add(GlPart(GlPrimitive.CONE, 0f, yBase + 0.27f, -0.50f, 0.36f, 0.56f, 0.36f, rx = -84f, ry = swayDeg * 1.4f, argb = primary, roughness = r, metallic = m, patternMode = pat))
-                headTopY = yBase + 1.08f
-                neckY = yBase + 0.55f
-                faceZ = 0.43f
-                eyeY = yBase + 0.85f
-            }
-        }
-
-        // 3D Outfits
-        when (config.outfit) {
-            MascotOutfit.NONE -> Unit
-            MascotOutfit.COZY_HOODIE -> {
-                parts.add(GlPart(GlPrimitive.CYLINDER, 0f, neckY - 0.14f, 0f, 0.76f, 0.34f, 0.70f, argb = 0xFF9AC8FF, roughness = 0.82f, patternMode = 1))
-                parts.add(GlPart(GlPrimitive.TORUS, 0f, neckY + 0.02f, -0.04f, 0.65f, 0.26f, 0.65f, rx = 18f, argb = 0xFF79AEF2, roughness = 0.82f, patternMode = 1))
-            }
-            MascotOutfit.STARRY_PAJAMAS -> {
-                parts.add(GlPart(GlPrimitive.CYLINDER, 0f, neckY - 0.14f, 0f, 0.74f, 0.34f, 0.68f, argb = 0xFF3E4C8A, roughness = 0.76f, patternMode = 3))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, neckY - 0.10f, 0.34f, 0.14f, 0.14f, 0.06f, argb = 0xFFFFE066, emissive = 0.55f, roughness = 0.2f))
-            }
-            MascotOutfit.HERO_CAPE -> {
-                parts.add(GlPart(GlPrimitive.BOX, 0f, neckY - 0.16f, -0.39f, 0.70f, 0.56f, 0.08f, rx = 16f, argb = 0xFFE65353, roughness = 0.65f))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, neckY, 0.34f, 0.14f, 0.14f, 0.08f, argb = 0xFFFFD54F, emissive = 0.35f, roughness = 0.2f, metallic = 0.6f))
-            }
-            MascotOutfit.EXPLORER_VEST -> {
-                parts.add(GlPart(GlPrimitive.CYLINDER, 0f, neckY - 0.14f, 0f, 0.75f, 0.32f, 0.69f, argb = 0xFF8D9F5B, roughness = 0.74f, patternMode = 1))
-                parts.add(GlPart(GlPrimitive.BOX, -0.18f, neckY - 0.16f, 0.35f, 0.15f, 0.13f, 0.05f, argb = 0xFFD9C38C, roughness = 0.72f))
-                parts.add(GlPart(GlPrimitive.BOX, 0.18f, neckY - 0.16f, 0.35f, 0.15f, 0.13f, 0.05f, argb = 0xFFD9C38C, roughness = 0.72f))
-            }
-        }
-
-        // Expressive blinking eyes, brows, catchlights & rosy cheeks
-        val eyeColor = if (mood == MascotMood.THRIVING) 0xFF1F2724 else 0xFF282828
-        val eyeHeight = (0.14f * (1f - 0.82f * blinkAmount)).coerceAtLeast(0.025f)
-        parts.add(GlPart(GlPrimitive.SPHERE, -0.15f, eyeY, faceZ, 0.115f, eyeHeight, 0.075f, argb = eyeColor, roughness = 0.10f, metallic = 0.12f))
-        parts.add(GlPart(GlPrimitive.SPHERE, 0.15f, eyeY, faceZ, 0.115f, eyeHeight, 0.075f, argb = eyeColor, roughness = 0.10f, metallic = 0.12f))
-        if (blinkAmount > 0.08f) {
-            parts.add(GlPart(GlPrimitive.SPHERE, -0.15f, eyeY + 0.045f * (1f - blinkAmount * 0.5f), faceZ + 0.01f, 0.13f, 0.075f * blinkAmount + 0.02f, 0.085f, argb = primary, roughness = r))
-            parts.add(GlPart(GlPrimitive.SPHERE, 0.15f, eyeY + 0.045f * (1f - blinkAmount * 0.5f), faceZ + 0.01f, 0.13f, 0.075f * blinkAmount + 0.02f, 0.085f, argb = primary, roughness = r))
-        } else {
-            parts.add(GlPart(GlPrimitive.SPHERE, -0.13f, eyeY + 0.032f, faceZ + 0.034f, 0.042f, 0.042f, 0.042f, argb = 0xFFFFFFFF, emissive = 0.55f, roughness = 0.1f))
-            parts.add(GlPart(GlPrimitive.SPHERE, 0.17f, eyeY + 0.032f, faceZ + 0.034f, 0.042f, 0.042f, 0.042f, argb = 0xFFFFFFFF, emissive = 0.55f, roughness = 0.1f))
-        }
-        // Sculpted cute brows
-        val browLift = petBounce01 * 0.03f
-        parts.add(GlPart(GlPrimitive.CAPSULE, -0.15f, eyeY + 0.10f + browLift, faceZ - 0.01f, 0.045f, 0.12f, 0.045f, rz = 78f, argb = 0xFF3E312D, roughness = 0.6f))
-        parts.add(GlPart(GlPrimitive.CAPSULE, 0.15f, eyeY + 0.10f + browLift, faceZ - 0.01f, 0.045f, 0.12f, 0.045f, rz = -78f, argb = 0xFF3E312D, roughness = 0.6f))
-        // Rosy cheeks
-        parts.add(GlPart(GlPrimitive.SPHERE, -0.25f, eyeY - 0.08f, faceZ - 0.01f, 0.125f, 0.075f, 0.055f, argb = accent, roughness = 0.65f))
-        parts.add(GlPart(GlPrimitive.SPHERE, 0.25f, eyeY - 0.08f, faceZ - 0.01f, 0.125f, 0.075f, 0.055f, argb = accent, roughness = 0.65f))
-
-        // 3D Accessories
-        when (config.accessory) {
-            MascotAccessory.NONE -> Unit
-            MascotAccessory.LEAF_CROWN -> {
-                parts.add(GlPart(GlPrimitive.CYLINDER, 0f, headTopY + 0.06f, 0f, 0.065f, 0.22f, 0.065f, argb = 0xFF538E49, roughness = 0.5f))
-                parts.add(GlPart(GlPrimitive.SPHERE, -0.12f, headTopY + 0.16f, 0f, 0.25f, 0.10f, 0.14f, rz = 22f + earBounceDeg * 0.5f, argb = 0xFF74C967, roughness = 0.42f))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0.12f, headTopY + 0.16f, 0f, 0.25f, 0.10f, 0.14f, rz = -22f - earBounceDeg * 0.5f, argb = 0xFF8BE07D, roughness = 0.42f))
-            }
-            MascotAccessory.BASEBALL_CAP -> {
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, headTopY - 0.02f, -0.02f, 0.64f, 0.35f, 0.62f, argb = 0xFF4285F4, roughness = 0.62f))
-                parts.add(GlPart(GlPrimitive.BOX, 0f, headTopY - 0.04f, 0.30f, 0.48f, 0.05f, 0.29f, rx = 10f, argb = 0xFF1D62D1, roughness = 0.55f))
-            }
-            MascotAccessory.COOL_SHADES -> {
-                parts.add(GlPart(GlPrimitive.BOX, -0.16f, eyeY, faceZ + 0.055f, 0.22f, 0.13f, 0.05f, argb = 0xFF1B1F26, roughness = 0.12f, metallic = 0.5f))
-                parts.add(GlPart(GlPrimitive.BOX, 0.16f, eyeY, faceZ + 0.055f, 0.22f, 0.13f, 0.05f, argb = 0xFF1B1F26, roughness = 0.12f, metallic = 0.5f))
-                parts.add(GlPart(GlPrimitive.BOX, 0f, eyeY + 0.02f, faceZ + 0.055f, 0.16f, 0.04f, 0.04f, argb = 0xFF2D333B, roughness = 0.18f, metallic = 0.45f))
-            }
-            MascotAccessory.COZY_SCARF -> {
-                parts.add(GlPart(GlPrimitive.TORUS, 0f, neckY - 0.05f, 0f, 0.74f, 0.28f, 0.74f, argb = 0xFFF26D7D, roughness = 0.85f, patternMode = 1))
-                parts.add(GlPart(GlPrimitive.CAPSULE, 0.21f, neckY - 0.22f, 0.33f, 0.16f, 0.32f, 0.10f, rz = -12f, argb = 0xFFD95363, roughness = 0.85f, patternMode = 1))
-            }
-            MascotAccessory.WIZARD_HAT -> {
-                parts.add(GlPart(GlPrimitive.CYLINDER, 0f, headTopY - 0.02f, 0f, 0.84f, 0.05f, 0.84f, argb = 0xFF5A42B5, roughness = 0.45f, patternMode = 3))
-                parts.add(GlPart(GlPrimitive.CONE, 0f, headTopY + 0.29f, 0f, 0.50f, 0.64f, 0.50f, rz = -6f, argb = 0xFF6B52D1, roughness = 0.45f, patternMode = 3))
-                parts.add(GlPart(GlPrimitive.SPHERE, 0f, headTopY + 0.15f, 0.23f, 0.10f, 0.10f, 0.06f, argb = 0xFFFFE066, emissive = 0.60f, roughness = 0.15f, metallic = 0.6f))
-            }
-        }
-
-        // Pet Pal Companion hopping beside the mascot (+right)
-        if (config.petPal != MascotPetPal.NONE) {
-            val palBob = abs(sin(timeSec * 3.4f)) * 0.09f + petBounce01 * 0.22f
-            val px = 0.72f
-            val pz = 0.20f
-            val py = 0.14f + palBob
-            when (config.petPal) {
-                MascotPetPal.BABY_DUCKLING -> {
-                    parts.add(GlPart(GlPrimitive.SPHERE, px, py, pz, 0.26f, 0.24f, 0.28f, argb = 0xFFFFE066, roughness = r))
-                    parts.add(GlPart(GlPrimitive.SPHERE, px, py + 0.18f, pz + 0.04f, 0.20f, 0.19f, 0.20f, argb = 0xFFFFEA8A, roughness = r))
-                    parts.add(GlPart(GlPrimitive.CONE, px, py + 0.17f, pz + 0.15f, 0.08f, 0.10f, 0.08f, rx = 90f, argb = 0xFFFF9838, roughness = 0.3f))
-                }
-                MascotPetPal.GLOW_FIREFLY -> {
-                    parts.add(GlPart(GlPrimitive.SPHERE, px, py + 0.34f, pz, 0.20f, 0.20f, 0.20f, argb = 0xFFFFF176, emissive = 0.85f, roughness = 0.2f))
-                    parts.add(GlPart(GlPrimitive.SPHERE, px - 0.10f, py + 0.44f, pz, 0.14f, 0.06f, 0.10f, rz = 25f, argb = 0xFFE3F7FF, alpha = 0.75f, roughness = 0.15f))
-                    parts.add(GlPart(GlPrimitive.SPHERE, px + 0.10f, py + 0.44f, pz, 0.14f, 0.06f, 0.10f, rz = -25f, argb = 0xFFE3F7FF, alpha = 0.75f, roughness = 0.15f))
-                }
-                MascotPetPal.BOUNCY_FROG -> {
-                    parts.add(GlPart(GlPrimitive.SPHERE, px, py, pz, 0.30f, 0.22f, 0.28f, argb = 0xFF6DD17A, roughness = 0.25f))
-                    parts.add(GlPart(GlPrimitive.SPHERE, px - 0.08f, py + 0.14f, pz + 0.06f, 0.09f, 0.09f, 0.09f, argb = 0xFFBCEFB4, roughness = 0.2f))
-                    parts.add(GlPart(GlPrimitive.SPHERE, px + 0.08f, py + 0.14f, pz + 0.06f, 0.09f, 0.09f, 0.09f, argb = 0xFFBCEFB4, roughness = 0.2f))
-                }
-                MascotPetPal.SLEEPY_KITTEN -> {
-                    parts.add(GlPart(GlPrimitive.SPHERE, px, py, pz, 0.28f, 0.22f, 0.30f, argb = 0xFFFFC9A6, roughness = r))
-                    parts.add(GlPart(GlPrimitive.SPHERE, px, py + 0.16f, pz + 0.06f, 0.22f, 0.20f, 0.22f, argb = 0xFFFFD8BD, roughness = r))
-                    parts.add(GlPart(GlPrimitive.CONE, px - 0.08f, py + 0.29f, pz + 0.06f, 0.07f, 0.10f, 0.07f, argb = 0xFFFFB48A, roughness = r))
-                    parts.add(GlPart(GlPrimitive.CONE, px + 0.08f, py + 0.29f, pz + 0.06f, 0.07f, 0.10f, 0.07f, argb = 0xFFFFB48A, roughness = r))
-                }
-                MascotPetPal.NONE -> Unit
-            }
-        }
-
-        // Floating 3D habitat & room effect particles orbiting the mascot
-        val particleColor = when (config.roomEffect) {
-            MascotRoomEffect.CHERRY_BLOSSOMS -> 0xFFFFB7D2
-            MascotRoomEffect.BUBBLE_FLOAT -> 0xFFB8ECFF
-            MascotRoomEffect.FIREFLY_GLOW -> 0xFFFFEE66
-            MascotRoomEffect.FLOATING_SPARKLES -> 0xFFFFE57F
-            MascotRoomEffect.NONE -> when (config.habitat) {
-                MascotHabitat.BLOSSOM_GARDEN -> 0xFFFFC0D9
-                MascotHabitat.STARRY_CAMP -> 0xFFFFEA8A
-                MascotHabitat.CORAL_COVE -> 0xFF9CE8FF
-                MascotHabitat.COZY_TREEHOUSE -> 0xFFFFD8A8
-                MascotHabitat.SUNNY_MEADOW -> 0xFFC5F29A
-            }
-        }
-        val particlePrim = when (config.roomEffect) {
-            MascotRoomEffect.CHERRY_BLOSSOMS -> GlPrimitive.DISC
-            MascotRoomEffect.FLOATING_SPARKLES -> GlPrimitive.CONE
-            else -> GlPrimitive.SPHERE
-        }
-        val particleCount = 14
-        for (i in 0 until particleCount) {
-            val angle = (i.toFloat() / particleCount.toFloat()) * (2f * PI.toFloat()) + timeSec * (0.35f + (i % 3) * 0.08f)
-            val orbitR = 0.88f + (i % 4) * 0.14f
-            val py = 0.24f + ((i % 5) * 0.24f) + sin(timeSec * 2.1f + i * 0.9f) * 0.09f
-            val pSize = 0.042f + (i % 3) * 0.014f
-            parts.add(
-                GlPart(
-                    primitive = particlePrim,
-                    tx = cos(angle) * orbitR,
-                    ty = py,
-                    tz = sin(angle) * orbitR,
-                    sx = pSize,
-                    sy = if (particlePrim == GlPrimitive.DISC) 1f else pSize,
-                    sz = pSize,
-                    rx = sin(timeSec + i) * 28f,
-                    ry = timeSec * 45f + i * 25f,
-                    argb = particleColor,
-                    emissive = 0.72f,
-                    alpha = if (config.roomEffect == MascotRoomEffect.BUBBLE_FLOAT) 0.72f else 0.92f,
-                    roughness = 0.18f
-                )
-            )
-        }
-
-        // Wi-Fi AI-Generated 3D Composite Prop anchored beside mascot on pedestal
-        if (aiProp != null && aiProp.parts.isNotEmpty()) {
-            val propBob = sin(timeSec * 2.2f) * 0.04f
-            val propSpinDeg = sin(timeSec * 0.85f) * 14f
-            val anchorX = -0.82f
-            val anchorY = 0.02f + propBob
-            val anchorZ = 0.16f
-            val propScale = 0.52f
-            val propHasTex = aiProp.texturePath.isNotBlank()
-            for (spec in aiProp.parts.take(14)) {
-                parts.add(
-                    GlPart(
-                        primitive = resolveGlPrimitive(spec.primitive),
-                        tx = anchorX + spec.tx * propScale,
-                        ty = anchorY + spec.ty * propScale,
-                        tz = anchorZ + spec.tz * propScale,
-                        sx = (spec.sx * propScale).coerceIn(0.04f, 0.9f),
-                        sy = (spec.sy * propScale).coerceIn(0.04f, 0.9f),
-                        sz = (spec.sz * propScale).coerceIn(0.04f, 0.9f),
-                        rx = spec.rx,
-                        ry = spec.ry + propSpinDeg,
-                        rz = spec.rz,
-                        argb = spec.colorHex,
-                        emissive = spec.emissive.coerceIn(0f, 1f),
-                        roughness = aiProp.finish.roughness,
-                        metallic = aiProp.finish.metallic,
-                        useTexture = propHasTex,
-                        patternMode = aiProp.finish.patternMode
-                    )
-                )
-            }
-        }
-
-        // Pet heart sparkles rising cleanly when petted
+        // 9. Pet heart sparkles rising cleanly when petted
         if (petBounce01 > 0.05f) {
             val rise = (1f - petBounce01) * 0.78f
             parts.add(GlPart(GlPrimitive.SPHERE, -0.35f, headTopY + 0.25f + rise, 0.12f, 0.14f, 0.14f, 0.14f, argb = 0xFFFF6E91, emissive = 0.55f))
@@ -1331,99 +853,164 @@ object GlCozyModels {
         val dir = if (flipped) -1f else 1f
         return when (itemId) {
             "starter_cozy_rug" -> listOf(
-                GlPart(GlPrimitive.DISC, 0f, 0.016f, 0f, 1.55f, 1f, 1.15f, argb = 0xFFFFC9BE),
-                GlPart(GlPrimitive.DISC, 0f, 0.020f, 0f, 1.25f, 1f, 0.90f, argb = 0xFFFFE8DF),
-                GlPart(GlPrimitive.SPHERE, 0f, 0.024f, 0f, 0.24f, 0.02f, 0.22f, argb = 0xFFF48FB1)
+                contactShadow(sx = 1.72f, sz = 1.32f, alpha = 0.22f, ty = 0.009f),
+                GlPart(GlPrimitive.DISC, 0f, 0.014f, 0f, 1.62f, 1f, 1.22f, argb = 0xFFE89588, roughness = 0.85f, patternMode = 1),
+                GlPart(GlPrimitive.DISC, 0f, 0.018f, 0f, 1.46f, 1f, 1.08f, argb = 0xFFFFD5C8, roughness = 0.82f, patternMode = 1),
+                GlPart(GlPrimitive.DISC, 0f, 0.022f, 0f, 1.14f, 1f, 0.82f, argb = 0xFFFFF0E8, roughness = 0.80f),
+                GlPart(GlPrimitive.SPHERE, 0f, 0.026f, 0f, 0.26f, 0.028f, 0.24f, argb = 0xFFF48FB1, roughness = 0.75f, patternMode = 1),
+                GlPart(GlPrimitive.CAPSULE, -0.78f, 0.017f, -0.28f, 0.05f, 0.16f, 0.05f, rx = 90f, ry = 90f, argb = 0xFFFFF6EA),
+                GlPart(GlPrimitive.CAPSULE, 0.78f, 0.017f, 0.28f, 0.05f, 0.16f, 0.05f, rx = 90f, ry = 90f, argb = 0xFFFFF6EA),
+                GlPart(GlPrimitive.CAPSULE, -0.78f, 0.017f, 0.28f, 0.05f, 0.16f, 0.05f, rx = 90f, ry = 90f, argb = 0xFFFFF6EA),
+                GlPart(GlPrimitive.CAPSULE, 0.78f, 0.017f, -0.28f, 0.05f, 0.16f, 0.05f, rx = 90f, ry = 90f, argb = 0xFFFFF6EA)
             )
             "starter_beanbag" -> listOf(
-                GlPart(GlPrimitive.SPHERE, 0f, 0.22f, 0f, 0.86f, 0.44f, 0.82f, argb = 0xFF9ACDFB),
-                GlPart(GlPrimitive.SPHERE, 0f, 0.44f, -0.22f * dir, 0.66f, 0.44f, 0.46f, argb = 0xFF7CB7F2),
-                GlPart(GlPrimitive.SPHERE, 0f, 0.38f, 0.10f * dir, 0.56f, 0.16f, 0.52f, argb = 0xFFCFE8FF)
+                contactShadow(sx = 1.08f, sz = 1.02f, alpha = 0.34f),
+                GlPart(GlPrimitive.SPHERE, 0f, 0.22f, 0f, 0.92f, 0.46f, 0.88f, argb = 0xFF9ACDFB, roughness = 0.78f, patternMode = 1),
+                GlPart(GlPrimitive.TORUS, 0f, 0.23f, 0f, 0.94f, 0.17f, 0.90f, argb = 0xFF6BA6E8, roughness = 0.70f, patternMode = 1),
+                GlPart(GlPrimitive.SPHERE, 0f, 0.47f, -0.24f * dir, 0.70f, 0.47f, 0.50f, argb = 0xFF7CB7F2, roughness = 0.78f, patternMode = 1),
+                GlPart(GlPrimitive.CAPSULE, -0.35f, 0.34f, -0.02f * dir, 0.23f, 0.34f, 0.25f, rx = 20f, argb = 0xFF84BEFA, roughness = 0.78f, patternMode = 1),
+                GlPart(GlPrimitive.CAPSULE, 0.35f, 0.34f, -0.02f * dir, 0.23f, 0.34f, 0.25f, rx = 20f, argb = 0xFF84BEFA, roughness = 0.78f, patternMode = 1),
+                GlPart(GlPrimitive.SPHERE, 0f, 0.40f, 0.11f * dir, 0.56f, 0.17f, 0.52f, argb = 0xFFCFE8FF, roughness = 0.80f, patternMode = 1),
+                GlPart(GlPrimitive.SPHERE, 0.14f, 0.49f, -0.08f * dir, 0.26f, 0.20f, 0.14f, rx = -15f, rz = 12f, argb = 0xFFFFD8A8, roughness = 0.82f, patternMode = 1)
             )
             "starter_potted_sprout" -> listOf(
-                GlPart(GlPrimitive.CYLINDER, 0f, 0.18f, 0f, 0.36f, 0.36f, 0.36f, argb = 0xFFD27D56),
-                GlPart(GlPrimitive.CYLINDER, 0f, 0.35f, 0f, 0.40f, 0.08f, 0.40f, argb = 0xFFE3936E),
-                GlPart(GlPrimitive.SPHERE, 0f, 0.56f, 0f, 0.46f, 0.34f, 0.46f, argb = 0xFF5DBE6E),
-                GlPart(GlPrimitive.SPHERE, -0.18f, 0.64f, 0.10f, 0.26f, 0.22f, 0.26f, argb = 0xFF7AD689),
-                GlPart(GlPrimitive.SPHERE, 0.18f, 0.64f, -0.08f, 0.26f, 0.22f, 0.26f, argb = 0xFF7AD689)
+                contactShadow(sx = 0.54f, alpha = 0.34f),
+                GlPart(GlPrimitive.CYLINDER, 0f, 0.17f, 0f, 0.36f, 0.34f, 0.36f, argb = 0xFFD27D56, roughness = 0.28f, patternMode = 4),
+                GlPart(GlPrimitive.CYLINDER, 0f, 0.34f, 0f, 0.42f, 0.08f, 0.42f, argb = 0xFFE3936E, roughness = 0.24f, patternMode = 4),
+                GlPart(GlPrimitive.DISC, 0f, 0.382f, 0f, 0.36f, 1f, 0.36f, argb = 0xFF5A3E2E, roughness = 0.9f),
+                GlPart(GlPrimitive.CAPSULE, 0f, 0.50f, 0f, 0.08f, 0.26f, 0.08f, argb = 0xFF55A85C, roughness = 0.45f),
+                GlPart(GlPrimitive.SPHERE, 0f, 0.62f, 0f, 0.46f, 0.34f, 0.46f, argb = 0xFF5DBE6E, roughness = 0.40f, patternMode = 4),
+                GlPart(GlPrimitive.SPHERE, -0.20f, 0.70f, 0.11f, 0.28f, 0.19f, 0.26f, rz = 18f, argb = 0xFF7AD689, roughness = 0.38f),
+                GlPart(GlPrimitive.SPHERE, 0.20f, 0.70f, -0.09f, 0.28f, 0.19f, 0.26f, rz = -18f, argb = 0xFF8BE298, roughness = 0.38f),
+                GlPart(GlPrimitive.SPHERE, 0f, 0.81f, 0.04f, 0.16f, 0.14f, 0.16f, argb = 0xFFFFE57F, emissive = 0.28f, roughness = 0.22f)
             )
-            "starter_paper_lantern" -> listOf(
-                GlPart(GlPrimitive.CYLINDER, 0f, 0.04f, 0f, 0.36f, 0.06f, 0.36f, argb = 0xFF8C6239),
-                GlPart(GlPrimitive.CYLINDER, 0f, 0.44f, 0f, 0.06f, 0.78f, 0.06f, argb = 0xFF8C6239),
-                GlPart(GlPrimitive.SPHERE, 0f, 0.88f, 0f, 0.40f, 0.46f, 0.40f, argb = 0xFFFFE59E, emissive = 0.55f),
-                GlPart(GlPrimitive.CYLINDER, 0f, 1.11f, 0f, 0.16f, 0.05f, 0.16f, argb = 0xFFD98B48)
-            )
+            "starter_paper_lantern" -> {
+                val glow = 0.56f + 0.14f * sin(timeSec * 3.1f)
+                listOf(
+                    contactShadow(sx = 0.58f, alpha = 0.32f),
+                    GlPart(GlPrimitive.CYLINDER, 0f, 0.04f, 0f, 0.42f, 0.07f, 0.42f, argb = 0xFF8C6239, roughness = 0.48f, patternMode = 2),
+                    GlPart(GlPrimitive.CYLINDER, 0f, 0.48f, 0f, 0.06f, 0.86f, 0.06f, argb = 0xFF8C6239, roughness = 0.45f, patternMode = 2),
+                    GlPart(GlPrimitive.CAPSULE, 0.08f * dir, 0.94f, 0f, 0.05f, 0.22f, 0.05f, rz = -60f * dir, argb = 0xFFD9AF4B, metallic = 0.72f, roughness = 0.22f),
+                    GlPart(GlPrimitive.SPHERE, 0.16f * dir, 0.78f, 0f, 0.39f, 0.47f, 0.39f, argb = 0xFFFFE59E, emissive = glow, roughness = 0.72f),
+                    GlPart(GlPrimitive.TORUS, 0.16f * dir, 0.78f, 0f, 0.41f, 0.05f, 0.41f, argb = 0xFFE5A452, roughness = 0.45f),
+                    GlPart(GlPrimitive.CYLINDER, 0.16f * dir, 1.01f, 0f, 0.17f, 0.05f, 0.17f, argb = 0xFFD98B48, patternMode = 2),
+                    GlPart(GlPrimitive.CYLINDER, 0.16f * dir, 0.55f, 0f, 0.16f, 0.045f, 0.16f, argb = 0xFFD98B48, patternMode = 2)
+                )
+            }
             "starter_rainbow_window" -> listOf(
-                GlPart(GlPrimitive.BOX, 0f, 0.90f, 0f, 0.92f, 0.86f, 0.10f, argb = 0xFFC59B6D),
-                GlPart(GlPrimitive.BOX, 0f, 0.90f, 0.02f, 0.76f, 0.70f, 0.08f, argb = 0xFF9BE0FF, emissive = 0.22f),
-                GlPart(GlPrimitive.SPHERE, -0.14f, 1.04f, 0.07f, 0.22f, 0.14f, 0.08f, argb = 0xFFFFFFFF),
-                GlPart(GlPrimitive.SPHERE, 0.18f, 1.06f, 0.07f, 0.16f, 0.16f, 0.08f, argb = 0xFFFFE066, emissive = 0.6f),
-                GlPart(GlPrimitive.BOX, 0f, 0.90f, 0.06f, 0.78f, 0.04f, 0.04f, argb = 0xFFC59B6D),
-                GlPart(GlPrimitive.BOX, 0f, 0.90f, 0.06f, 0.04f, 0.72f, 0.04f, argb = 0xFFC59B6D)
+                contactShadow(sx = 1.10f, sz = 0.38f, alpha = 0.24f),
+                GlPart(GlPrimitive.BOX, 0f, 0.90f, 0f, 0.98f, 0.92f, 0.12f, argb = 0xFFC59B6D, roughness = 0.48f, patternMode = 2),
+                GlPart(GlPrimitive.BOX, 0f, 0.42f, 0.06f, 1.08f, 0.08f, 0.20f, argb = 0xFFB08556, roughness = 0.45f, patternMode = 2),
+                GlPart(GlPrimitive.BOX, 0f, 0.90f, 0.03f, 0.80f, 0.74f, 0.08f, argb = 0xFF9BE0FF, emissive = 0.28f, roughness = 0.08f, patternMode = 4),
+                GlPart(GlPrimitive.SPHERE, -0.15f, 1.04f, 0.08f, 0.24f, 0.15f, 0.08f, argb = 0xFFFFFFFF),
+                GlPart(GlPrimitive.SPHERE, 0.18f, 1.07f, 0.08f, 0.17f, 0.17f, 0.08f, argb = 0xFFFFE066, emissive = 0.65f),
+                GlPart(GlPrimitive.BOX, 0f, 0.90f, 0.07f, 0.82f, 0.045f, 0.04f, argb = 0xFFC59B6D, patternMode = 2),
+                GlPart(GlPrimitive.BOX, 0f, 0.90f, 0.07f, 0.045f, 0.76f, 0.04f, argb = 0xFFC59B6D, patternMode = 2),
+                GlPart(GlPrimitive.CYLINDER, -0.26f, 0.51f, 0.10f, 0.14f, 0.12f, 0.14f, argb = 0xFFD97D54, roughness = 0.26f, patternMode = 4),
+                GlPart(GlPrimitive.SPHERE, -0.26f, 0.60f, 0.10f, 0.18f, 0.12f, 0.18f, argb = 0xFF66C775, roughness = 0.4f)
             )
             "starter_teddy_plush" -> listOf(
-                GlPart(GlPrimitive.SPHERE, 0f, 0.20f, 0f, 0.36f, 0.34f, 0.32f, argb = 0xFFC68A5B),
-                GlPart(GlPrimitive.SPHERE, 0f, 0.44f, 0.02f * dir, 0.32f, 0.30f, 0.30f, argb = 0xFFD39768),
-                GlPart(GlPrimitive.SPHERE, -0.13f, 0.58f, 0.02f * dir, 0.12f, 0.12f, 0.10f, argb = 0xFFC68A5B),
-                GlPart(GlPrimitive.SPHERE, 0.13f, 0.58f, 0.02f * dir, 0.12f, 0.12f, 0.10f, argb = 0xFFC68A5B),
-                GlPart(GlPrimitive.SPHERE, 0f, 0.22f, 0.14f * dir, 0.16f, 0.16f, 0.08f, argb = 0xFFFFC5D3)
+                contactShadow(sx = 0.56f, alpha = 0.34f),
+                GlPart(GlPrimitive.SPHERE, 0f, 0.20f, 0f, 0.39f, 0.36f, 0.35f, argb = 0xFFC68A5B, roughness = 0.88f, patternMode = 1),
+                GlPart(GlPrimitive.CAPSULE, -0.22f, 0.24f, 0.06f * dir, 0.13f, 0.22f, 0.13f, rz = 30f, argb = 0xFFC68A5B, roughness = 0.88f, patternMode = 1),
+                GlPart(GlPrimitive.CAPSULE, 0.22f, 0.24f, 0.06f * dir, 0.13f, 0.22f, 0.13f, rz = -30f, argb = 0xFFC68A5B, roughness = 0.88f, patternMode = 1),
+                GlPart(GlPrimitive.SPHERE, 0f, 0.44f, 0.02f * dir, 0.35f, 0.32f, 0.32f, argb = 0xFFD39768, roughness = 0.88f, patternMode = 1),
+                GlPart(GlPrimitive.SPHERE, -0.13f, 0.59f, 0.02f * dir, 0.13f, 0.13f, 0.10f, argb = 0xFFC68A5B, roughness = 0.88f, patternMode = 1),
+                GlPart(GlPrimitive.SPHERE, 0.13f, 0.59f, 0.02f * dir, 0.13f, 0.13f, 0.10f, argb = 0xFFC68A5B, roughness = 0.88f, patternMode = 1),
+                GlPart(GlPrimitive.SPHERE, 0f, 0.41f, 0.16f * dir, 0.15f, 0.11f, 0.12f, argb = 0xFFFFE5CC, roughness = 0.7f),
+                GlPart(GlPrimitive.SPHERE, 0f, 0.44f, 0.21f * dir, 0.055f, 0.045f, 0.04f, argb = 0xFF332622, roughness = 0.15f),
+                GlPart(GlPrimitive.SPHERE, 0f, 0.23f, 0.15f * dir, 0.18f, 0.17f, 0.08f, argb = 0xFFFFC5D3, patternMode = 1),
+                GlPart(GlPrimitive.TORUS, 0f, 0.31f, 0.11f * dir, 0.15f, 0.06f, 0.08f, argb = 0xFFF26D7D, patternMode = 1)
             )
             "starter_storybook_stack" -> listOf(
-                GlPart(GlPrimitive.BOX, 0f, 0.07f, 0f, 0.54f, 0.12f, 0.38f, ry = 8f * dir, argb = 0xFF7EB6FF),
-                GlPart(GlPrimitive.BOX, 0.02f, 0.19f, 0f, 0.48f, 0.11f, 0.34f, ry = -12f * dir, argb = 0xFFFFB2C8),
-                GlPart(GlPrimitive.BOX, -0.02f, 0.30f, 0f, 0.42f, 0.10f, 0.30f, ry = 16f * dir, argb = 0xFFB8E8A2),
-                GlPart(GlPrimitive.SPHERE, 0.14f, 0.36f, 0.06f, 0.09f, 0.06f, 0.09f, argb = 0xFFFFDF6B, emissive = 0.45f)
+                contactShadow(sx = 0.74f, sz = 0.58f, alpha = 0.32f),
+                GlPart(GlPrimitive.BOX, 0f, 0.07f, 0f, 0.56f, 0.12f, 0.40f, ry = 8f * dir, argb = 0xFF7EB6FF, roughness = 0.35f, patternMode = 4),
+                GlPart(GlPrimitive.BOX, 0.01f, 0.07f, 0.03f, 0.50f, 0.09f, 0.36f, ry = 8f * dir, argb = 0xFFFFF8EC, roughness = 0.75f),
+                GlPart(GlPrimitive.BOX, 0.02f, 0.19f, 0f, 0.50f, 0.11f, 0.36f, ry = -12f * dir, argb = 0xFFFFB2C8, roughness = 0.35f, patternMode = 4),
+                GlPart(GlPrimitive.BOX, -0.02f, 0.30f, 0f, 0.44f, 0.10f, 0.32f, ry = 16f * dir, argb = 0xFFB8E8A2, roughness = 0.35f, patternMode = 4),
+                GlPart(GlPrimitive.BOX, 0.14f, 0.26f, 0.16f, 0.05f, 0.18f, 0.03f, ry = 16f * dir, argb = 0xFFFFD54F, metallic = 0.5f, roughness = 0.25f),
+                GlPart(GlPrimitive.SPHERE, 0.12f, 0.38f, 0.05f, 0.11f, 0.08f, 0.11f, argb = 0xFFFFDF6B, emissive = 0.52f)
             )
             "starter_pet_pillow" -> listOf(
-                GlPart(GlPrimitive.SPHERE, 0f, 0.10f, 0f, 0.72f, 0.20f, 0.64f, argb = 0xFFFFDF94),
-                GlPart(GlPrimitive.TORUS, 0f, 0.12f, 0f, 0.72f, 0.20f, 0.64f, argb = 0xFFF5B758)
+                contactShadow(sx = 0.90f, sz = 0.80f, alpha = 0.32f),
+                GlPart(GlPrimitive.SPHERE, 0f, 0.10f, 0f, 0.78f, 0.22f, 0.70f, argb = 0xFFFFDF94, roughness = 0.84f, patternMode = 1),
+                GlPart(GlPrimitive.TORUS, 0f, 0.12f, 0f, 0.78f, 0.22f, 0.70f, argb = 0xFFF5B758, roughness = 0.80f, patternMode = 1),
+                GlPart(GlPrimitive.SPHERE, 0f, 0.19f, 0f, 0.15f, 0.06f, 0.15f, argb = 0xFFFF8AA1, roughness = 0.75f, patternMode = 1)
             )
             "cloud_starry_canopy" -> listOf(
-                GlPart(GlPrimitive.DISC, 0f, 0.02f, 0f, 1.05f, 1f, 1.05f, argb = 0xFFD9CCFF),
-                GlPart(GlPrimitive.CONE, 0f, 0.58f, 0f, 1.05f, 1.12f, 1.05f, argb = 0xFF8C73DB),
-                GlPart(GlPrimitive.SPHERE, 0f, 1.18f, 0f, 0.16f, 0.16f, 0.16f, argb = 0xFFFFE57A, emissive = 0.75f)
+                contactShadow(sx = 1.26f, alpha = 0.28f),
+                GlPart(GlPrimitive.DISC, 0f, 0.02f, 0f, 1.14f, 1f, 1.14f, argb = 0xFFD9CCFF, roughness = 0.82f, patternMode = 1),
+                GlPart(GlPrimitive.CYLINDER, -0.42f, 0.38f, -0.25f, 0.05f, 0.76f, 0.05f, argb = 0xFFE5D8FF, alpha = 0.82f),
+                GlPart(GlPrimitive.CYLINDER, 0.42f, 0.38f, -0.25f, 0.05f, 0.76f, 0.05f, argb = 0xFFE5D8FF, alpha = 0.82f),
+                GlPart(GlPrimitive.CONE, 0f, 0.60f, 0f, 1.12f, 1.18f, 1.12f, argb = 0xFF8C73DB, patternMode = 3, roughness = 0.45f),
+                GlPart(GlPrimitive.TORUS, 0f, 0.56f, 0f, 1.08f, 0.09f, 1.08f, argb = 0xFFFFE57A, emissive = 0.48f, metallic = 0.55f),
+                GlPart(GlPrimitive.SPHERE, 0f, 1.24f, 0f, 0.19f, 0.19f, 0.19f, argb = 0xFFFFE57A, emissive = 0.82f)
             )
             "cloud_fairy_lights" -> {
-                val glow = 0.55f + 0.30f * sin(timeSec * 3.8f)
+                val glow = 0.58f + 0.28f * sin(timeSec * 3.8f)
                 listOf(
-                    GlPart(GlPrimitive.CYLINDER, 0f, 1.05f, 0f, 0.03f, 0.96f, 0.03f, rz = 90f, argb = 0xFF7D6B5D),
-                    GlPart(GlPrimitive.SPHERE, -0.36f, 0.96f, 0.03f, 0.11f, 0.11f, 0.11f, argb = 0xFFFFE875, emissive = glow),
-                    GlPart(GlPrimitive.SPHERE, -0.12f, 0.92f, 0.03f, 0.11f, 0.11f, 0.11f, argb = 0xFFFFA8CB, emissive = glow),
-                    GlPart(GlPrimitive.SPHERE, 0.12f, 0.92f, 0.03f, 0.11f, 0.11f, 0.11f, argb = 0xFF8CF2DC, emissive = glow),
-                    GlPart(GlPrimitive.SPHERE, 0.36f, 0.96f, 0.03f, 0.11f, 0.11f, 0.11f, argb = 0xFFFFE875, emissive = glow)
+                    contactShadow(sx = 1.10f, sz = 0.34f, alpha = 0.26f),
+                    GlPart(GlPrimitive.CYLINDER, -0.45f, 0.54f, 0f, 0.045f, 1.08f, 0.045f, argb = 0xFF7D6B5D, patternMode = 2),
+                    GlPart(GlPrimitive.CYLINDER, 0.45f, 0.54f, 0f, 0.045f, 1.08f, 0.045f, argb = 0xFF7D6B5D, patternMode = 2),
+                    GlPart(GlPrimitive.CYLINDER, 0f, 1.05f, 0f, 0.032f, 0.96f, 0.032f, rz = 90f, argb = 0xFF7D6B5D, patternMode = 2),
+                    GlPart(GlPrimitive.SPHERE, -0.34f, 0.96f, 0.03f, 0.12f, 0.12f, 0.12f, argb = 0xFFFFE875, emissive = glow),
+                    GlPart(GlPrimitive.SPHERE, -0.12f, 0.91f, 0.03f, 0.12f, 0.12f, 0.12f, argb = 0xFFFFA8CB, emissive = glow),
+                    GlPart(GlPrimitive.SPHERE, 0.12f, 0.91f, 0.03f, 0.12f, 0.12f, 0.12f, argb = 0xFF8CF2DC, emissive = glow),
+                    GlPart(GlPrimitive.SPHERE, 0.34f, 0.96f, 0.03f, 0.12f, 0.12f, 0.12f, argb = 0xFFFFE875, emissive = glow)
                 )
             }
             "cloud_aquarium_bowl" -> listOf(
-                GlPart(GlPrimitive.CYLINDER, 0f, 0.16f, 0f, 0.44f, 0.32f, 0.44f, argb = 0xFF9C724A),
-                GlPart(GlPrimitive.SPHERE, 0f, 0.48f, 0f, 0.56f, 0.46f, 0.56f, argb = 0xFF95E5FF, alpha = 0.65f),
-                GlPart(GlPrimitive.SPHERE, sin(timeSec * 1.5f) * 0.10f * dir, 0.48f, 0.06f, 0.15f, 0.10f, 0.10f, argb = 0xFFFF8243),
-                GlPart(GlPrimitive.SPHERE, 0f, 0.32f, 0f, 0.32f, 0.08f, 0.32f, argb = 0xFFF2D4A7)
+                contactShadow(sx = 0.64f, alpha = 0.34f),
+                GlPart(GlPrimitive.CYLINDER, 0f, 0.16f, 0f, 0.46f, 0.32f, 0.46f, argb = 0xFF9C724A, roughness = 0.50f, patternMode = 2),
+                GlPart(GlPrimitive.CYLINDER, 0f, 0.32f, 0f, 0.52f, 0.045f, 0.52f, argb = 0xFF825D3A, patternMode = 2),
+                GlPart(GlPrimitive.SPHERE, 0f, 0.34f, 0f, 0.34f, 0.08f, 0.34f, argb = 0xFFF2D4A7, roughness = 0.85f),
+                GlPart(GlPrimitive.CAPSULE, 0.12f, 0.44f, -0.05f, 0.06f, 0.16f, 0.06f, argb = 0xFFF48FB1),
+                GlPart(GlPrimitive.SPHERE, sin(timeSec * 1.5f) * 0.10f * dir, 0.52f, 0.06f, 0.15f, 0.10f, 0.10f, argb = 0xFFFF8243),
+                GlPart(GlPrimitive.SPHERE, -sin(timeSec * 1.9f) * 0.08f * dir, 0.44f, -0.06f, 0.11f, 0.08f, 0.08f, argb = 0xFFFFD54F),
+                GlPart(GlPrimitive.SPHERE, 0f, 0.53f, 0f, 0.60f, 0.50f, 0.60f, argb = 0xFF95E5FF, alpha = 0.48f, roughness = 0.06f, patternMode = 4)
             )
             "cloud_blossom_bonsai" -> listOf(
-                GlPart(GlPrimitive.BOX, 0f, 0.09f, 0f, 0.54f, 0.16f, 0.38f, argb = 0xFF5D7688),
-                GlPart(GlPrimitive.CYLINDER, 0f, 0.32f, 0f, 0.14f, 0.42f, 0.14f, rz = 12f * dir, argb = 0xFF704B34),
-                GlPart(GlPrimitive.SPHERE, -0.10f * dir, 0.58f, 0.04f, 0.42f, 0.28f, 0.38f, argb = 0xFFFFB5CF),
-                GlPart(GlPrimitive.SPHERE, 0.14f * dir, 0.52f, -0.04f, 0.34f, 0.24f, 0.32f, argb = 0xFFFFD3E2)
+                contactShadow(sx = 0.72f, sz = 0.54f, alpha = 0.34f),
+                GlPart(GlPrimitive.BOX, 0f, 0.09f, 0f, 0.58f, 0.16f, 0.40f, argb = 0xFF5D7688, roughness = 0.24f, patternMode = 4),
+                GlPart(GlPrimitive.DISC, 0f, 0.175f, 0f, 0.46f, 1f, 0.32f, argb = 0xFF69A869, roughness = 0.8f),
+                GlPart(GlPrimitive.CAPSULE, -0.04f, 0.34f, 0f, 0.14f, 0.44f, 0.14f, rz = 16f * dir, argb = 0xFF704B34, patternMode = 2),
+                GlPart(GlPrimitive.CAPSULE, 0.10f * dir, 0.42f, 0.02f, 0.10f, 0.28f, 0.10f, rz = -28f * dir, argb = 0xFF704B34, patternMode = 2),
+                GlPart(GlPrimitive.SPHERE, -0.12f * dir, 0.60f, 0.04f, 0.45f, 0.30f, 0.41f, argb = 0xFFFFB5CF, roughness = 0.75f, patternMode = 1),
+                GlPart(GlPrimitive.SPHERE, 0.15f * dir, 0.54f, -0.04f, 0.37f, 0.26f, 0.35f, argb = 0xFFFFD3E2, roughness = 0.75f, patternMode = 1),
+                GlPart(GlPrimitive.SPHERE, 0.02f, 0.73f, 0f, 0.29f, 0.21f, 0.29f, argb = 0xFFFF9EC4, roughness = 0.75f, patternMode = 1)
             )
             "cloud_cozy_fireplace" -> {
-                val flicker = 0.65f + 0.3f * sin(timeSec * 6.5f)
+                val flicker = 0.68f + 0.30f * sin(timeSec * 6.5f)
                 listOf(
-                    GlPart(GlPrimitive.BOX, 0f, 0.42f, 0f, 0.84f, 0.84f, 0.46f, argb = 0xFFD98B6C),
-                    GlPart(GlPrimitive.BOX, 0f, 0.90f, 0f, 0.94f, 0.12f, 0.52f, argb = 0xFF8E6346),
-                    GlPart(GlPrimitive.BOX, 0f, 0.28f, 0.12f * dir, 0.52f, 0.46f, 0.26f, argb = 0xFF2D2522),
-                    GlPart(GlPrimitive.CONE, -0.08f, 0.26f, 0.14f * dir, 0.18f, 0.30f, 0.18f, argb = 0xFFFF7B33, emissive = flicker),
-                    GlPart(GlPrimitive.CONE, 0.08f, 0.28f, 0.14f * dir, 0.16f, 0.34f, 0.16f, argb = 0xFFFFD24A, emissive = flicker)
+                    contactShadow(sx = 1.14f, sz = 0.68f, alpha = 0.36f),
+                    GlPart(GlPrimitive.BOX, 0f, 0.42f, 0f, 0.88f, 0.84f, 0.48f, argb = 0xFFD98B6C, roughness = 0.78f),
+                    GlPart(GlPrimitive.BOX, 0f, 0.06f, 0.20f * dir, 0.98f, 0.10f, 0.34f, argb = 0xFFB09E90, roughness = 0.65f),
+                    GlPart(GlPrimitive.BOX, 0f, 0.90f, 0f, 1.00f, 0.12f, 0.56f, argb = 0xFF8E6346, roughness = 0.45f, patternMode = 2),
+                    GlPart(GlPrimitive.BOX, 0f, 0.28f, 0.12f * dir, 0.54f, 0.46f, 0.26f, argb = 0xFF2D2522),
+                    GlPart(GlPrimitive.CAPSULE, 0f, 0.16f, 0.14f * dir, 0.10f, 0.36f, 0.10f, rz = 85f, argb = 0xFF6B4226, patternMode = 2),
+                    GlPart(GlPrimitive.CONE, -0.08f, 0.28f, 0.14f * dir, 0.18f, 0.32f, 0.18f, argb = 0xFFFF7B33, emissive = flicker),
+                    GlPart(GlPrimitive.CONE, 0.08f, 0.30f, 0.14f * dir, 0.16f, 0.36f, 0.16f, argb = 0xFFFFD24A, emissive = flicker),
+                    GlPart(GlPrimitive.CYLINDER, 0.28f, 1.03f, 0.08f * dir, 0.09f, 0.14f, 0.09f, argb = 0xFFFFF4D6, patternMode = 4),
+                    GlPart(GlPrimitive.SPHERE, 0.28f, 1.12f, 0.08f * dir, 0.06f, 0.08f, 0.06f, argb = 0xFFFFD24A, emissive = flicker)
                 )
             }
             "cloud_music_gramophone" -> listOf(
-                GlPart(GlPrimitive.BOX, 0f, 0.16f, 0f, 0.46f, 0.28f, 0.42f, argb = 0xFF7D5438),
-                GlPart(GlPrimitive.DISC, 0f, 0.31f, 0f, 0.34f, 1f, 0.34f, argb = 0xFF23262E),
-                GlPart(GlPrimitive.CYLINDER, -0.10f * dir, 0.42f, -0.06f, 0.06f, 0.24f, 0.06f, argb = 0xFFD9AF4B),
-                GlPart(GlPrimitive.CONE, 0.04f * dir, 0.56f, 0.02f, 0.34f, 0.36f, 0.34f, rx = 50f, rz = -20f * dir, argb = 0xFFF2C85B)
+                contactShadow(sx = 0.64f, sz = 0.58f, alpha = 0.34f),
+                GlPart(GlPrimitive.BOX, 0f, 0.16f, 0f, 0.48f, 0.28f, 0.44f, argb = 0xFF7D5438, roughness = 0.42f, patternMode = 2),
+                GlPart(GlPrimitive.DISC, 0f, 0.31f, 0f, 0.36f, 1f, 0.36f, argb = 0xFF23262E, roughness = 0.20f, patternMode = 4),
+                GlPart(GlPrimitive.DISC, 0f, 0.314f, 0f, 0.12f, 1f, 0.12f, argb = 0xFFFF8A80),
+                GlPart(GlPrimitive.CYLINDER, -0.10f * dir, 0.43f, -0.06f, 0.06f, 0.26f, 0.06f, argb = 0xFFD9AF4B, metallic = 0.72f, roughness = 0.20f),
+                GlPart(GlPrimitive.CONE, 0.05f * dir, 0.58f, 0.02f, 0.36f, 0.38f, 0.36f, rx = 50f, rz = -20f * dir, argb = 0xFFF2C85B, metallic = 0.74f, roughness = 0.22f),
+                GlPart(GlPrimitive.TORUS, 0.16f * dir, 0.67f, 0.14f, 0.32f, 0.08f, 0.32f, rx = 50f, rz = -20f * dir, argb = 0xFFFFDF7A, metallic = 0.76f, roughness = 0.18f)
             )
             else -> listOf(
-                GlPart(GlPrimitive.BOX, 0f, 0.22f, 0f, 0.52f, 0.42f, 0.46f, argb = 0xFFFFCA8A),
-                GlPart(GlPrimitive.BOX, 0f, 0.45f, 0f, 0.56f, 0.08f, 0.50f, argb = 0xFFE59D58)
+                contactShadow(sx = 0.72f, sz = 0.64f, alpha = 0.32f),
+                GlPart(GlPrimitive.CYLINDER, -0.18f, 0.16f, -0.15f, 0.08f, 0.32f, 0.08f, argb = 0xFFB87F4D, patternMode = 2),
+                GlPart(GlPrimitive.CYLINDER, 0.18f, 0.16f, -0.15f, 0.08f, 0.32f, 0.08f, argb = 0xFFB87F4D, patternMode = 2),
+                GlPart(GlPrimitive.CYLINDER, -0.18f, 0.16f, 0.15f, 0.08f, 0.32f, 0.08f, argb = 0xFFB87F4D, patternMode = 2),
+                GlPart(GlPrimitive.CYLINDER, 0.18f, 0.16f, 0.15f, 0.08f, 0.32f, 0.08f, argb = 0xFFB87F4D, patternMode = 2),
+                GlPart(GlPrimitive.BOX, 0f, 0.34f, 0f, 0.56f, 0.10f, 0.48f, argb = 0xFFFFCA8A, patternMode = 2),
+                GlPart(GlPrimitive.CYLINDER, 0f, 0.44f, 0f, 0.16f, 0.12f, 0.16f, argb = 0xFFE59D58, roughness = 0.24f, patternMode = 4)
             )
         }
     }

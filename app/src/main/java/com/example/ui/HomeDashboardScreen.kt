@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.net.Uri
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -22,27 +23,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.DirectionsRun
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.WaterDrop
+import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -77,9 +65,9 @@ import com.example.ai.HomeNextStepPriority
 import com.example.ai.OfflineBuddyIntelligence
 import com.example.background.AlarmScheduler
 import com.example.data.ConnectivityStatus
-import com.example.data.ConnectivityTier
 import com.example.data.LifeBuddyRepository
 import com.example.model.DailyHabitLog
+import com.example.model.DailyHealthAssessment
 import com.example.model.DailyQuest
 import com.example.model.DailyScreenTimeState
 import com.example.model.DashboardCardId
@@ -87,6 +75,9 @@ import com.example.model.FamilyRegistry
 import com.example.model.HabitIntegrityState
 import com.example.model.HabitLockdownConfig
 import com.example.model.HabitLockdownState
+import com.example.model.HealthPillarBreakdown
+import com.example.model.HealthQuickAction
+import com.example.model.HydrationStreakState
 import com.example.model.LayoutDensity
 import com.example.model.MascotBondState
 import com.example.model.MascotConfig
@@ -95,6 +86,7 @@ import com.example.model.MorningMood
 import com.example.model.MorningSummaryState
 import com.example.model.QuickHabitKind
 import com.example.model.RoutineTask
+import com.example.model.STRICT_DAILY_HEALTH_THRESHOLD
 import com.example.model.ScheduleItem
 import com.example.model.ScheduleType
 import com.example.model.SleepLockConfig
@@ -103,6 +95,7 @@ import com.example.model.SystemHealthSnapshot
 import com.example.model.UserProfile
 import com.example.model.calculateSleepWindow
 import com.example.model.evaluateBedtimeWarningWindow
+import com.example.model.evaluateDailyHealthAssessment
 import com.example.model.formatMinutesAsHoursAndMinutes
 import com.example.model.formatShortCooldown
 import com.example.model.remainingQuickCooldownMillis
@@ -140,6 +133,16 @@ fun HomeDashboardScreen(
     habitLockdownConfig: HabitLockdownConfig = HabitLockdownConfig(),
     habitLockdownState: HabitLockdownState = HabitLockdownState(),
     mascotBondState: MascotBondState = MascotBondState(),
+    hydrationStreak: HydrationStreakState = HydrationStreakState(),
+    healthAssessment: DailyHealthAssessment = evaluateDailyHealthAssessment(
+        todayLog = null,
+        waterTarget = 3,
+        routinesDone = 0,
+        routinesTotal = 0,
+        screenState = screenTime,
+        mascotName = mascot.name
+    ),
+    onHealthQuickAction: (HealthQuickAction) -> Unit = {},
     onPetMascot: (Boolean) -> Unit = {},
     onOpenKidSwitcher: () -> Unit = {},
     onBuyFreezeShield: () -> Unit = {},
@@ -148,7 +151,6 @@ fun HomeDashboardScreen(
     onDismissMorningSummary: () -> Unit = {},
     onRefreshHealth: () -> Unit,
     onOpenWaterCheckIn: () -> Unit,
-    onQuickLogWaterSip: () -> Unit = onOpenWaterCheckIn,
     onOpenPasscodeGate: () -> Unit,
     onSummonTreeBuddy: () -> Unit,
     onRefreshMascotUpdate: () -> Unit,
@@ -172,8 +174,8 @@ fun HomeDashboardScreen(
 ) {
     val palette = LocalWellnessPalette.current
     val isCompact = profile.resolvedDensity() == LayoutDensity.COMPACT
-    val cardSpacing = if (isCompact) 10.dp else 16.dp
-    val cardPadding = if (isCompact) 14.dp else 18.dp
+    val cardSpacing = if (isCompact) 12.dp else 18.dp
+    val cardPadding = if (isCompact) 14.dp else 20.dp
 
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var nowElapsedMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -335,7 +337,7 @@ fun HomeDashboardScreen(
                                 .testTag("header_buddy_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.ChatBubbleOutline,
+                                imageVector = LucideIcons.MessageCircle,
                                 contentDescription = "Open LifeBuddy chat",
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -348,22 +350,24 @@ fun HomeDashboardScreen(
                                 .testTag("guardian_mode_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Lock,
+                                imageVector = LucideIcons.Lock,
                                 contentDescription = "Guardian Mode",
                                 modifier = Modifier.size(18.dp)
                             )
-                            Spacer(Modifier.width(4.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text("Parent", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
             }
 
-            item(key = "kid_switcher_row") {
-                KidSwitcherPill(
-                    registry = familyRegistry,
-                    onClick = onOpenKidSwitcher
-                )
+            if (familyRegistry.kids.size > 1) {
+                item(key = "kid_switcher_row") {
+                    KidSwitcherPill(
+                        registry = familyRegistry,
+                        onClick = onOpenKidSwitcher
+                    )
+                }
             }
 
             if (habitLockdownConfig.enabled && habitLockdownState.missedCountToday > 0 && !habitLockdownState.isLocked) {
@@ -376,7 +380,7 @@ fun HomeDashboardScreen(
                             .testTag("home_missed_warning_pill")
                     ) {
                         Text(
-                            text = "⚠️ ${habitLockdownState.missedCountToday} / ${habitLockdownConfig.clampedThreshold} missed today — complete water & habits so LifeBuddy doesn't lock! 🔐",
+                            text = "${habitLockdownState.missedCountToday} / ${habitLockdownConfig.clampedThreshold} missed today — complete water & habits to keep your streak safe.",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
@@ -396,125 +400,30 @@ fun HomeDashboardScreen(
                 }
             }
 
-            item(key = "connectivity_status_pill") {
-                val bannerText = when {
-                    !isOnline || connectivityStatus.tier == ConnectivityTier.OFFLINE ->
-                        "✈️ Offline Mode • Water, 3D Cozy Room, Saved Books & Chat Ready"
-                    connectivityStatus.tier == ConnectivityTier.CELLULAR_DATA && !connectivityStatus.allowMobileDataForAi ->
-                        "📱 Mobile Data • Offline Habits Ready (Connect Wi-Fi for Heavy AI)"
-                    else ->
-                        "${connectivityStatus.pillEmoji} ${connectivityStatus.pillLabel} • Storybooks, Voice, Art & Live Facts Ready!"
-                }
-                val bannerColor = when {
-                    !connectivityStatus.isCloudAiAllowed -> palette.sunSoft
-                    else -> palette.waterSoft
-                }
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = bannerColor,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_connectivity_pill")
-                ) {
-                    Text(
-                        text = bannerText,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+            item(key = "daily_health_score_card") {
+                InteractiveDailyHealthScoreCard(
+                    assessment = healthAssessment,
+                    streakDays = streakState.currentStreakDays,
+                    onQuickAction = onHealthQuickAction,
+                    padding = cardPadding
+                )
+            }
+
+            item(key = "hydration_streak_card") {
+                HydrationStreakCard(
+                    streak = hydrationStreak,
+                    onStartWaterCheckIn = onOpenWaterCheckIn,
+                    padding = cardPadding
+                )
+            }
+
+            if (!systemHealth.notificationsGranted || !systemHealth.exactAlarmAllowed) {
+                item(key = "permissions_banner") {
+                    PermissionOnboardingBanner(
+                        health = systemHealth,
+                        onRefreshHealth = onRefreshHealth
                     )
                 }
-            }
-
-            item(key = "quick_habit_action_bar") {
-                val waterCooldownMs = remember(habitIntegrityState, nowElapsedMs, todayKey) {
-                    remainingQuickCooldownMillis(habitIntegrityState, QuickHabitKind.WATER, nowElapsedMs, todayKey)
-                }
-                val moveCooldownMs = remember(habitIntegrityState, nowElapsedMs, todayKey) {
-                    remainingQuickCooldownMillis(habitIntegrityState, QuickHabitKind.MOVEMENT, nowElapsedMs, todayKey)
-                }
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_quick_habit_bar")
-                ) {
-                    item {
-                        FilledTonalButton(
-                            onClick = onQuickLogWaterSip,
-                            contentPadding = PaddingValues(horizontal = 14.dp),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("quick_sip_button")
-                        ) {
-                            Text(
-                                text = if (waterCooldownMs > 0L) {
-                                    "💧 ${formatShortCooldown(waterCooldownMs)}"
-                                } else {
-                                    "💧 Quick Sip"
-                                },
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    item {
-                        FilledTonalButton(
-                            onClick = onQuickLogMovement,
-                            contentPadding = PaddingValues(horizontal = 14.dp),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("quick_move_button")
-                        ) {
-                            Text(
-                                text = if (moveCooldownMs > 0L) {
-                                    "🏃 ${formatShortCooldown(moveCooldownMs)}"
-                                } else {
-                                    "🏃 Quick Move"
-                                },
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    item {
-                        FilledTonalButton(
-                            onClick = onOpenCozyRoom,
-                            contentPadding = PaddingValues(horizontal = 14.dp),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("quick_nav_3d_room")
-                        ) {
-                            Text("🧊 3D Room", maxLines = 1)
-                        }
-                    }
-                    item {
-                        FilledTonalButton(
-                            onClick = onOpenStorybooks,
-                            contentPadding = PaddingValues(horizontal = 14.dp),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("quick_nav_books")
-                        ) {
-                            Text("📖 Books", maxLines = 1)
-                        }
-                    }
-                    item {
-                        FilledTonalButton(
-                            onClick = onOpenDocsAndArt,
-                            contentPadding = PaddingValues(horizontal = 14.dp),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("quick_nav_docs_art")
-                        ) {
-                            Text("📄 Docs & Art", maxLines = 1)
-                        }
-                    }
-                }
-            }
-
-            item(key = "permissions_banner") {
-                PermissionOnboardingBanner(
-                    health = systemHealth,
-                    onRefreshHealth = onRefreshHealth
-                )
             }
 
             if (bedtimeWarning.isActive) {
@@ -530,14 +439,25 @@ fun HomeDashboardScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = LucideIcons.Moon,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "${bedtimeWarning.minutesRemaining} min until Sleep Lock (${bedtimeWarning.lockStartFormatted})",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                             Text(
-                                text = "⏳ ${bedtimeWarning.minutesRemaining} min until Sleep Lock (${bedtimeWarning.lockStartFormatted})",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "Time to finish up, put on cozy pajamas, and listen to soft rain or a bedtime story! 🌙🎧",
+                                text = "Time to wind down, put on cozy pajamas, and listen to soft rain or a bedtime story.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -548,27 +468,31 @@ fun HomeDashboardScreen(
                                     .height(48.dp)
                                     .testTag("home_bedtime_warning_cta")
                             ) {
-                                Text("🎧 Start Sleep Audio & Bedtime Prep")
+                                Icon(LucideIcons.Moon, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Start Sleep Audio & Bedtime Prep")
                             }
                         }
                     }
                 }
             }
 
-            item(key = "tree_buddy_banner") {
-                TreeBuddyReminderBanner(
-                    isPending = treeBuddyPending,
-                    earnedPasscode = earnedPasscode,
-                    onOpenPasscodeGate = onOpenPasscodeGate,
-                    onOpenWaterCheckIn = onOpenWaterCheckIn,
-                    onSummonBreak = onSummonTreeBuddy
-                )
+            if (treeBuddyPending || !earnedPasscode.isNullOrBlank()) {
+                item(key = "tree_buddy_banner") {
+                    TreeBuddyReminderBanner(
+                        isPending = treeBuddyPending,
+                        earnedPasscode = earnedPasscode,
+                        onOpenPasscodeGate = onOpenPasscodeGate,
+                        onOpenWaterCheckIn = onOpenWaterCheckIn,
+                        onSummonBreak = onSummonTreeBuddy
+                    )
+                }
             }
 
             item(key = "mascot_update_card") {
                 val mascotMood = when {
-                    screenTime.isLimitReached || treeBuddyPending -> MascotMood.NEEDS_BREAK
-                    todayLog.waterCompletedCount > 0 && (todayLog.movementCount > 0 || completedTodayCount >= 2) -> MascotMood.THRIVING
+                    screenTime.isLimitReached || treeBuddyPending || healthAssessment.totalScore < 35 -> MascotMood.NEEDS_BREAK
+                    healthAssessment.totalScore >= 70 -> MascotMood.THRIVING
                     else -> MascotMood.CHEERFUL
                 }
                 HomeMascotUpdateCard(
@@ -602,80 +526,10 @@ fun HomeDashboardScreen(
                 )
             }
 
-            item(key = "big_kid_action_grid") {
-                BigKidActionGrid(
-                    waterCount = todayLog.waterCompletedCount.toInt(),
-                    screenUsed = formatMinutesAsHoursAndMinutes(screenTime.usedMinutes),
-                    nextAlarmLabel = nextAlarm?.first?.formattedTime() ?: "Set",
-                    onWater = onOpenWaterCheckIn,
-                    onScreenReset = onOpenScreenReset,
-                    onBuddy = onOpenBuddyChat,
-                    onBedtimeAndAlarms = onOpenBedtime
-                )
-            }
-
-            item(key = "stars_and_widget_strip") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilledTonalButton(
-                        onClick = onOpenRewards,
-                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = palette.sunSoft),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("home_rewards_pill")
-                    ) {
-                        Text("⭐ $starBalance", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    FilledTonalButton(
-                        onClick = onOpenStorybooks,
-                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = palette.waterSoft),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                        modifier = Modifier
-                            .weight(1.25f)
-                            .height(48.dp)
-                            .testTag("home_storybooks_pill")
-                    ) {
-                        Text("📖 Storybooks", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    FilledTonalButton(
-                        onClick = onOpenWidgetStudio,
-                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                        modifier = Modifier
-                            .weight(1.1f)
-                            .height(48.dp)
-                            .testTag("home_widget_studio_pill")
-                    ) {
-                        Text("🎨 Widget", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-
-            item(key = "streak_and_shield_card") {
-                StreakAndShieldBanner(
-                    streakState = streakState,
-                    starBalance = starBalance,
-                    onBuyShieldClick = onBuyFreezeShield
-                )
-            }
-
-            if (dailyQuests.isNotEmpty()) {
-                item(key = "daily_quests_section") {
-                    DailyQuestsCard(
-                        quests = dailyQuests,
-                        onClaimQuest = onClaimDailyQuest
-                    )
-                }
-            }
-
             item(key = "expand_stats_toggle") {
                 Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)),
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { showAllStats = !showAllStats }
@@ -690,24 +544,152 @@ fun HomeDashboardScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Today's Full Rhythm & Stats 📊",
+                                text = "More Shortcuts, Quests & Rhythm",
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                text = if (showAllStats) "Tap to keep Home simple" else "Screen timer, wellness ring, alarms & weekly goals",
+                                text = if (showAllStats) "Tap to keep Today focused" else "Quests, Streaks, Rewards ($starBalance stars), Room, Books & Profiles",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Icon(
-                            imageVector = if (showAllStats) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = if (showAllStats) "Hide full stats" else "Show full stats"
+                            imageVector = if (showAllStats) LucideIcons.ChevronUp else LucideIcons.ChevronDown,
+                            contentDescription = if (showAllStats) "Hide extra details" else "Show extra details"
                         )
                     }
                 }
             }
 
             if (showAllStats) {
+                item(key = "quick_extras_strip") {
+                    val moveCooldownMs = remember(habitIntegrityState, nowElapsedMs, todayKey) {
+                        remainingQuickCooldownMillis(habitIntegrityState, QuickHabitKind.MOVEMENT, nowElapsedMs, todayKey)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_quick_habit_bar"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = onQuickLogMovement,
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("quick_move_button")
+                        ) {
+                            Icon(LucideIcons.Activity, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (moveCooldownMs > 0L) formatShortCooldown(moveCooldownMs) else "Move",
+                                maxLines = 1
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenCozyRoom,
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("quick_nav_3d_room")
+                        ) {
+                            Icon(LucideIcons.Armchair, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("3D Room", maxLines = 1)
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenKidSwitcher,
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("kid_switcher_pill")
+                        ) {
+                            Icon(LucideIcons.User, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Profiles", maxLines = 1)
+                        }
+                    }
+                }
+
+                item(key = "streak_and_shield_card") {
+                    StreakAndShieldBanner(
+                        streakState = streakState,
+                        starBalance = starBalance,
+                        onBuyShieldClick = onBuyFreezeShield
+                    )
+                }
+
+                item(key = "big_kid_action_grid") {
+                    BigKidActionGrid(
+                        waterCount = todayLog.waterCompletedCount.toInt(),
+                        screenUsed = formatMinutesAsHoursAndMinutes(screenTime.usedMinutes),
+                        nextAlarmLabel = nextAlarm?.first?.formattedTime() ?: "Set",
+                        onWater = onOpenWaterCheckIn,
+                        onScreenReset = onOpenScreenReset,
+                        onBuddy = onOpenBuddyChat,
+                        onBedtimeAndAlarms = onOpenBedtime
+                    )
+                }
+
+                item(key = "stars_and_widget_strip") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = onOpenRewards,
+                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = palette.sunSoft),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("home_rewards_pill")
+                        ) {
+                            Icon(LucideIcons.Star, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("$starBalance", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenStorybooks,
+                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = palette.waterSoft),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            modifier = Modifier
+                                .weight(1.25f)
+                                .height(48.dp)
+                                .testTag("home_storybooks_pill")
+                        ) {
+                            Icon(LucideIcons.BookOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Books", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenWidgetStudio,
+                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            modifier = Modifier
+                                .weight(1.1f)
+                                .height(48.dp)
+                                .testTag("home_widget_studio_pill")
+                        ) {
+                            Icon(LucideIcons.Palette, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Widget", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+
+                if (dailyQuests.isNotEmpty()) {
+                    item(key = "daily_quests_section") {
+                        DailyQuestsCard(
+                            quests = dailyQuests,
+                            onClaimQuest = onClaimDailyQuest
+                        )
+                    }
+                }
+
                 item(key = "screen_time_card") {
                     ScreenTimeDashboardCard(
                         screenTime = screenTime,
@@ -815,43 +797,43 @@ private fun TodayNextStepCard(
         HomeNextStepPriority.TREE_BUDDY_WATER -> {
             bgColor = palette.waterSoft
             if (!earnedPasscode.isNullOrBlank()) {
-                title = "Your Passcode Ready: $earnedPasscode 🔑🌱"
-                subtitle = "Tap below to enter your 4-digit passcode and cheer up Little Tree Buddy!"
-                ctaLabel = "Unlock Tree Buddy 🌳"
+                title = "Passcode Ready: $earnedPasscode"
+                subtitle = "Enter your 4-digit passcode to cheer up Little Tree Buddy."
+                ctaLabel = "Unlock Tree Buddy"
                 onAction = onOpenPasscodeGate
             } else {
-                title = "Next Step: Drink a Full Glass 💧"
-                subtitle = "Little Tree Buddy wants water! Film a quick sip or snap a cup photo offline to unlock."
-                ctaLabel = "Start Water Check-In 💧"
+                title = "Next Step: Drink a Full Glass"
+                subtitle = "Little Tree Buddy wants water. Film your sip or snap a cup photo to unlock."
+                ctaLabel = "Start Water Check-In"
                 onAction = onOpenWaterCheckIn
             }
         }
         HomeNextStepPriority.SCREEN_LIMIT_RESET -> {
             bgColor = palette.sunSoft
-            title = "Time for a 10-Min Healthy Reset! 🎬"
-            subtitle = "You reached ${formatMinutesAsHoursAndMinutes(screenTime.usedMinutes)} today. Stretch, draw, or play outdoors to clear it!"
-            ctaLabel = "Start 10m Reset 🏃"
+            title = "Time for a 10-Min Healthy Reset"
+            subtitle = "You reached ${formatMinutesAsHoursAndMinutes(screenTime.usedMinutes)} today. Stretch, draw, or play outdoors to clear it."
+            ctaLabel = "Start 10m Reset"
             onAction = onOpenScreenReset
         }
         HomeNextStepPriority.DRINK_WATER -> {
             bgColor = palette.waterSoft
-            title = "Stay Refreshed Today 💧"
-            subtitle = "$waterCount of $waterTarget water breaks done today. A cool sip keeps your brain super sharp!"
-            ctaLabel = "Drink Water 💧"
+            title = "Stay Refreshed Today"
+            subtitle = "$waterCount of $waterTarget water breaks done today. A cool sip keeps your brain sharp."
+            ctaLabel = "Drink Water"
             onAction = onOpenWaterCheckIn
         }
         HomeNextStepPriority.MORNING_ROUTINES -> {
             bgColor = palette.creamSurface
-            title = "Next Up: Daily Habits ✅"
-            subtitle = "$routinesDone of $routinesTotal active habits checked off today—pick one quick step!"
-            ctaLabel = "Open Routines 📋"
+            title = "Next Up: Daily Habits"
+            subtitle = "$routinesDone of $routinesTotal active habits checked off today—pick one quick step."
+            ctaLabel = "Open Routines"
             onAction = onOpenRoutines
         }
         HomeNextStepPriority.BEDTIME_WINDDOWN -> {
             bgColor = palette.sleepSoft
-            title = "Evening Wind-Down Time 🌙"
+            title = "Evening Wind-Down Time"
             subtitle = "Dim bright screens, check your bedtime prep list, and rest up for tomorrow."
-            ctaLabel = "Open Bedtime Prep 🌙"
+            ctaLabel = "Open Bedtime Prep"
             onAction = onOpenBedtime
         }
     }
@@ -892,7 +874,7 @@ private fun TodayNextStepCard(
             ) {
                 Text(ctaLabel, style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.width(6.dp))
-                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(LucideIcons.ArrowRight, contentDescription = null, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -915,7 +897,7 @@ private fun BigKidActionGrid(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             BigKidActionTile(
-                emoji = "💧",
+                icon = LucideIcons.Droplet,
                 title = "Drink Water",
                 subtitle = "$waterCount logged today",
                 containerColor = palette.waterSoft,
@@ -925,7 +907,7 @@ private fun BigKidActionGrid(
                     .testTag("grid_water_tile")
             )
             BigKidActionTile(
-                emoji = "🎬",
+                icon = LucideIcons.Video,
                 title = "10m Reset",
                 subtitle = "$screenUsed used",
                 containerColor = palette.sunSoft,
@@ -940,7 +922,7 @@ private fun BigKidActionGrid(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             BigKidActionTile(
-                emoji = "🎙️",
+                icon = LucideIcons.Mic,
                 title = "Talk to Buddy",
                 subtitle = "Voice & Chat",
                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -950,7 +932,7 @@ private fun BigKidActionGrid(
                     .testTag("grid_buddy_tile")
             )
             BigKidActionTile(
-                emoji = "🌙",
+                icon = LucideIcons.Moon,
                 title = "Sleep & Alarms",
                 subtitle = "Wake: $nextAlarmLabel",
                 containerColor = palette.sleepSoft,
@@ -965,7 +947,7 @@ private fun BigKidActionGrid(
 
 @Composable
 private fun BigKidActionTile(
-    emoji: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
     containerColor: Color,
@@ -986,7 +968,12 @@ private fun BigKidActionTile(
                 .padding(14.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(text = emoji, style = MaterialTheme.typography.headlineMedium)
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(24.dp)
+            )
             Column {
                 Text(
                     text = title,
@@ -1075,7 +1062,7 @@ private fun WellnessProgressCard(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "Today 🌿",
+                        text = "Today",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1091,13 +1078,13 @@ private fun WellnessProgressCard(
                     style = MaterialTheme.typography.titleMedium
                 )
                 if ("WATER" in visibleStats) {
-                    Text("💧 Water check-ins: $waterDone", style = MaterialTheme.typography.bodyMedium)
+                    Text("Water check-ins: $waterDone", style = MaterialTheme.typography.bodyMedium)
                 }
                 if ("ROUTINES" in visibleStats) {
-                    Text("✅ Routines: $routinesDone / $routinesTotal", style = MaterialTheme.typography.bodyMedium)
+                    Text("Routines: $routinesDone / $routinesTotal", style = MaterialTheme.typography.bodyMedium)
                 }
                 if ("MOVEMENT" in visibleStats) {
-                    Text("🏃 Movement breaks: $movementDone", style = MaterialTheme.typography.bodyMedium)
+                    Text("Movement breaks: $movementDone", style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -1140,7 +1127,7 @@ private fun HydrationSummaryCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "Hydration Check-In 💧",
+                    text = "Hydration Check-In",
                     style = MaterialTheme.typography.titleMedium
                 )
                 Text(
@@ -1155,7 +1142,7 @@ private fun HydrationSummaryCard(
                         .height(48.dp)
                         .testTag("dashboard_water_checkin_button")
                 ) {
-                    Icon(Icons.Rounded.WaterDrop, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(LucideIcons.Droplet, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Drink Water")
                 }
@@ -1181,15 +1168,15 @@ private fun QuickActionsCard(
             modifier = Modifier.padding(padding),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("Quick Actions ⚡", style = MaterialTheme.typography.titleMedium)
+            Text("Quick Actions", style = MaterialTheme.typography.titleMedium)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                QuickActionPill("💧", "Water", onWater, Modifier.weight(1f).testTag("qa_water"))
-                QuickActionPill("🏃", "Move", onMove, Modifier.weight(1f).testTag("qa_move"))
-                QuickActionPill("🌙", "Sleep", onSleep, Modifier.weight(1f).testTag("qa_sleep"))
-                QuickActionPill("💬", "Buddy", onBuddy, Modifier.weight(1f).testTag("qa_buddy"))
+                QuickActionPill(LucideIcons.Droplet, "Water", onWater, Modifier.weight(1f).testTag("qa_water"))
+                QuickActionPill(LucideIcons.Activity, "Move", onMove, Modifier.weight(1f).testTag("qa_move"))
+                QuickActionPill(LucideIcons.Moon, "Sleep", onSleep, Modifier.weight(1f).testTag("qa_sleep"))
+                QuickActionPill(LucideIcons.MessageCircle, "Buddy", onBuddy, Modifier.weight(1f).testTag("qa_buddy"))
             }
         }
     }
@@ -1197,7 +1184,7 @@ private fun QuickActionsCard(
 
 @Composable
 private fun QuickActionPill(
-    emoji: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -1213,11 +1200,18 @@ private fun QuickActionPill(
         Column(
             modifier = Modifier.fillMaxSize().padding(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(text = emoji, style = MaterialTheme.typography.titleLarge)
-            Text(text = label, style = MaterialTheme.typography.labelMedium)
-        }
+            verticalArrangement = Arrangement.Center,
+            content = {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(text = label, style = MaterialTheme.typography.labelMedium)
+            }
+        )
     }
 }
 
@@ -1253,14 +1247,14 @@ private fun NextAlarmCard(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Rounded.Alarm,
+                            imageVector = LucideIcons.AlarmClock,
                             contentDescription = "Next alarm",
                             tint = palette.sunAccent
                         )
                     }
                 }
                 Column {
-                    Text("Next Morning Alarm ☀️", style = MaterialTheme.typography.titleMedium)
+                    Text("Next Morning Alarm", style = MaterialTheme.typography.titleMedium)
                     val timeStr = nextAlarm?.formattedTime() ?: "No alarm active"
                     val dayStr = nextTriggerMillis?.let {
                         SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date(it))
@@ -1319,7 +1313,7 @@ private fun SleepScheduleCard(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Rounded.Bedtime,
+                        imageVector = LucideIcons.Moon,
                         contentDescription = "Sleep schedule",
                         tint = palette.sleepAccent
                     )
@@ -1327,7 +1321,7 @@ private fun SleepScheduleCard(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Sleep Routine 🌙 (${bedtime?.formattedTime() ?: "11:00 PM"})",
+                    text = "Sleep Routine (${bedtime?.formattedTime() ?: "11:00 PM"})",
                     style = MaterialTheme.typography.titleMedium
                 )
                 Text(
@@ -1364,7 +1358,7 @@ private fun TodayHabitsCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Today's Habits ✅", style = MaterialTheme.typography.titleMedium)
+                Text("Today's Habits", style = MaterialTheme.typography.titleMedium)
                 Text(
                     text = "$completedCount / $totalCount done",
                     style = MaterialTheme.typography.labelLarge,
@@ -1373,7 +1367,7 @@ private fun TodayHabitsCard(
             }
             if (nextTasks.isEmpty()) {
                 Text(
-                    text = "All active routine steps completed today! Way to go 🎉",
+                    text = "All active routine steps completed today.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1415,7 +1409,7 @@ private fun WeeklyConsistencyCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Weekly Consistency 🌟", style = MaterialTheme.typography.titleMedium)
+                Text("Weekly Consistency", style = MaterialTheme.typography.titleMedium)
                 Text(
                     text = "$activeDays / $weeklyGoalDays day goal",
                     style = MaterialTheme.typography.labelLarge,
@@ -1437,10 +1431,10 @@ private fun WeeklyConsistencyCard(
                             Box(contentAlignment = Alignment.Center) {
                                 if (completed) {
                                     Icon(
-                                        imageVector = Icons.Rounded.CheckCircle,
+                                        imageVector = LucideIcons.Check,
                                         contentDescription = "Active day",
                                         tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 } else {
                                     Text(
@@ -1482,10 +1476,11 @@ private fun MotivationAndTipCard(
             )
             when (tipState) {
                 is BuddyTipState.Loading -> {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Text("LifeBuddy is thinking of a cheerful tip...", style = MaterialTheme.typography.bodyMedium)
-                    }
+                    BuddyLoadingVisual(
+                        kind = BuddyLoadingKind.AI_THINKING,
+                        label = "LifeBuddy is thinking of a cheerful tip...",
+                        compact = true
+                    )
                 }
                 is BuddyTipState.Streaming -> {
                     Surface(
@@ -1493,7 +1488,7 @@ private fun MotivationAndTipCard(
                         color = MaterialTheme.colorScheme.surface
                     ) {
                         Text(
-                            text = "${tipState.tip} ⚡",
+                            text = tipState.tip,
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(12.dp)
                         )
@@ -1526,10 +1521,257 @@ private fun MotivationAndTipCard(
                     .height(48.dp)
                     .testTag("get_gemini_tip_button")
             ) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(LucideIcons.Sparkles, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Fresh Gemini Tip ✨")
+                Text("Fresh Tip")
             }
         }
     }
 }
+
+@Composable
+private fun InteractiveDailyHealthScoreCard(
+    assessment: DailyHealthAssessment,
+    streakDays: Int,
+    onQuickAction: (HealthQuickAction) -> Unit,
+    padding: androidx.compose.ui.unit.Dp
+) {
+    val palette = LocalWellnessPalette.current
+    var selectedPillarIdx by remember { mutableStateOf(0) }
+    val safeSelected = selectedPillarIdx.coerceIn(0, (assessment.pillars.size - 1).coerceAtLeast(0))
+    val activePillar: HealthPillarBreakdown? = assessment.pillars.getOrNull(safeSelected)
+
+    val animatedScoreFraction by animateFloatAsState(
+        targetValue = (assessment.totalScore / 100f).coerceIn(0f, 1f),
+        animationSpec = spring(stiffness = 180f),
+        label = "healthScoreArc"
+    )
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val primaryColor = if (assessment.isStreakSafeToday) MaterialTheme.colorScheme.primary else palette.sunAccent
+    val secondaryColor = palette.waterAccent
+
+    Card(
+        shape = RoundedCornerShape(26.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("daily_health_score_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(padding),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(106.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            if (assessment.pillars.isNotEmpty()) {
+                                selectedPillarIdx = (selectedPillarIdx + 1) % assessment.pillars.size
+                            }
+                        }
+                        .testTag("health_score_gauge_ring")
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val stroke = 12.dp.toPx()
+                        val inset = stroke / 2f
+                        val arcSize = Size(size.width - stroke, size.height - stroke)
+                        drawArc(
+                            color = trackColor,
+                            startAngle = 0f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                        drawArc(
+                            brush = Brush.sweepGradient(
+                                listOf(primaryColor, secondaryColor, primaryColor)
+                            ),
+                            startAngle = -90f,
+                            sweepAngle = 360f * animatedScoreFraction,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "${assessment.totalScore}",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = primaryColor
+                        )
+                        Text(
+                            text = "of 100",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "${assessment.statusEmoji} ${assessment.statusLabel}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (assessment.isStreakSafeToday) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                palette.sunSoft
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (assessment.isStreakSafeToday) LucideIcons.ShieldCheck else LucideIcons.Flame,
+                                    contentDescription = null,
+                                    tint = primaryColor,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (assessment.isStreakSafeToday) {
+                                        "Streak Safe ($streakDays d) • $STRICT_DAILY_HEALTH_THRESHOLD+ pts met"
+                                    } else {
+                                        "${assessment.pointsNeededForStreak} pts left for streak ($STRICT_DAILY_HEALTH_THRESHOLD+)"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        Text(
+                            text = assessment.reminderHeadline,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = assessment.reminderDetail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    assessment.pillars.forEachIndexed { idx, p ->
+                        val isSel = idx == safeSelected
+                        val pillarIcon = when (p.pillar) {
+                            com.example.model.HealthPillar.HYDRATION -> LucideIcons.Droplet
+                            com.example.model.HealthPillar.ROUTINES -> LucideIcons.CheckSquare
+                            com.example.model.HealthPillar.MOVEMENT -> LucideIcons.Activity
+                            com.example.model.HealthPillar.SLEEP_SCREEN -> LucideIcons.Moon
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isSel) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { selectedPillarIdx = idx }
+                                .testTag("health_pillar_${p.pillar.name.lowercase()}")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = pillarIcon,
+                                    contentDescription = p.pillar.title,
+                                    tint = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "${p.earnedPoints}/${p.maxPoints}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (activePillar != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                RoundedCornerShape(14.dp)
+                            )
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${activePillar.pillar.title}: ${activePillar.progressLabel}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "${activePillar.earnedPoints}/${activePillar.maxPoints} pts",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                WellnessShimmerProgressBar(
+                    progress = animatedScoreFraction,
+                    height = 8.dp,
+                    activeColor = primaryColor,
+                    accentColor = secondaryColor
+                )
+
+                Button(
+                    onClick = { onQuickAction(assessment.primaryAction) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("health_score_primary_cta")
+                ) {
+                    Text(assessment.primaryActionLabel, style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.width(6.dp))
+                    Icon(LucideIcons.ArrowRight, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+

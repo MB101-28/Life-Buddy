@@ -3,10 +3,16 @@ package com.example.gl3d
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.SurfaceTexture
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLSurface
 import android.opengl.GLES20
-import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
 import android.opengl.Matrix
+import android.view.TextureView
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -16,8 +22,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,10 +53,11 @@ import com.example.model.Mascot3dQualityTier
 import com.example.model.MascotConfig
 import com.example.model.MascotMood
 import com.example.model.PlacedRoomItem
+import com.example.performance.BitmapMemoryHelper
+import com.example.performance.PerformanceRuntime
+import com.example.ui.theme.LucideIcons
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
-import javax.microedition.khronos.egl.EGLConfig
-import javax.microedition.khronos.opengles.GL10
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
@@ -65,19 +70,22 @@ data class GlSceneSnapshot(
     val placedItems: List<PlacedRoomItem> = emptyList(),
     val selectedInstanceId: String? = null,
     val roomOnlyMascotFocus: Boolean = false,
-    val qualityTier: Mascot3dQualityTier = Mascot3dQualityTier.LOW_POLY_OFFLINE,
+    val qualityTier: Mascot3dQualityTier = Mascot3dQualityTier.ULTRA_HD_CLOUD,
     val materialFinish: Mascot3dMaterialFinish = Mascot3dMaterialFinish.PLUSH_FUR,
     val aiProp: AiGenerated3dProp? = null
 )
 
-private class GlCozySceneRenderer : GLSurfaceView.Renderer {
+private class GlCozySceneRenderer {
 
     private val sceneRef = AtomicReference(GlSceneSnapshot())
     private val shader = GlShaderProgram()
-    private var lowPolyMeshes: Map<GlPrimitive, GlMesh> = emptyMap()
-    private var ultraHdMeshes: Map<GlPrimitive, GlMesh>? = null
+    private var hdMeshes: Map<GlPrimitive, GlMesh> = emptyMap()
     private var aiTextureId: Int = 0
     private var loadedTexturePath: String = ""
+    private var cachedWallpaperId: String? = null
+    private var cachedShellParts: List<GlPart> = emptyList()
+    private var lastPlacedItemsRef: List<PlacedRoomItem>? = null
+    private var cachedSortedItems: List<PlacedRoomItem> = emptyList()
 
     // Camera orbit parameters (radians)
     @Volatile var targetYaw = 0.72f
@@ -124,22 +132,25 @@ private class GlCozySceneRenderer : GLSurfaceView.Renderer {
         return copy
     }
 
-    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glClearColor(0f, 0f, 0f, 0f)
+    fun onSurfaceCreated() {
+        GLES20.glClearColor(0f, 0f, 0f, 1f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glEnable(GLES20.GL_CULL_FACE)
         GLES20.glCullFace(GLES20.GL_BACK)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         shader.compile()
-        lowPolyMeshes = GlMeshLibrary.createAll(highDetail = false)
-        ultraHdMeshes = null
+        hdMeshes = GlMeshLibrary.createAll(highDetail = PerformanceRuntime.currentProfile.useHighDetail3d)
         aiTextureId = 0
         loadedTexturePath = ""
+        cachedWallpaperId = null
+        cachedShellParts = emptyList()
+        lastPlacedItemsRef = null
+        cachedSortedItems = emptyList()
         lastFrameNanos = System.nanoTime()
     }
 
-    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+    fun onSurfaceChanged(width: Int, height: Int) {
         val safeW = width.coerceAtLeast(1)
         val safeH = height.coerceAtLeast(1)
         GLES20.glViewport(0, 0, safeW, safeH)
@@ -147,7 +158,7 @@ private class GlCozySceneRenderer : GLSurfaceView.Renderer {
         GlMath.perspectiveM(projMatrix, 42f, aspect, 0.3f, 35f)
     }
 
-    override fun onDrawFrame(gl: GL10?) {
+    fun onDrawFrame() {
         val nowNanos = System.nanoTime()
         val dt = ((nowNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
         lastFrameNanos = nowNanos
@@ -187,56 +198,46 @@ private class GlCozySceneRenderer : GLSurfaceView.Renderer {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         shader.use(camX, camY, camZ, animTimeSec)
 
-        val useUltraHd = scene.roomOnlyMascotFocus &&
-            scene.qualityTier == Mascot3dQualityTier.ULTRA_HD_CLOUD
-
-        if (useUltraHd) {
-            if (ultraHdMeshes == null) {
-                ultraHdMeshes = GlMeshLibrary.createAll(highDetail = true)
-            }
-            val desiredTexPath = scene.aiProp?.texturePath.orEmpty()
-            if (desiredTexPath != loadedTexturePath) {
-                deleteAiTexture()
-                loadedTexturePath = desiredTexPath
-                if (desiredTexPath.isNotBlank()) {
-                    aiTextureId = loadGlTextureFromFile(desiredTexPath)
-                }
-            }
-        } else {
-            // Immediately drop Ultra-HD buffers & GL texture handle when offline/cellular or leaving Mascot Studio
-            if (ultraHdMeshes != null) {
-                ultraHdMeshes = null
-            }
-            if (aiTextureId != 0 || loadedTexturePath.isNotEmpty()) {
-                deleteAiTexture()
-                loadedTexturePath = ""
+        // Load AI prop texture whenever present (no connection gating)
+        val desiredTexPath = if (scene.roomOnlyMascotFocus) scene.aiProp?.texturePath.orEmpty() else ""
+        if (desiredTexPath != loadedTexturePath) {
+            deleteAiTexture()
+            loadedTexturePath = desiredTexPath
+            if (desiredTexPath.isNotBlank()) {
+                aiTextureId = loadGlTextureFromFile(desiredTexPath)
             }
         }
 
-        val activeMeshes = if (useUltraHd) (ultraHdMeshes ?: lowPolyMeshes) else lowPolyMeshes
-
+        val useHighDetail = PerformanceRuntime.currentProfile.useHighDetail3d
         if (!scene.roomOnlyMascotFocus) {
-            // 1. Room Shell
-            val shellParts = GlCozyModels.buildRoomShellParts(scene.wallpaperId)
-            drawParts(shellParts, activeMeshes, parentX = 0f, parentY = 0f, parentZ = 0f, highlight = 0f)
+            // 1. Sculpted Room Shell (cached per wallpaperId to avoid per-frame allocations)
+            if (cachedWallpaperId != scene.wallpaperId) {
+                cachedWallpaperId = scene.wallpaperId
+                cachedShellParts = GlCozyModels.buildRoomShellParts(scene.wallpaperId)
+            }
+            drawParts(cachedShellParts, hdMeshes, parentX = 0f, parentY = 0f, parentZ = 0f, highlight = 0f)
 
-            // 2. Furniture Items
-            val sortedItems = scene.placedItems.sortedBy { it.zOrder }
-            for (item in sortedItems) {
+            // 2. Furniture Items with soft contact shadows
+            if (lastPlacedItemsRef !== scene.placedItems) {
+                lastPlacedItemsRef = scene.placedItems
+                cachedSortedItems = scene.placedItems.sortedBy { it.zOrder }
+            }
+            for (item in cachedSortedItems) {
                 val (wx, wz) = GlMath.fractionToWorldXZ(item.xFraction, item.yFraction)
                 val isSelected = item.instanceId == scene.selectedInstanceId
                 val liftY = if (isSelected) 0.04f + 0.02f * sin(animTimeSec * 4.5f) else 0f
                 val parts = GlCozyModels.buildFurnitureParts(item.itemId, item.flipped, animTimeSec)
                 drawParts(
                     parts = parts,
-                    meshMap = activeMeshes,
+                    meshMap = hdMeshes,
                     parentX = wx,
                     parentY = liftY,
                     parentZ = wz,
                     highlight = if (isSelected) 0.9f else 0f
                 )
             }
-        } else if (useUltraHd) {
+        } else {
+            // Production-quality sculpted studio turntable pedestal
             drawParts(
                 parts = GlCozyModels.buildMascotHdPedestalParts(
                     finish = scene.materialFinish,
@@ -244,20 +245,7 @@ private class GlCozySceneRenderer : GLSurfaceView.Renderer {
                     habitat = scene.mascot.habitat,
                     timeSec = animTimeSec
                 ),
-                meshMap = activeMeshes,
-                parentX = 0f,
-                parentY = 0f,
-                parentZ = 0f,
-                highlight = 0f
-            )
-        } else {
-            // Soft floating turntable pedestal disc for Low-Poly Offline Mascot Studio mode
-            drawParts(
-                parts = listOf(
-                    GlPart(GlPrimitive.CYLINDER, 0f, -0.05f, 0f, 1.85f, 0.10f, 1.85f, argb = 0xFFEAD9C4),
-                    GlPart(GlPrimitive.DISC, 0f, 0.002f, 0f, 1.72f, 1f, 1.72f, argb = 0xFFFFF5E6)
-                ),
-                meshMap = activeMeshes,
+                meshMap = hdMeshes,
                 parentX = 0f,
                 parentY = 0f,
                 parentZ = 0f,
@@ -265,35 +253,35 @@ private class GlCozySceneRenderer : GLSurfaceView.Renderer {
             )
         }
 
-        // 3. 3D Mascot + Pet Pal at center (Ultra-HD on Wi-Fi in Mascot Studio, Low-Poly Offline/Room)
+        // 3. Always render sculpted 3D Mascot (Adaptive Lite detail on 1GB devices) + Pet Pal + Soft Shadow
         val mascotBounce = sin((1f - petBounceAmplitude) * Math.PI.toFloat()) * petBounceAmplitude
         val bounce01 = mascotBounce.coerceIn(0f, 1f)
-        val mascotParts = if (useUltraHd) {
-            GlCozyModels.buildMascotHdParts(
-                config = scene.mascot,
-                mood = scene.mascotMood,
-                petBounce01 = bounce01,
-                timeSec = animTimeSec,
-                finish = scene.materialFinish,
-                aiProp = scene.aiProp
-            )
-        } else {
-            GlCozyModels.buildMascotParts(
-                config = scene.mascot,
-                mood = scene.mascotMood,
-                petBounce01 = bounce01,
-                timeSec = animTimeSec,
-                includePedestalShadow = true
-            )
-        }
+        val mascotParts = GlCozyModels.buildMascotHdParts(
+            config = scene.mascot,
+            mood = scene.mascotMood,
+            petBounce01 = bounce01,
+            timeSec = animTimeSec,
+            finish = scene.materialFinish,
+            aiProp = if (scene.roomOnlyMascotFocus) scene.aiProp else null,
+            ultraDetailed = useHighDetail
+        )
         drawParts(
             parts = mascotParts,
-            meshMap = activeMeshes,
+            meshMap = hdMeshes,
             parentX = 0f,
             parentY = 0f,
             parentZ = if (scene.roomOnlyMascotFocus) 0f else 0.12f,
             highlight = 0f
         )
+    }
+
+    fun onReleaseResources() {
+        deleteAiTexture()
+        loadedTexturePath = ""
+        cachedWallpaperId = null
+        cachedShellParts = emptyList()
+        lastPlacedItemsRef = null
+        cachedSortedItems = emptyList()
     }
 
     private fun deleteAiTexture() {
@@ -308,15 +296,13 @@ private class GlCozySceneRenderer : GLSurfaceView.Renderer {
         val file = File(path)
         if (!file.exists()) return 0
         var bmp: Bitmap? = null
-        var scaled: Bitmap? = null
         return try {
-            val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
-            bmp = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return 0
-            scaled = if (bmp.width > 256 || bmp.height > 256) {
-                Bitmap.createScaledBitmap(bmp, 256, 256, true)
-            } else {
-                bmp
-            }
+            val maxDim = PerformanceRuntime.currentProfile.maxMascotTextureDimPx
+            bmp = BitmapMemoryHelper.decodeSampledBitmapFromFile(
+                filePath = file.absolutePath,
+                maxDimPx = maxDim,
+                preferRgb565 = false
+            ) ?: return 0
             val ids = IntArray(1)
             GLES20.glGenTextures(1, ids, 0)
             val texId = ids[0]
@@ -326,14 +312,11 @@ private class GlCozySceneRenderer : GLSurfaceView.Renderer {
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_REPEAT)
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_REPEAT)
-            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, scaled, 0)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
             texId
         } catch (_: Exception) {
             0
         } finally {
-            if (scaled != null && scaled !== bmp && !scaled.isRecycled) {
-                runCatching { scaled.recycle() }
-            }
             if (bmp != null && !bmp.isRecycled) {
                 runCatching { bmp.recycle() }
             }
@@ -384,6 +367,365 @@ private class GlCozySceneRenderer : GLSurfaceView.Renderer {
     }
 }
 
+private class GlCozyTextureView(
+    context: Context,
+    private val renderer: GlCozySceneRenderer
+) : TextureView(context), TextureView.SurfaceTextureListener {
+
+    private var renderThread: GlTextureRenderThread? = null
+    private var isShutdown = false
+    private var pendingPaused = false
+
+    init {
+        isOpaque = true
+        surfaceTextureListener = this
+        ensureThreadStarted()
+    }
+
+    private fun ensureThreadStarted(): GlTextureRenderThread {
+        val current = renderThread
+        if (current != null && !current.hasExited()) {
+            return current
+        }
+        return GlTextureRenderThread(renderer).apply {
+            setPaused(pendingPaused)
+            start()
+            renderThread = this
+        }
+    }
+
+    fun setPaused(paused: Boolean) {
+        pendingPaused = paused
+        renderThread?.setPaused(paused)
+    }
+
+    fun shutdown() {
+        isShutdown = true
+        pendingPaused = true
+        renderThread?.requestExitAndWait()
+        renderThread = null
+    }
+
+    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+        if (isShutdown) return
+        ensureThreadStarted().onSurfaceAvailable(surface, width, height)
+    }
+
+    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+        if (isShutdown) return
+        renderThread?.onSurfaceSizeChanged(surface, width, height)
+    }
+
+    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+        renderThread?.onSurfaceDestroyed(surface)
+        return true
+    }
+
+    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+
+    override fun onDetachedFromWindow() {
+        setPaused(true)
+        super.onDetachedFromWindow()
+    }
+}
+
+private class GlTextureRenderThread(
+    private val renderer: GlCozySceneRenderer
+) : Thread("LifeBuddyGlThread") {
+
+    private val lock = Object()
+    private var surfaceTexture: SurfaceTexture? = null
+    private var width = 1
+    private var height = 1
+    private var sizeChanged = false
+    private var paused = false
+    private var shouldExit = false
+    private var exited = false
+
+    private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
+    private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
+    private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var eglConfig: EGLConfig? = null
+    private var hasEglContext = false
+    private var hasEglSurface = false
+    private var surfaceCreatedNotified = false
+
+    fun hasExited(): Boolean = synchronized(lock) { exited }
+
+    fun setPaused(isPaused: Boolean) {
+        synchronized(lock) {
+            if (paused != isPaused) {
+                paused = isPaused
+                lock.notifyAll()
+            }
+        }
+    }
+
+    fun onSurfaceAvailable(surface: SurfaceTexture, w: Int, h: Int) {
+        synchronized(lock) {
+            surfaceTexture = surface
+            width = w.coerceAtLeast(1)
+            height = h.coerceAtLeast(1)
+            sizeChanged = true
+            lock.notifyAll()
+        }
+    }
+
+    fun onSurfaceSizeChanged(surface: SurfaceTexture, w: Int, h: Int) {
+        synchronized(lock) {
+            if (surfaceTexture === surface || surfaceTexture == null) {
+                surfaceTexture = surface
+                width = w.coerceAtLeast(1)
+                height = h.coerceAtLeast(1)
+                sizeChanged = true
+                lock.notifyAll()
+            }
+        }
+    }
+
+    fun onSurfaceDestroyed(surface: SurfaceTexture) {
+        synchronized(lock) {
+            if (surfaceTexture === surface || surfaceTexture == null) {
+                surfaceTexture = null
+            }
+            lock.notifyAll()
+            val deadlineMs = System.currentTimeMillis() + 500L
+            while (hasEglSurface && !exited && System.currentTimeMillis() < deadlineMs) {
+                val remaining = deadlineMs - System.currentTimeMillis()
+                if (remaining > 0L) {
+                    try {
+                        lock.wait(remaining)
+                    } catch (_: InterruptedException) {
+                        currentThread().interrupt()
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    fun requestExitAndWait() {
+        synchronized(lock) {
+            shouldExit = true
+            paused = true
+            surfaceTexture = null
+            lock.notifyAll()
+        }
+        try {
+            join(800L)
+        } catch (_: InterruptedException) {
+            currentThread().interrupt()
+        }
+    }
+
+    override fun run() {
+        try {
+            while (true) {
+                var activeSurface: SurfaceTexture?
+                var drawWidth: Int
+                var drawHeight: Int
+                var notifyCreated = false
+                var notifySizeChanged = false
+
+                synchronized(lock) {
+                    while (true) {
+                        if (shouldExit) {
+                            destroyEglContextLocked()
+                            exited = true
+                            lock.notifyAll()
+                            return
+                        }
+
+                        val st = surfaceTexture
+                        if (hasEglSurface && (paused || st == null)) {
+                            destroyEglSurfaceLocked()
+                            lock.notifyAll()
+                        }
+
+                        if (!paused && st != null && width > 0 && height > 0) {
+                            if (!hasEglContext && !initEglContextLocked()) {
+                                lock.wait(32L)
+                                continue
+                            }
+                            if (!hasEglSurface && !createEglSurfaceLocked(st)) {
+                                lock.wait(32L)
+                                continue
+                            }
+                            if (!surfaceCreatedNotified) {
+                                surfaceCreatedNotified = true
+                                notifyCreated = true
+                                sizeChanged = true
+                            }
+                            activeSurface = st
+                            drawWidth = width
+                            drawHeight = height
+                            notifySizeChanged = sizeChanged
+                            sizeChanged = false
+                            break
+                        }
+
+                        lock.wait()
+                    }
+                }
+
+                val frameStartNs = System.nanoTime()
+                if (notifyCreated) {
+                    renderer.onSurfaceCreated()
+                }
+                if (notifySizeChanged) {
+                    renderer.onSurfaceChanged(drawWidth, drawHeight)
+                }
+
+                // Guard against surface disappearing before draw/swap
+                val stillValid = synchronized(lock) {
+                    !shouldExit && !paused && surfaceTexture === activeSurface && hasEglSurface
+                }
+                if (!stillValid) continue
+
+                renderer.onDrawFrame()
+                val swapped = EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+                if (!swapped) {
+                    val err = EGL14.eglGetError()
+                    synchronized(lock) {
+                        if (err == EGL14.EGL_CONTEXT_LOST) {
+                            destroyEglContextLocked()
+                        } else {
+                            destroyEglSurfaceLocked()
+                        }
+                        lock.notifyAll()
+                    }
+                    continue
+                }
+
+                val targetFrameMs = PerformanceRuntime.currentProfile.glTargetFrameMs
+                val elapsedMs = (System.nanoTime() - frameStartNs) / 1_000_000L
+                val sleepMs = targetFrameMs - elapsedMs
+                if (sleepMs > 1L) {
+                    synchronized(lock) {
+                        if (!shouldExit && !paused && surfaceTexture === activeSurface) {
+                            lock.wait(sleepMs)
+                        }
+                    }
+                }
+            }
+        } catch (_: InterruptedException) {
+            currentThread().interrupt()
+        } finally {
+            synchronized(lock) {
+                destroyEglContextLocked()
+                exited = true
+                lock.notifyAll()
+            }
+        }
+    }
+
+    private fun initEglContextLocked(): Boolean {
+        val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        if (display == EGL14.EGL_NO_DISPLAY) return false
+        val version = IntArray(2)
+        if (!EGL14.eglInitialize(display, version, 0, version, 1)) return false
+        val config = chooseEglConfig(display) ?: run {
+            EGL14.eglTerminate(display)
+            return false
+        }
+        val ctxAttribs = intArrayOf(
+            EGL14.EGL_CONTEXT_CLIENT_VERSION, 2,
+            EGL14.EGL_NONE
+        )
+        val context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, ctxAttribs, 0)
+        if (context == EGL14.EGL_NO_CONTEXT) {
+            EGL14.eglTerminate(display)
+            return false
+        }
+        eglDisplay = display
+        eglConfig = config
+        eglContext = context
+        hasEglContext = true
+        surfaceCreatedNotified = false
+        return true
+    }
+
+    private fun createEglSurfaceLocked(st: SurfaceTexture): Boolean {
+        val config = eglConfig ?: return false
+        val surfaceAttribs = intArrayOf(EGL14.EGL_NONE)
+        val surface = EGL14.eglCreateWindowSurface(eglDisplay, config, st, surfaceAttribs, 0)
+        if (surface == EGL14.EGL_NO_SURFACE) return false
+        if (!EGL14.eglMakeCurrent(eglDisplay, surface, surface, eglContext)) {
+            EGL14.eglDestroySurface(eglDisplay, surface)
+            return false
+        }
+        EGL14.eglSwapInterval(eglDisplay, 1)
+        eglSurface = surface
+        hasEglSurface = true
+        return true
+    }
+
+    private fun destroyEglSurfaceLocked() {
+        if (eglDisplay != EGL14.EGL_NO_DISPLAY && eglSurface != EGL14.EGL_NO_SURFACE) {
+            EGL14.eglMakeCurrent(
+                eglDisplay,
+                EGL14.EGL_NO_SURFACE,
+                EGL14.EGL_NO_SURFACE,
+                EGL14.EGL_NO_CONTEXT
+            )
+            EGL14.eglDestroySurface(eglDisplay, eglSurface)
+        }
+        eglSurface = EGL14.EGL_NO_SURFACE
+        hasEglSurface = false
+    }
+
+    private fun destroyEglContextLocked() {
+        if (hasEglContext && hasEglSurface) {
+            runCatching { renderer.onReleaseResources() }
+        }
+        destroyEglSurfaceLocked()
+        if (eglDisplay != EGL14.EGL_NO_DISPLAY && eglContext != EGL14.EGL_NO_CONTEXT) {
+            EGL14.eglDestroyContext(eglDisplay, eglContext)
+        }
+        if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
+            EGL14.eglTerminate(eglDisplay)
+        }
+        eglContext = EGL14.EGL_NO_CONTEXT
+        eglConfig = null
+        eglDisplay = EGL14.EGL_NO_DISPLAY
+        hasEglContext = false
+        surfaceCreatedNotified = false
+    }
+
+    private fun chooseEglConfig(display: EGLDisplay): EGLConfig? {
+        val configs = arrayOfNulls<EGLConfig>(1)
+        val numConfigs = IntArray(1)
+        val rgbaAttribs = intArrayOf(
+            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+            EGL14.EGL_RED_SIZE, 8,
+            EGL14.EGL_GREEN_SIZE, 8,
+            EGL14.EGL_BLUE_SIZE, 8,
+            EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_DEPTH_SIZE, 16,
+            EGL14.EGL_NONE
+        )
+        if (EGL14.eglChooseConfig(display, rgbaAttribs, 0, configs, 0, 1, numConfigs, 0) &&
+            numConfigs[0] > 0 && configs[0] != null
+        ) {
+            return configs[0]
+        }
+        val rgbFallbackAttribs = intArrayOf(
+            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+            EGL14.EGL_RED_SIZE, 8,
+            EGL14.EGL_GREEN_SIZE, 8,
+            EGL14.EGL_BLUE_SIZE, 8,
+            EGL14.EGL_DEPTH_SIZE, 16,
+            EGL14.EGL_NONE
+        )
+        if (EGL14.eglChooseConfig(display, rgbFallbackAttribs, 0, configs, 0, 1, numConfigs, 0) &&
+            numConfigs[0] > 0 && configs[0] != null
+        ) {
+            return configs[0]
+        }
+        return null
+    }
+}
+
 @Composable
 fun GlCozyRoomStage(
     mascot: MascotConfig,
@@ -399,8 +741,8 @@ fun GlCozyRoomStage(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val renderer = remember { GlCozySceneRenderer() }
-    val glSurfaceView = remember {
-        createTransparentGlSurfaceView(context, renderer)
+    val glTextureView = remember {
+        GlCozyTextureView(context, renderer)
     }
 
     var viewportSize by remember { mutableStateOf(IntSize(1, 1)) }
@@ -424,18 +766,19 @@ fun GlCozyRoomStage(
         )
     }
 
-    DisposableEffect(lifecycleOwner, glSurfaceView) {
+    DisposableEffect(lifecycleOwner, glTextureView) {
+        glTextureView.setPaused(!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> glSurfaceView.onResume()
-                Lifecycle.Event.ON_PAUSE -> glSurfaceView.onPause()
+                Lifecycle.Event.ON_RESUME -> glTextureView.setPaused(false)
+                Lifecycle.Event.ON_PAUSE -> glTextureView.setPaused(true)
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            glSurfaceView.onPause()
+            glTextureView.setPaused(true)
         }
     }
 
@@ -502,7 +845,8 @@ fun GlCozyRoomStage(
             .testTag("gl_cozy_room_stage")
     ) {
         AndroidView(
-            factory = { glSurfaceView },
+            factory = { glTextureView },
+            onRelease = { view -> view.shutdown() },
             modifier = Modifier.fillMaxSize()
         )
 
@@ -515,12 +859,12 @@ fun GlCozyRoomStage(
         ) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
             ) {
                 Text(
-                    text = "🧊 Drag to orbit • Tap ${mascot.name} or move furniture",
+                    text = "Drag to orbit • Tap ${mascot.name} or move furniture",
                     style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 )
             }
             FilledTonalIconButton(
@@ -529,7 +873,7 @@ fun GlCozyRoomStage(
                     .size(48.dp)
                     .testTag("gl_room_reset_camera_btn")
             ) {
-                Icon(Icons.Rounded.MyLocation, contentDescription = "Reset 3D room camera")
+                Icon(LucideIcons.RotateCcw, contentDescription = "Reset 3D room camera")
             }
         }
     }
@@ -539,7 +883,7 @@ fun GlCozyRoomStage(
 fun GlMascotStage(
     mascot: MascotConfig,
     mascotMood: MascotMood,
-    qualityTier: Mascot3dQualityTier = Mascot3dQualityTier.LOW_POLY_OFFLINE,
+    qualityTier: Mascot3dQualityTier = Mascot3dQualityTier.ULTRA_HD_CLOUD,
     materialFinish: Mascot3dMaterialFinish = Mascot3dMaterialFinish.PLUSH_FUR,
     aiProp: AiGenerated3dProp? = null,
     onPetMascot: (Boolean) -> Unit,
@@ -550,8 +894,8 @@ fun GlMascotStage(
     val renderer = remember {
         GlCozySceneRenderer().apply { resetCamera(mascotOnly = true) }
     }
-    val glSurfaceView = remember {
-        createTransparentGlSurfaceView(context, renderer)
+    val glTextureView = remember {
+        GlCozyTextureView(context, renderer)
     }
     val latestOnPet by rememberUpdatedState(onPetMascot)
 
@@ -568,18 +912,19 @@ fun GlMascotStage(
         )
     }
 
-    DisposableEffect(lifecycleOwner, glSurfaceView) {
+    DisposableEffect(lifecycleOwner, glTextureView) {
+        glTextureView.setPaused(!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> glSurfaceView.onResume()
-                Lifecycle.Event.ON_PAUSE -> glSurfaceView.onPause()
+                Lifecycle.Event.ON_RESUME -> glTextureView.setPaused(false)
+                Lifecycle.Event.ON_PAUSE -> glTextureView.setPaused(true)
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            glSurfaceView.onPause()
+            glTextureView.setPaused(true)
         }
     }
 
@@ -602,32 +947,10 @@ fun GlMascotStage(
             .testTag("gl_mascot_3d_stage")
     ) {
         AndroidView(
-            factory = { glSurfaceView },
+            factory = { glTextureView },
+            onRelease = { view -> view.shutdown() },
             modifier = Modifier.fillMaxSize()
         )
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = if (qualityTier == Mascot3dQualityTier.ULTRA_HD_CLOUD) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f)
-            } else {
-                MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
-            },
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(8.dp)
-                .testTag("gl_mascot_quality_pill")
-        ) {
-            Text(
-                text = "${qualityTier.badgeEmoji} ${qualityTier.badgeLabel}",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (qualityTier == Mascot3dQualityTier.ULTRA_HD_CLOUD) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-            )
-        }
         FilledTonalIconButton(
             onClick = {
                 renderer.resetCamera(mascotOnly = true)
@@ -640,20 +963,8 @@ fun GlMascotStage(
                 .size(48.dp)
                 .testTag("gl_mascot_reset_btn")
         ) {
-            Icon(Icons.Rounded.MyLocation, contentDescription = "Center 3D mascot")
+            Icon(LucideIcons.RotateCcw, contentDescription = "Center 3D mascot")
         }
-    }
-}
-
-private fun createTransparentGlSurfaceView(
-    context: Context,
-    renderer: GlCozySceneRenderer
-): GLSurfaceView {
-    return GLSurfaceView(context).apply {
-        setEGLContextClientVersion(2)
-        setEGLConfigChooser(8, 8, 8, 8, 16, 0)
-        setRenderer(renderer)
-        renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
     }
 }
 

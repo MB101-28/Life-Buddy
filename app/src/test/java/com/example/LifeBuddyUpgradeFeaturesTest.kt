@@ -8,9 +8,23 @@ import com.example.ai.DuplicateMatchType
 import com.example.ai.WaterVideoFingerprintEngine
 import com.example.data.ConnectivityStatus
 import com.example.data.ConnectivityTier
+import com.example.data.FamilyDataCodecs
+import com.example.gl3d.GlCozyModels
+import com.example.gl3d.GlPrimitive
+import com.example.model.BuddyVoicePersona
+import com.example.model.CustomVoiceClip
+import com.example.model.CustomVoiceSlot
+import com.example.model.DailyHabitLog
+import com.example.model.DailyScreenTimeState
 import com.example.model.Mascot3dMaterialFinish
-import com.example.viewmodel.BuddyAiViewModel
-import com.example.model.Mascot3dMaterialFinish
+import com.example.model.MascotConfig
+import com.example.model.MascotMood
+import com.example.model.MascotSpecies
+import com.example.model.STRICT_DAILY_HEALTH_THRESHOLD
+import com.example.model.StreakState
+import com.example.model.VoicePreferencesState
+import com.example.model.evaluateDailyHealthAssessment
+import com.example.model.evaluateStrictDailyStreakRollover
 import com.example.viewmodel.BuddyAiViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,27 +41,23 @@ import java.io.File
 class LifeBuddyUpgradeFeaturesTest {
 
     @Test
-    fun `connectivity tier gates heavy cloud ai to wifi unless guardian allows mobile data`() {
+    fun `connectivity tier enables cloud ai whenever online without wifi gating chrome`() {
         val offline = ConnectivityStatus(tier = ConnectivityTier.OFFLINE, allowMobileDataForAi = true)
         assertFalse(offline.isOnline)
         assertFalse(offline.isWifiConnected)
         assertFalse(offline.isCloudAiAllowed)
         assertEquals("Offline Mode", offline.pillLabel)
 
-        val cellularBlocked = ConnectivityStatus(tier = ConnectivityTier.CELLULAR_DATA, allowMobileDataForAi = false)
-        assertTrue(cellularBlocked.isOnline)
-        assertFalse(cellularBlocked.isWifiConnected)
-        assertFalse(cellularBlocked.isCloudAiAllowed)
-        assertEquals("Wi-Fi Needed for AI", cellularBlocked.pillLabel)
+        val cellular = ConnectivityStatus(tier = ConnectivityTier.CELLULAR_DATA, allowMobileDataForAi = false)
+        assertTrue(cellular.isOnline)
+        assertFalse(cellular.isWifiConnected)
+        assertTrue(cellular.isCloudAiAllowed)
+        assertEquals("Online", cellular.pillLabel)
 
-        val cellularAllowed = ConnectivityStatus(tier = ConnectivityTier.CELLULAR_DATA, allowMobileDataForAi = true)
-        assertTrue(cellularAllowed.isCloudAiAllowed)
-        assertEquals("Data AI On", cellularAllowed.pillLabel)
-
-        val wifiReady = ConnectivityStatus(tier = ConnectivityTier.WIFI_CONNECTED, allowMobileDataForAi = false)
-        assertTrue(wifiReady.isWifiConnected)
-        assertTrue(wifiReady.isCloudAiAllowed)
-        assertEquals("Wi-Fi Ready", wifiReady.pillLabel)
+        val wifi = ConnectivityStatus(tier = ConnectivityTier.WIFI_CONNECTED, allowMobileDataForAi = false)
+        assertTrue(wifi.isWifiConnected)
+        assertTrue(wifi.isCloudAiAllowed)
+        assertEquals("Online", wifi.pillLabel)
     }
 
     @Test
@@ -182,5 +192,124 @@ class LifeBuddyUpgradeFeaturesTest {
         )
         assertEquals("Mystery Toy", fallback.title)
         assertTrue(fallback.parts.size >= 2)
+    }
+
+    @Test
+    fun `daily health score and strict streak rollover enforce 55-point accountability and freeze shield fallback`() {
+        val today = "2026-12-03"
+        val yesterday = "2026-12-02"
+
+        val lowScore = evaluateDailyHealthAssessment(
+            todayLog = DailyHabitLog(dateKey = today, waterCompletedCount = 1L, movementCount = 0L),
+            waterTarget = 4,
+            routinesDone = 0,
+            routinesTotal = 3,
+            screenState = DailyScreenTimeState(dateKey = today, usedMinutes = 25, dailyLimitMinutes = 90),
+            mascotName = "Sprout"
+        )
+        assertTrue(lowScore.totalScore < STRICT_DAILY_HEALTH_THRESHOLD)
+        assertFalse(lowScore.isStreakSafeToday)
+        assertTrue(lowScore.pointsNeededForStreak > 0)
+        assertEquals(4, lowScore.pillars.size)
+
+        val thrivingScore = evaluateDailyHealthAssessment(
+            todayLog = DailyHabitLog(
+                dateKey = today,
+                waterCompletedCount = 4L,
+                movementCount = 2L,
+                morningRoutineDone = true,
+                bedtimeRoutineDone = true,
+                sleepChecklistIds = listOf("brush", "book")
+            ),
+            waterTarget = 4,
+            routinesDone = 3,
+            routinesTotal = 3,
+            screenState = DailyScreenTimeState(dateKey = today, usedMinutes = 30, dailyLimitMinutes = 90),
+            mascotName = "Sprout"
+        )
+        assertEquals(100, thrivingScore.totalScore)
+        assertTrue(thrivingScore.isStreakSafeToday)
+        assertEquals(0, thrivingScore.pointsNeededForStreak)
+
+        // Yesterday under threshold consumes 1 shield if available
+        val activeStreakWithShield = StreakState(currentStreakDays = 6, freezeShieldCount = 2)
+        val shielded = evaluateStrictDailyStreakRollover(
+            state = activeStreakWithShield,
+            logs = listOf(DailyHabitLog(dateKey = yesterday, waterCompletedCount = 0L)),
+            todayKey = today,
+            yesterdayKey = yesterday,
+            yesterdayHealthScore = 20
+        )
+        assertEquals(6, shielded.currentStreakDays)
+        assertEquals(1, shielded.freezeShieldCount)
+        assertEquals(yesterday, shielded.autoProtectedDateKey)
+
+        // Yesterday under threshold with 0 shields resets strict streak to 0
+        val unshieldedReset = evaluateStrictDailyStreakRollover(
+            state = StreakState(currentStreakDays = 4, freezeShieldCount = 0),
+            logs = emptyList(),
+            todayKey = today,
+            yesterdayKey = yesterday,
+            yesterdayHealthScore = 30
+        )
+        assertEquals(0, unshieldedReset.currentStreakDays)
+
+        // Yesterday meeting >= 55 threshold preserves streak without spending shield
+        val safeStreak = evaluateStrictDailyStreakRollover(
+            state = StreakState(currentStreakDays = 9, freezeShieldCount = 1),
+            logs = listOf(DailyHabitLog(dateKey = yesterday, waterCompletedCount = 3L, movementCount = 2L)),
+            todayKey = today,
+            yesterdayKey = yesterday,
+            yesterdayHealthScore = 72
+        )
+        assertEquals(9, safeStreak.currentStreakDays)
+        assertEquals(1, safeStreak.freezeShieldCount)
+    }
+
+    @Test
+    fun `voice persona and custom recording slots encode and decode reliably`() {
+        assertEquals(BuddyVoicePersona.CALM_MOONLIGHT, BuddyVoicePersona.fromId("calm_moonlight"))
+        assertEquals(BuddyVoicePersona.SUNNY_STORYTELLER, BuddyVoicePersona.fromId("unknown_voice"))
+        assertEquals(CustomVoiceSlot.STORY_INTRO, CustomVoiceSlot.fromId("story_intro"))
+        assertTrue(CustomVoiceSlot.WATER_REMINDER.fileNameForKid("kid 1").endsWith(".m4a"))
+
+        val original = VoicePreferencesState(
+            selectedPersona = BuddyVoicePersona.WISE_OAK,
+            preferCustomRecordings = true,
+            customClips = mapOf(
+                CustomVoiceSlot.WATER_REMINDER to CustomVoiceClip(
+                    slot = CustomVoiceSlot.WATER_REMINDER,
+                    filePath = "/tmp/water.m4a",
+                    recordedAtMillis = 444555L
+                ),
+                CustomVoiceSlot.STORY_INTRO to CustomVoiceClip(
+                    slot = CustomVoiceSlot.STORY_INTRO,
+                    filePath = "/tmp/story.m4a",
+                    recordedAtMillis = 444999L
+                )
+            )
+        )
+        val json = FamilyDataCodecs.encodeVoicePrefsJson(original)
+        val decoded = FamilyDataCodecs.decodeVoicePrefsJson(json)
+        assertNotNull(decoded)
+        assertEquals(BuddyVoicePersona.WISE_OAK, decoded!!.selectedPersona)
+        assertTrue(decoded.preferCustomRecordings)
+        assertEquals(2, decoded.customClips.size)
+        assertEquals("/tmp/water.m4a", decoded.clipFor(CustomVoiceSlot.WATER_REMINDER)?.filePath)
+    }
+
+    @Test
+    fun `upgraded gl 3d models build articulated low poly hd and furniture parts for every mascot`() {
+        MascotSpecies.entries.forEach { species ->
+            val cfg = MascotConfig(species = species, name = "Buddy")
+            val lowParts = GlCozyModels.buildMascotParts(cfg, MascotMood.THRIVING, petBounce01 = 0.4f, timeSec = 1.2f)
+            val hdParts = GlCozyModels.buildMascotHdParts(cfg, MascotMood.THRIVING, petBounce01 = 0.4f, timeSec = 1.2f)
+            assertTrue("Expected capsule limbs for $species", lowParts.any { it.primitive == GlPrimitive.CAPSULE })
+            assertTrue("Expected ultra-HD geometry for $species", hdParts.size > lowParts.size)
+        }
+        val roomShell = GlCozyModels.buildRoomShellParts("MINT_BREEZE")
+        assertTrue(roomShell.size >= 15)
+        assertTrue(GlCozyModels.buildFurnitureParts("starter_cozy_rug", flipped = false, timeSec = 1f).size >= 6)
+        assertTrue(GlCozyModels.buildFurnitureParts("cloud_music_gramophone", flipped = true, timeSec = 1f).size >= 6)
     }
 }
