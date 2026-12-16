@@ -30,14 +30,23 @@ class MaintenanceWorker(
             if (passcodeState.pendingEmailDelivery && passcodeState.pendingEmailCode.length == 6 &&
                 com.example.data.NetworkMonitor(applicationContext).isOnlineNow()
             ) {
+                val kidId = runCatching { store.getActiveKidId() }.getOrDefault(com.example.model.DEFAULT_KID_ID)
+                val childName = runCatching {
+                    store.getFamilyRegistry().kids.firstOrNull { it.id == kidId }?.name
+                }.getOrNull().orEmpty().ifBlank { "Buddy" }
+                val emailSnapshot = com.example.guard.AppGuardManager.buildEmailSnapshot(
+                    context = applicationContext,
+                    store = store
+                )
                 val res = com.example.email.GuardianEmailSender.sendRotatingPasscodeEmail(
                     context = applicationContext,
                     recipientEmail = passcodeState.resolvedRecipientEmail,
-                    childName = "Buddy",
+                    childName = childName,
                     passcode = passcodeState.pendingEmailCode,
                     reason = passcodeState.lastRotationReason.label,
                     lockTitle = passcodeState.lockScope.label,
-                    rotationSequence = passcodeState.rotationSequence
+                    rotationSequence = passcodeState.rotationSequence,
+                    snapshot = emailSnapshot
                 )
                 if (res is com.example.email.EmailSendResult.Sent) {
                     store.saveRotatingPasscodeState(

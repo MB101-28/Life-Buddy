@@ -1,7 +1,14 @@
 package com.example.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -40,6 +47,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -74,8 +82,14 @@ import com.example.model.PlacedRoomItem
 import com.example.model.RoomFurnitureCategory
 import com.example.model.RoomFurnitureItem
 import com.example.model.RoomViewMode
+import com.example.ui.motion.LocalMotionPolicy
+import com.example.ui.motion.MotionSprings
+import com.example.ui.motion.rememberHapticChoreographer
 import com.example.ui.theme.LocalWellnessPalette
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private enum class RoomWallpaperPreset(
     val id: String,
@@ -347,6 +361,19 @@ fun CozyRoomDecoratorSection(
                             val tileSizeDp = 64.dp
                             val tileSizePx = with(density) { tileSizeDp.toPx() }
 
+                            val motionPolicy = LocalMotionPolicy.current
+                            val motePhase = if (motionPolicy.enableInfiniteAmbient) {
+                                val inf = rememberInfiniteTransition(label = "roomMotes")
+                                inf.animateFloat(
+                                    initialValue = 0f,
+                                    targetValue = (2f * PI).toFloat(),
+                                    animationSpec = infiniteRepeatable(tween(5200, easing = LinearEasing), RepeatMode.Restart),
+                                    label = "moteAngle"
+                                ).value
+                            } else {
+                                0f
+                            }
+
                             Box(modifier = Modifier.fillMaxSize()) {
                                 Canvas(modifier = Modifier.fillMaxSize()) {
                                     val wallHeight = size.height * 0.62f
@@ -377,6 +404,19 @@ fun CozyRoomDecoratorSection(
                                             end = Offset(size.width, y),
                                             strokeWidth = 1.5.dp.toPx()
                                         )
+                                    }
+                                    if (!motionPolicy.isReduced) {
+                                        val moteCount = if (motionPolicy.isFullAaa) 10 else 4
+                                        for (m in 0 until moteCount) {
+                                            val mx = size.width * (0.12f + ((m * 0.19f) % 0.78f)) + cos(motePhase + m) * 10.dp.toPx()
+                                            val my = size.height * (0.14f + ((m * 0.23f) % 0.68f)) + sin(motePhase * 1.2f + m) * 8.dp.toPx()
+                                            val alpha = 0.28f + 0.42f * ((sin(motePhase + m * 1.7f) + 1f) * 0.5f)
+                                            drawCircle(
+                                                color = Color(0xFFFFF3B0).copy(alpha = alpha),
+                                                radius = (3.5f + (m % 3) * 1.5f).dp.toPx(),
+                                                center = Offset(mx, my)
+                                            )
+                                        }
                                     }
                                 }
 
@@ -618,6 +658,24 @@ private fun DraggableRoomFurnitureTile(
     onSelect: () -> Unit,
     onMoveFinished: (xFraction: Float, yFraction: Float) -> Unit
 ) {
+    val motionPolicy = LocalMotionPolicy.current
+    val haptics = rememberHapticChoreographer()
+    val entryScale = remember(placed.instanceId) {
+        Animatable(if (motionPolicy.isReduced) 1f else 0.55f)
+    }
+    LaunchedEffect(placed.instanceId, motionPolicy.isReduced) {
+        if (!motionPolicy.isReduced) {
+            entryScale.animateTo(1f, MotionSprings.PlayfulPop)
+        } else {
+            entryScale.snapTo(1f)
+        }
+    }
+    val flipScaleX by animateFloatAsState(
+        targetValue = if (placed.flipped) -1f else 1f,
+        animationSpec = if (motionPolicy.isReduced) MotionSprings.ReducedFade else MotionSprings.PlayfulPop,
+        label = "furnitureFlip_${placed.instanceId}"
+    )
+
     var dragOffsetX by remember(placed.instanceId, placed.xFraction) {
         mutableFloatStateOf(placed.xFraction * stageWidthPx - tileSizePx / 2f)
     }
@@ -629,6 +687,7 @@ private fun DraggableRoomFurnitureTile(
     val maxY = (stageHeightPx - tileSizePx).coerceAtLeast(1f)
     val currentYFrac = ((dragOffsetY + tileSizePx / 2f) / stageHeightPx).coerceIn(0f, 1f)
     val depthScale = if (is3DMode) (0.86f + currentYFrac * 0.26f).coerceIn(0.86f, 1.14f) else 1f
+    val totalScale = depthScale * entryScale.value * (if (isSelected && !motionPolicy.isReduced) 1.07f else 1f)
 
     Box(
         contentAlignment = Alignment.Center,
@@ -641,9 +700,9 @@ private fun DraggableRoomFurnitureTile(
             }
             .size(64.dp)
             .graphicsLayer {
-                scaleX = depthScale
-                scaleY = depthScale
-                shadowElevation = if (is3DMode) 12f else 2f
+                scaleX = totalScale
+                scaleY = totalScale
+                shadowElevation = if (is3DMode || isSelected) 12f else 2f
                 shape = RoundedCornerShape(18.dp)
             }
             .clip(RoundedCornerShape(18.dp))
@@ -657,17 +716,24 @@ private fun DraggableRoomFurnitureTile(
                 shape = RoundedCornerShape(18.dp)
             )
             .pointerInput(placed.instanceId, stageWidthPx, stageHeightPx) {
-                detectTapGestures { onSelect() }
+                detectTapGestures {
+                    haptics.tick()
+                    onSelect()
+                }
             }
             .pointerInput(placed.instanceId, stageWidthPx, stageHeightPx) {
                 detectDragGestures(
-                    onDragStart = { onSelect() },
+                    onDragStart = {
+                        haptics.tick()
+                        onSelect()
+                    },
                     onDrag = { change, dragAmount ->
                         change.consume()
                         dragOffsetX = (dragOffsetX + dragAmount.x).coerceIn(0f, maxX)
                         dragOffsetY = (dragOffsetY + dragAmount.y).coerceIn(0f, maxY)
                     },
                     onDragEnd = {
+                        haptics.confirm()
                         val centerXFrac = ((dragOffsetX + tileSizePx / 2f) / stageWidthPx).coerceIn(0.08f, 0.92f)
                         val centerYFrac = ((dragOffsetY + tileSizePx / 2f) / stageHeightPx).coerceIn(0.14f, 0.88f)
                         onMoveFinished(centerXFrac, centerYFrac)
@@ -693,7 +759,7 @@ private fun DraggableRoomFurnitureTile(
             text = itemMeta.emoji,
             style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.graphicsLayer {
-                scaleX = if (placed.flipped) -1f else 1f
+                scaleX = flipScaleX
             }
         )
     }

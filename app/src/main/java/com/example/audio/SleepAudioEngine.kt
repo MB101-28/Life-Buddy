@@ -465,15 +465,15 @@ class SleepAudioEngine(context: Context) {
                     }
                     ttsInitialized = true
                     _state.value = _state.value.copy(ttsReady = true)
+                    val pendingCheer = pendingCheerText
                     if (pendingStoryPlay) {
                         pendingStoryPlay = false
                         speakStoryParagraph(_state.value.currentParagraphIndex)
-                    } else if (!pendingCheerText.isNullOrBlank()) {
-                        val cheer = pendingCheerText!!
+                    } else if (!pendingCheer.isNullOrBlank()) {
                         val persona = pendingCheerPersona ?: voicePrefs.selectedPersona
                         pendingCheerText = null
                         pendingCheerPersona = null
-                        speakCheerInternal(cheer, persona)
+                        speakCheerInternal(pendingCheer, persona)
                     }
                 } else {
                     _state.value = _state.value.copy(

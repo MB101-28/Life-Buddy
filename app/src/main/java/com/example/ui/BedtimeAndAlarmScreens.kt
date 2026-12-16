@@ -379,7 +379,7 @@ fun AuroraNightSkyBackdrop(
             if (meteorCycle in meteor.windowStart..meteor.windowEnd) {
                 val localProgress = ((meteorCycle - meteor.windowStart) / (meteor.windowEnd - meteor.windowStart))
                     .coerceIn(0f, 1f)
-                val fade = sin((localProgress * PI).toDouble()).toFloat().coerceIn(0f, 1f)
+                val fade = sin(localProgress * PI).toFloat().coerceIn(0f, 1f)
                 val headX = size.width * (meteor.startX + meteor.deltaX * localProgress)
                 val headY = size.height * (meteor.startY + meteor.deltaY * localProgress)
                 val tailFraction = 0.28f
@@ -410,7 +410,7 @@ fun AuroraNightSkyBackdrop(
 
         // 6. Soft Floating Dream Clouds
         NIGHT_SKY_CLOUDS.forEach { cloud ->
-            val drift = sin(((cloudCycle * 2f * PI) + cloud.baseXFraction * 5f).toDouble()).toFloat() * 0.08f * cloud.speed
+            val drift = sin((cloudCycle * 2f * PI) + cloud.baseXFraction * 5f).toFloat() * 0.08f * cloud.speed
             val cx = size.width * ((cloud.baseXFraction + drift).coerceIn(-0.15f, 1.15f))
             val cy = size.height * cloud.yFraction
             val baseRadius = 26.dp.toPx() * cloud.scale

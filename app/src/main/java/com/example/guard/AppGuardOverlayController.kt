@@ -26,6 +26,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.example.R
 import com.example.background.AlarmScheduler
 import com.example.background.NotificationHelper
 import com.example.data.LocalPreferencesStore
@@ -42,6 +43,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
 
 object AppGuardOverlayController {
@@ -59,9 +61,22 @@ object AppGuardOverlayController {
         }
     }
 
-    private var attachedWindowManager: WindowManager? = null
-    private var attachedViaAccessibility: Boolean = false
-    private var overlayView: View? = null
+    private class OverlayUiBinding(
+        val root: View,
+        val windowManager: WindowManager,
+        val attachedViaAccessibility: Boolean,
+        val titleView: TextView,
+        val countdownView: TextView,
+        val subtitleView: TextView,
+        val emailHintView: TextView,
+        val statusView: TextView,
+        val passcodeInput: EditText,
+        val allowedAppsContainer: LinearLayout
+    ) {
+        var renderedAllowedPackages: Set<String> = emptySet()
+    }
+
+    private var activeBindingRef: WeakReference<OverlayUiBinding>? = null
     private var currentBlockedPackage: String = ""
     private val desiredVisible = AtomicBoolean(false)
 
@@ -69,22 +84,15 @@ object AppGuardOverlayController {
     var lastAttachError: String = ""
         private set
 
-    private var titleView: TextView? = null
-    private var countdownView: TextView? = null
-    private var subtitleView: TextView? = null
-    private var emailHintView: TextView? = null
-    private var statusView: TextView? = null
-    private var passcodeInput: EditText? = null
-    private var allowedAppsContainer: LinearLayout? = null
-    private var renderedAllowedPackages: Set<String> = emptySet()
     private var latestSnapshot: ActiveGuardSnapshot? = null
 
     private val countdownTickRunnable = object : Runnable {
         override fun run() {
-            if (!desiredVisible.get() || overlayView == null) return
+            val binding = activeBindingRef?.get()
+            if (!desiredVisible.get() || binding == null) return
             val snap = AppGuardManager.getCachedSnapshotFast(maxAgeMs = 60_000L) ?: latestSnapshot
             if (snap != null) {
-                updateDynamicText(snap, currentBlockedPackage)
+                updateDynamicText(binding, snap, currentBlockedPackage)
             }
             mainHandler.postDelayed(this, 1_000L)
         }
@@ -112,22 +120,27 @@ object AppGuardOverlayController {
             latestSnapshot = snapshot
 
             val activeA11y = AppGuardAccessibilityService.activeInstanceOrNull()
-            val shouldUpgradeToA11y = activeA11y != null && overlayView != null && !attachedViaAccessibility
+            val existingBinding = activeBindingRef?.get()
+            val shouldUpgradeToA11y = activeA11y != null &&
+                existingBinding != null &&
+                !existingBinding.attachedViaAccessibility
             if (shouldUpgradeToA11y) {
                 removeCurrentViewLocked(appContext)
             }
 
-            if (overlayView != null && overlayView?.isAttachedToWindow == true) {
-                bindContent(appContext, snapshot, blockedPackage)
+            val currentBinding = activeBindingRef?.get()
+            if (currentBinding != null && currentBinding.root.isAttachedToWindow) {
+                bindContent(appContext, currentBinding, snapshot, blockedPackage)
                 return@post
-            } else if (overlayView != null) {
+            } else if (currentBinding != null) {
                 removeCurrentViewLocked(appContext)
             }
 
-            val attached = attachOverlayLocked(appContext, activeA11y, snapshot)
-            if (attached) {
+            val newBinding = attachOverlayLocked(appContext, activeA11y, snapshot)
+            if (newBinding != null) {
+                activeBindingRef = WeakReference(newBinding)
                 lastAttachError = ""
-                bindContent(appContext, snapshot, blockedPackage)
+                bindContent(appContext, newBinding, snapshot, blockedPackage)
                 mainHandler.removeCallbacks(countdownTickRunnable)
                 mainHandler.postDelayed(countdownTickRunnable, 1_000L)
             }
@@ -163,24 +176,21 @@ object AppGuardOverlayController {
         appContext: Context,
         activeA11y: AppGuardAccessibilityService?,
         snapshot: ActiveGuardSnapshot
-    ): Boolean {
+    ): OverlayUiBinding? {
         if (activeA11y != null) {
             val a11yWm = activeA11y.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
             if (a11yWm != null) {
                 val params = buildLayoutParams(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
-                val root = buildOverlayLayout(activeA11y, snapshot)
+                val built = buildOverlayLayout(activeA11y, a11yWm, attachedViaA11y = true, initialSnapshot = snapshot)
                 val added = runCatching {
-                    a11yWm.addView(root, params)
-                    root.requestFocus()
-                    attachedWindowManager = a11yWm
-                    attachedViaAccessibility = true
-                    overlayView = root
-                    true
+                    a11yWm.addView(built.root, params)
+                    built.root.requestFocus()
+                    built
                 }.onFailure { err ->
                     lastAttachError = "A11y overlay failed: ${err.message}"
                     Log.w(TAG, "TYPE_ACCESSIBILITY_OVERLAY addView failed, trying fallback: ${err.message}")
-                }.getOrDefault(false)
-                if (added) return true
+                }.getOrNull()
+                if (added != null) return added
             }
         }
 
@@ -188,13 +198,13 @@ object AppGuardOverlayController {
             if (lastAttachError.isBlank()) {
                 lastAttachError = "Display Over Other Apps permission off"
             }
-            return false
+            return null
         }
 
         val overlayCtx = resolveOverlayWindowContext(appContext)
         val wm = overlayCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
             ?: appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-            ?: return false
+            ?: return null
 
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -204,18 +214,15 @@ object AppGuardOverlayController {
         }
 
         val params = buildLayoutParams(overlayType)
-        val root = buildOverlayLayout(overlayCtx, snapshot)
+        val built = buildOverlayLayout(overlayCtx, wm, attachedViaA11y = false, initialSnapshot = snapshot)
         return runCatching {
-            wm.addView(root, params)
-            root.requestFocus()
-            attachedWindowManager = wm
-            attachedViaAccessibility = false
-            overlayView = root
-            true
+            wm.addView(built.root, params)
+            built.root.requestFocus()
+            built
         }.onFailure { err ->
             lastAttachError = "App overlay failed: ${err.message}"
             Log.e(TAG, "TYPE_APPLICATION_OVERLAY addView failed: ${err.message}", err)
-        }.getOrDefault(false)
+        }.getOrNull()
     }
 
     private fun resolveOverlayWindowContext(appContext: Context): Context {
@@ -253,34 +260,22 @@ object AppGuardOverlayController {
 
     private fun removeCurrentViewLocked(appContext: Context) {
         mainHandler.removeCallbacks(countdownTickRunnable)
-        val wm = attachedWindowManager
-            ?: (appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
-        val view = overlayView
-        if (wm != null && view != null) {
+        val binding = activeBindingRef?.get()
+        if (binding != null) {
             runCatching {
-                if (view.isAttachedToWindow) {
-                    wm.removeView(view)
+                if (binding.root.isAttachedToWindow) {
+                    binding.windowManager.removeView(binding.root)
                 } else {
-                    wm.removeViewImmediate(view)
+                    binding.windowManager.removeViewImmediate(binding.root)
                 }
             }
         }
-        attachedWindowManager = null
-        attachedViaAccessibility = false
-        overlayView = null
-        titleView = null
-        countdownView = null
-        subtitleView = null
-        emailHintView = null
-        statusView = null
-        passcodeInput = null
-        allowedAppsContainer = null
-        renderedAllowedPackages = emptySet()
+        activeBindingRef = null
         currentBlockedPackage = ""
         latestSnapshot = null
     }
 
-    fun isShowing(): Boolean = overlayView != null && desiredVisible.get()
+    fun isShowing(): Boolean = activeBindingRef?.get()?.root?.isAttachedToWindow == true && desiredVisible.get()
 
     private fun dp(context: Context, value: Int): Int =
         TypedValue.applyDimension(
@@ -289,26 +284,28 @@ object AppGuardOverlayController {
             context.resources.displayMetrics
         ).toInt()
 
-    private fun updateDynamicText(snapshot: ActiveGuardSnapshot, blockedPackage: String) {
-        val maskedEmail = maskEmailAddress(snapshot.passcodeState.resolvedRecipientEmail)
-        val seq = snapshot.passcodeState.rotationSequence.coerceAtLeast(1)
-        titleView?.text = when {
+    private fun updateDynamicText(
+        binding: OverlayUiBinding,
+        snapshot: ActiveGuardSnapshot,
+        blockedPackage: String
+    ) {
+        binding.titleView.text = when {
             snapshot.isSleepLocked -> "🌙 Sleep Lock Active"
             snapshot.isHabitLocked -> "🛡️ Habit Lockdown Active"
             else -> "🔒 App Guard Protected"
         }
         if (snapshot.isSleepLocked && snapshot.sleepLockStatus.remainingMillis > 0L) {
-            countdownView?.visibility = View.VISIBLE
-            countdownView?.text = formatCountdownHms(snapshot.sleepLockStatus.remainingMillis)
+            binding.countdownView.visibility = View.VISIBLE
+            binding.countdownView.text = formatCountdownHms(snapshot.sleepLockStatus.remainingMillis)
         } else {
-            countdownView?.visibility = View.GONE
+            binding.countdownView.visibility = View.GONE
         }
         val cleanPkg = when {
             blockedPackage == "com.android.systemui" -> "System Panel"
             blockedPackage.isBlank() -> "Other Apps"
             else -> blockedPackage.substringAfterLast('.').replaceFirstChar { it.uppercase() }
         }
-        subtitleView?.text = when {
+        binding.subtitleView.text = when {
             snapshot.isSleepLocked ->
                 "$cleanPkg stays locked during ${snapshot.sleepLockStatus.durationHours}h Sleep Lock until ${snapshot.sleepLockStatus.unlockTimeFormatted}."
             snapshot.isHabitLocked ->
@@ -316,28 +313,37 @@ object AppGuardOverlayController {
             else ->
                 "$cleanPkg requires a rotating parent passcode."
         }
-        emailHintView?.text = formatChildPasscodeStatusBadge(snapshot.passcodeState)
-        emailHintView?.setTextColor(
+        binding.emailHintView.text = formatChildPasscodeStatusBadge(snapshot.passcodeState)
+        binding.emailHintView.setTextColor(
             Color.parseColor(
                 if (snapshot.passcodeState.isEmailDeliveredForCurrentCode) "#A7F3D0" else "#FDE68A"
             )
         )
     }
 
-    private fun bindContent(context: Context, snapshot: ActiveGuardSnapshot, blockedPackage: String) {
-        updateDynamicText(snapshot, blockedPackage)
-        refreshAllowedAppsButtons(context, snapshot)
+    private fun bindContent(
+        context: Context,
+        binding: OverlayUiBinding,
+        snapshot: ActiveGuardSnapshot,
+        blockedPackage: String
+    ) {
+        updateDynamicText(binding, snapshot, blockedPackage)
+        refreshAllowedAppsButtons(context, binding, snapshot)
     }
 
-    private fun refreshAllowedAppsButtons(context: Context, snapshot: ActiveGuardSnapshot) {
-        val container = allowedAppsContainer ?: return
+    private fun refreshAllowedAppsButtons(
+        context: Context,
+        binding: OverlayUiBinding,
+        snapshot: ActiveGuardSnapshot
+    ) {
+        val container = binding.allowedAppsContainer
         val allowedSet = if (snapshot.isSleepLocked) {
             snapshot.appGuardConfig.allowlistedPackages.take(3).toSet()
         } else {
             emptySet()
         }
-        if (allowedSet == renderedAllowedPackages) return
-        renderedAllowedPackages = allowedSet
+        if (allowedSet == binding.renderedAllowedPackages) return
+        binding.renderedAllowedPackages = allowedSet
         container.removeAllViews()
         if (allowedSet.isEmpty()) {
             container.visibility = View.GONE
@@ -352,7 +358,7 @@ object AppGuardOverlayController {
                 pm.getApplicationLabel(info).toString()
             }.getOrDefault(allowedPkg.substringAfterLast('.'))
             val allowedBtn = Button(context).apply {
-                text = "✅ Open Allowed: $appLabel"
+                text = appContext.getString(R.string.guard_open_allowed_app, appLabel)
                 setTextColor(Color.parseColor("#A7F3D0"))
                 minimumHeight = dp(context, 48)
                 background = GradientDrawable().apply {
@@ -377,7 +383,12 @@ object AppGuardOverlayController {
         }
     }
 
-    private fun buildOverlayLayout(context: Context, initialSnapshot: ActiveGuardSnapshot): View {
+    private fun buildOverlayLayout(
+        context: Context,
+        windowManager: WindowManager,
+        attachedViaA11y: Boolean,
+        initialSnapshot: ActiveGuardSnapshot
+    ): OverlayUiBinding {
         val wrapper = LockOverlayFrameLayout(context).apply {
             isFocusableInTouchMode = true
             background = GradientDrawable(
@@ -418,7 +429,7 @@ object AppGuardOverlayController {
         }
 
         val badge = TextView(context).apply {
-            text = "✨ AURORA SLEEP SHIELD ACTIVE"
+            setText(R.string.guard_shield_badge)
             setTextColor(Color.parseColor("#FDE68A"))
             textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
@@ -438,7 +449,6 @@ object AppGuardOverlayController {
             gravity = Gravity.CENTER
             setPadding(0, dp(context, 14), 0, dp(context, 4))
         }
-        titleView = title
         card.addView(title)
 
         val countdown = TextView(context).apply {
@@ -449,7 +459,6 @@ object AppGuardOverlayController {
             gravity = Gravity.CENTER
             setPadding(0, dp(context, 2), 0, dp(context, 6))
         }
-        countdownView = countdown
         card.addView(countdown)
 
         val subtitle = TextView(context).apply {
@@ -458,7 +467,6 @@ object AppGuardOverlayController {
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(context, 12))
         }
-        subtitleView = subtitle
         card.addView(subtitle)
 
         val emailHint = TextView(context).apply {
@@ -471,7 +479,6 @@ object AppGuardOverlayController {
                 cornerRadius = dp(context, 14).toFloat()
             }
         }
-        emailHintView = emailHint
         card.addView(emailHint)
 
         val input = EditText(context).apply {
@@ -488,8 +495,12 @@ object AppGuardOverlayController {
                 cornerRadius = dp(context, 14).toFloat()
                 setStroke(dp(context, 1), Color.parseColor("#64748B"))
             }
+            setOnFocusChangeListener { v, hasFocus ->
+                if (hasFocus) {
+                    v.postDelayed({ scrollRoot.smoothScrollTo(0, v.bottom + dp(context, 120)) }, 160L)
+                }
+            }
         }
-        passcodeInput = input
         val inputParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -505,11 +516,10 @@ object AppGuardOverlayController {
             visibility = View.GONE
             setPadding(0, dp(context, 8), 0, 0)
         }
-        statusView = status
         card.addView(status)
 
         val unlockBtn = Button(context).apply {
-            text = "🔓 Unlock with Rotating Passcode"
+            setText(R.string.guard_unlock_button)
             setTextColor(Color.parseColor("#0D1120"))
             typeface = Typeface.DEFAULT_BOLD
             minimumHeight = dp(context, 50)
@@ -518,7 +528,7 @@ object AppGuardOverlayController {
                 cornerRadius = dp(context, 14).toFloat()
             }
             setOnClickListener {
-                val entered = passcodeInput?.text?.toString().orEmpty()
+                val entered = input.text?.toString().orEmpty()
                 handlePasscodeSubmit(context, entered, initialSnapshot)
             }
         }
@@ -531,7 +541,7 @@ object AppGuardOverlayController {
         card.addView(unlockBtn, unlockParams)
 
         val backToAppBtn = Button(context).apply {
-            text = "🌙 Return to LifeBuddy Sleep Screen"
+            setText(R.string.guard_return_sleep_button)
             setTextColor(Color.WHITE)
             minimumHeight = dp(context, 48)
             background = GradientDrawable().apply {
@@ -557,7 +567,6 @@ object AppGuardOverlayController {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }
-        allowedAppsContainer = allowedContainer
         card.addView(
             allowedContainer,
             LinearLayout.LayoutParams(
@@ -567,7 +576,7 @@ object AppGuardOverlayController {
         )
 
         val dialBtn = Button(context).apply {
-            text = "📞 Emergency Call"
+            setText(R.string.guard_emergency_call_button)
             setTextColor(Color.parseColor("#FECACA"))
             minimumHeight = dp(context, 48)
             background = GradientDrawable().apply {
@@ -607,7 +616,18 @@ object AppGuardOverlayController {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
-        return wrapper
+        return OverlayUiBinding(
+            root = wrapper,
+            windowManager = windowManager,
+            attachedViaAccessibility = attachedViaA11y,
+            titleView = title,
+            countdownView = countdown,
+            subtitleView = subtitle,
+            emailHintView = emailHint,
+            statusView = status,
+            passcodeInput = input,
+            allowedAppsContainer = allowedContainer
+        )
     }
 
     private fun handlePasscodeSubmit(
@@ -684,15 +704,17 @@ object AppGuardOverlayController {
                     store.saveRotatingPasscodeState(result.updatedState)
                     AppGuardManager.invalidateCachedSnapshot()
                     mainHandler.post {
-                        passcodeInput?.text?.clear()
-                        statusView?.visibility = View.VISIBLE
-                        statusView?.text = "Incorrect passcode (${result.attemptsRemaining} tries left before auto-rotation)"
+                        val binding = activeBindingRef?.get() ?: return@post
+                        binding.passcodeInput.text?.clear()
+                        binding.statusView.visibility = View.VISIBLE
+                        binding.statusView.text = "Incorrect passcode (${result.attemptsRemaining} tries left before auto-rotation)"
                     }
                 }
                 is PasscodeVerifyResult.Cooldown -> {
                     mainHandler.post {
-                        statusView?.visibility = View.VISIBLE
-                        statusView?.text = "Too many attempts. Wait ${result.remainingSeconds}s and check ${maskEmailAddress(currentState.resolvedRecipientEmail)}."
+                        val binding = activeBindingRef?.get() ?: return@post
+                        binding.statusView.visibility = View.VISIBLE
+                        binding.statusView.text = "Too many attempts. Wait ${result.remainingSeconds}s and check ${maskEmailAddress(currentState.resolvedRecipientEmail)}."
                     }
                 }
                 is PasscodeVerifyResult.AutoRotatedAfterFailures -> {
@@ -711,9 +733,10 @@ object AppGuardOverlayController {
                         details = "5 failed unlock attempts detected in App Guard. Code was rotated automatically."
                     )
                     mainHandler.post {
-                        passcodeInput?.text?.clear()
-                        statusView?.visibility = View.VISIBLE
-                        statusView?.text = if (finalized.isEmailDeliveredForCurrentCode) {
+                        val binding = activeBindingRef?.get() ?: return@post
+                        binding.passcodeInput.text?.clear()
+                        binding.statusView.visibility = View.VISIBLE
+                        binding.statusView.text = if (finalized.isEmailDeliveredForCurrentCode) {
                             "Code #${finalized.rotationSequence} auto-rotated & emailed to ${maskEmailAddress(finalized.resolvedRecipientEmail)}. Wait 15s."
                         } else {
                             "Code #${finalized.rotationSequence} auto-rotated (${finalized.lastEmailStatus}). Wait 15s."

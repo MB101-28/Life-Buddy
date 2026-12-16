@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -49,12 +50,19 @@ import androidx.constraintlayout.compose.Dimension
 import androidx.constraintlayout.compose.ExperimentalMotionApi
 import androidx.constraintlayout.compose.MotionLayout
 import androidx.constraintlayout.compose.MotionScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import com.example.model.MascotBondState
 import com.example.model.MascotConfig
 import com.example.model.MascotMood
+import com.example.ui.motion.LocalMotionPolicy
+import com.example.ui.motion.rememberHapticChoreographer
 import com.example.ui.theme.LocalWellnessPalette
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
 
 @OptIn(ExperimentalMotionApi::class)
 @Composable
@@ -70,6 +78,8 @@ fun InteractiveMascot(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWellnessPalette.current
+    val motionPolicy = LocalMotionPolicy.current
+    val haptics = rememberHapticChoreographer()
     val scope = rememberCoroutineScope()
 
     var activeTransition by remember { mutableStateOf("to_squash") }
@@ -116,6 +126,15 @@ fun InteractiveMascot(
     }
 
     fun launchSquashAndStretchBounce() {
+        haptics.mascotSquish()
+        if (motionPolicy.isReduced) {
+            scope.launch {
+                activeTransition = "to_squash"
+                motionProgress.snapTo(0.25f)
+                motionProgress.animateTo(0f, tween(150))
+            }
+            return
+        }
         scope.launch {
             activeTransition = "to_squash"
             motionProgress.snapTo(0.15f)
@@ -262,9 +281,27 @@ fun InteractiveMascot(
                 }
             }
 
-            if (particleProgress.value > 0f && particleProgress.value < 0.99f) {
+            if (!motionPolicy.isReduced && particleProgress.value > 0f && particleProgress.value < 0.99f) {
                 val p = particleProgress.value
                 val fade = (1f - p).coerceIn(0f, 1f)
+                val sparkCount = (motionPolicy.maxParticles / 5).coerceIn(4, 12)
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.42f
+                    val maxR = size.minDimension * 0.46f
+                    for (i in 0 until sparkCount) {
+                        val angle = -PI.toFloat() * 0.9f + i * (PI.toFloat() * 0.8f / (sparkCount - 1).coerceAtLeast(1))
+                        val dist = maxR * (0.35f + p * 0.72f)
+                        val sx = cx + cos(angle) * dist
+                        val sy = cy + sin(angle) * dist - p * 18.dp.toPx()
+                        val col = if (i % 2 == 0) Color(0xFFFFD54F) else Color(0xFFF472B6)
+                        drawCircle(
+                            color = col.copy(alpha = fade * 0.9f),
+                            radius = (5.dp.toPx() * (1f - p * 0.4f)).coerceAtLeast(1.5f),
+                            center = Offset(sx, sy)
+                        )
+                    }
+                }
                 Text(
                     text = activeParticleEmoji,
                     style = MaterialTheme.typography.headlineSmall,

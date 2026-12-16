@@ -14,8 +14,18 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,6 +51,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,6 +64,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -98,6 +110,11 @@ import com.example.ui.ProgressAndBuddyScreen
 import com.example.ui.RoutinesAndMovementScreen
 import com.example.ui.ScreenTimeResetScreen
 import com.example.ui.SimpleLaunchSplash
+import com.example.ui.motion.CelebrationOverlayStage
+import com.example.ui.motion.LocalMotionPolicy
+import com.example.ui.motion.MotionSprings
+import com.example.ui.motion.rememberHapticChoreographer
+import com.example.ui.motion.rememberMotionPolicy
 import com.example.ui.SleepLockScreen
 import com.example.ui.TreeBuddyPasscodeDialog
 import com.example.ui.WaterCheckInScreen
@@ -273,6 +290,8 @@ private fun LifeBuddyRootApp(
 
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     val isGuestMode by localStore.isGuestModeFlow.collectAsStateWithLifecycle(initialValue = false)
+    val reducedMotionPref by localStore.reducedMotionFlow.collectAsStateWithLifecycle(initialValue = false)
+    val motionPolicy = rememberMotionPolicy(reducedMotionPref)
     val isOnline by networkMonitor.isOnlineFlow.collectAsStateWithLifecycle(initialValue = networkMonitor.isOnlineNow())
     var checkedAutoSignIn by remember { mutableStateOf(false) }
     var showLaunchSplash by remember { mutableStateOf(true) }
@@ -309,16 +328,17 @@ private fun LifeBuddyRootApp(
         }
     }
 
-    Crossfade(
-        targetState = showLaunchSplash,
-        animationSpec = tween(durationMillis = 320),
-        label = "launchSplashTransition"
-    ) { showingSplash ->
-        if (showingSplash) {
-            LifeBuddyTheme {
-                SimpleLaunchSplash(onFinished = { showLaunchSplash = false })
-            }
-        } else {
+    CompositionLocalProvider(LocalMotionPolicy provides motionPolicy) {
+        Crossfade(
+            targetState = showLaunchSplash,
+            animationSpec = tween(durationMillis = if (motionPolicy.isReduced) 150 else 340),
+            label = "launchSplashTransition"
+        ) { showingSplash ->
+            if (showingSplash) {
+                LifeBuddyTheme {
+                    SimpleLaunchSplash(onFinished = { showLaunchSplash = false })
+                }
+            } else {
             val user = currentUser
             if (user == null && !isGuestMode) {
                 LifeBuddyTheme {
@@ -382,6 +402,7 @@ private fun LifeBuddyRootApp(
                     )
                 }
             }
+        }
         }
     }
 }
@@ -471,6 +492,9 @@ private fun AuthenticatedLifeBuddyShell(
     val appGuardConfig by lifeBuddyVm.appGuardConfig.collectAsStateWithLifecycle()
     val appGuardPermissions by lifeBuddyVm.appGuardPermissions.collectAsStateWithLifecycle()
     val parentVaultRecord by lifeBuddyVm.parentVaultRecord.collectAsStateWithLifecycle()
+    val reducedMotionEnabled by lifeBuddyVm.reducedMotionEnabled.collectAsStateWithLifecycle()
+    val motionPolicy = LocalMotionPolicy.current
+    val haptics = rememberHapticChoreographer()
 
     val chatMessages by buddyAiVm.messages.collectAsStateWithLifecycle()
     val isChatSending by buddyAiVm.isSending.collectAsStateWithLifecycle()
@@ -762,6 +786,7 @@ private fun AuthenticatedLifeBuddyShell(
         themeMode = activeProfile.resolvedThemeMode(),
         fontScaleLevel = activeProfile.resolvedFontScale()
     ) {
+        Box(modifier = Modifier.fillMaxSize()) {
         if (activeOverlay !is FullScreenOverlay.AlarmRing && sleepLockStatus.isLocked) {
             val allowlistedSleepApps = remember(appGuardConfig.allowlistedPackages) {
                 if (appGuardConfig.allowlistedPackages.isEmpty()) {
@@ -826,7 +851,29 @@ private fun AuthenticatedLifeBuddyShell(
                     AppGuardManager.launchEmergencyDialer(appContext)
                 }
             )
-        } else when (val overlay = activeOverlay) {
+        } else {
+            AnimatedContent(
+                targetState = activeOverlay,
+                transitionSpec = {
+                    if (motionPolicy.isReduced) {
+                        fadeIn(tween(150)) togetherWith fadeOut(tween(150))
+                    } else if (targetState !is FullScreenOverlay.None) {
+                        (slideInVertically(
+                            animationSpec = MotionSprings.UiNavIntOffset,
+                            initialOffsetY = { it / 8 }
+                        ) + fadeIn(tween(220)) + scaleIn(initialScale = 0.96f)) togetherWith
+                            fadeOut(tween(160))
+                    } else {
+                        fadeIn(tween(200)) togetherWith
+                            (slideOutVertically(
+                                animationSpec = tween(200),
+                                targetOffsetY = { it / 10 }
+                            ) + fadeOut(tween(180)))
+                    }
+                },
+                label = "fullScreenOverlayTransition"
+            ) { overlay ->
+            when (overlay) {
             is FullScreenOverlay.WaterCheckIn -> {
                 WaterCheckInScreen(
                     requireCupPhoto = activeProfile.requireWaterPhoto,
@@ -1098,15 +1145,33 @@ private fun AuthenticatedLifeBuddyShell(
                             if (!useRail) {
                                 NavigationBar {
                                     MainTab.entries.forEach { tab ->
+                                        val isSelected = selectedTab == tab
+                                        val iconScale by animateFloatAsState(
+                                            targetValue = if (isSelected && !motionPolicy.isReduced) 1.18f else 1f,
+                                            animationSpec = if (motionPolicy.isReduced) MotionSprings.ReducedFade else MotionSprings.CharacterBounce,
+                                            label = "navIconScale_${tab.name}"
+                                        )
                                         NavigationBarItem(
-                                            selected = selectedTab == tab,
+                                            selected = isSelected,
                                             onClick = {
+                                                if (selectedTab != tab) {
+                                                    haptics.tick()
+                                                }
                                                 if (tab == MainTab.STUDIO && selectedTab != MainTab.STUDIO) {
                                                     progressSubTab = 1
                                                 }
                                                 selectedTab = tab
                                             },
-                                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = tab.icon,
+                                                    contentDescription = tab.label,
+                                                    modifier = Modifier.graphicsLayer {
+                                                        scaleX = iconScale
+                                                        scaleY = iconScale
+                                                    }
+                                                )
+                                            },
                                             label = { Text(tab.label) },
                                             modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
                                         )
@@ -1123,15 +1188,33 @@ private fun AuthenticatedLifeBuddyShell(
                             if (useRail) {
                                 NavigationRail {
                                     MainTab.entries.forEach { tab ->
+                                        val isSelected = selectedTab == tab
+                                        val iconScale by animateFloatAsState(
+                                            targetValue = if (isSelected && !motionPolicy.isReduced) 1.18f else 1f,
+                                            animationSpec = if (motionPolicy.isReduced) MotionSprings.ReducedFade else MotionSprings.CharacterBounce,
+                                            label = "railIconScale_${tab.name}"
+                                        )
                                         NavigationRailItem(
-                                            selected = selectedTab == tab,
+                                            selected = isSelected,
                                             onClick = {
+                                                if (selectedTab != tab) {
+                                                    haptics.tick()
+                                                }
                                                 if (tab == MainTab.STUDIO && selectedTab != MainTab.STUDIO) {
                                                     progressSubTab = 1
                                                 }
                                                 selectedTab = tab
                                             },
-                                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = tab.icon,
+                                                    contentDescription = tab.label,
+                                                    modifier = Modifier.graphicsLayer {
+                                                        scaleX = iconScale
+                                                        scaleY = iconScale
+                                                    }
+                                                )
+                                            },
                                             label = { Text(tab.label) },
                                             modifier = Modifier.testTag("rail_${tab.name.lowercase()}")
                                         )
@@ -1139,8 +1222,27 @@ private fun AuthenticatedLifeBuddyShell(
                                 }
                             }
 
-                            Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                                when (selectedTab) {
+                            AnimatedContent(
+                                targetState = selectedTab,
+                                transitionSpec = {
+                                    if (motionPolicy.isReduced) {
+                                        fadeIn(tween(150)) togetherWith fadeOut(tween(150))
+                                    } else {
+                                        val forward = targetState.ordinal >= initialState.ordinal
+                                        (slideInHorizontally(
+                                            animationSpec = MotionSprings.UiNavIntOffset,
+                                            initialOffsetX = { if (forward) it / 6 else -it / 6 }
+                                        ) + fadeIn(tween(220))) togetherWith
+                                            (slideOutHorizontally(
+                                                animationSpec = tween(180),
+                                                targetOffsetX = { if (forward) -it / 7 else it / 7 }
+                                            ) + fadeOut(tween(160)))
+                                    }
+                                },
+                                modifier = Modifier.weight(1f).fillMaxSize(),
+                                label = "mainTabTransition"
+                            ) { currentTab ->
+                                when (currentTab) {
                                     MainTab.TODAY -> {
                                         HomeDashboardScreen(
                                             profile = activeProfile,
@@ -1301,8 +1403,27 @@ private fun AuthenticatedLifeBuddyShell(
                                                     modifier = Modifier.testTag("habits_subtab_routines")
                                                 )
                                             }
-                                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                                if (habitsSubTab == 0) {
+                                            AnimatedContent(
+                                                targetState = habitsSubTab,
+                                                transitionSpec = {
+                                                    if (motionPolicy.isReduced) {
+                                                        fadeIn(tween(150)) togetherWith fadeOut(tween(150))
+                                                    } else {
+                                                        val forward = targetState >= initialState
+                                                        (slideInHorizontally(
+                                                            animationSpec = MotionSprings.UiNavIntOffset,
+                                                            initialOffsetX = { if (forward) it / 5 else -it / 5 }
+                                                        ) + fadeIn(tween(200))) togetherWith
+                                                            (slideOutHorizontally(
+                                                                animationSpec = tween(160),
+                                                                targetOffsetX = { if (forward) -it / 6 else it / 6 }
+                                                            ) + fadeOut(tween(150)))
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                                label = "habitsSubTabTransition"
+                                            ) { subTab ->
+                                                if (subTab == 0) {
                                                     HydrationHubScreen(
                                                         profile = activeProfile,
                                                         schedules = schedules,
@@ -1504,6 +1625,8 @@ private fun AuthenticatedLifeBuddyShell(
                                         voicePrefs = voicePrefs,
                                         streakState = streakState,
                                         healthAssessment = dailyHealthAssessment,
+                                        reducedMotionEnabled = reducedMotionEnabled,
+                                        onToggleReducedMotion = { lifeBuddyVm.setReducedMotionEnabled(it) },
                                         onToggleVoiceCheer = { lifeBuddyVm.setVoiceCheerEnabled(it) },
                                         onSelectVoicePersona = { lifeBuddyVm.selectVoicePersona(it) },
                                         onPreviewVoicePersona = { lifeBuddyVm.previewVoicePersona(it) },
@@ -1524,6 +1647,8 @@ private fun AuthenticatedLifeBuddyShell(
                         }
                     }
                 }
+            }
+            }
             }
         }
 
@@ -1566,6 +1691,9 @@ private fun AuthenticatedLifeBuddyShell(
                 onAddKidWithPin = { name, emoji, pin -> lifeBuddyVm.addFamilyKidWithPin(name, emoji, pin) },
                 onDismiss = { showKidSwitcherDialog = false }
             )
+        }
+
+        CelebrationOverlayStage(modifier = Modifier.fillMaxSize())
         }
     }
 }

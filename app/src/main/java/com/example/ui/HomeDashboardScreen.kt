@@ -66,6 +66,11 @@ import com.example.ai.OfflineBuddyIntelligence
 import com.example.background.AlarmScheduler
 import com.example.data.ConnectivityStatus
 import com.example.data.LifeBuddyRepository
+import com.example.ui.motion.LocalMotionPolicy
+import com.example.ui.motion.MotionSprings
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import com.example.model.DailyHabitLog
 import com.example.model.DailyHealthAssessment
 import com.example.model.DailyQuest
@@ -1004,9 +1009,10 @@ private fun WellnessProgressCard(
     visibleStats: List<String>,
     padding: androidx.compose.ui.unit.Dp
 ) {
+    val motionPolicy = LocalMotionPolicy.current
     val animatedProgress by animateFloatAsState(
         targetValue = overallProgress,
-        animationSpec = spring(stiffness = 220f),
+        animationSpec = if (motionPolicy.isReduced) MotionSprings.ReducedFade else MotionSprings.CharacterBounce,
         label = "wellnessRing"
     )
     val ringColor = MaterialTheme.colorScheme.primary
@@ -1053,6 +1059,22 @@ private fun WellnessProgressCard(
                         size = arcSize,
                         style = Stroke(width = stroke, cap = StrokeCap.Round)
                     )
+                    if (motionPolicy.enableSecondaryGlows && animatedProgress > 0.03f) {
+                        val headAngleRad = Math.toRadians((-90f + 360f * animatedProgress).toDouble())
+                        val radius = arcSize.width * 0.5f
+                        val cx = size.width * 0.5f + (cos(headAngleRad) * radius).toFloat()
+                        val cy = size.height * 0.5f + (sin(headAngleRad) * radius).toFloat()
+                        drawCircle(
+                            color = ringColor.copy(alpha = 0.28f),
+                            radius = stroke * 0.85f,
+                            center = Offset(cx, cy)
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = stroke * 0.28f,
+                            center = Offset(cx, cy)
+                        )
+                    }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(

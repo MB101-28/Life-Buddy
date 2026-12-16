@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -91,6 +92,7 @@ import com.example.model.MascotSpecies
 import com.example.model.MascotTreat
 import com.example.model.accessoryStarPrice
 import com.example.model.habitatStarPrice
+import com.example.ui.motion.LocalMotionPolicy
 import com.example.ui.theme.LocalWellnessPalette
 import com.example.viewmodel.AiSculptUiState
 import com.example.viewmodel.AudioTranscribeTarget
@@ -99,6 +101,7 @@ import com.example.viewmodel.MascotImageGenState
 import com.example.viewmodel.MascotUpdateState
 import java.io.File
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
@@ -107,20 +110,36 @@ fun MascotPortraitView(
     mood: MascotMood,
     modifier: Modifier = Modifier
 ) {
+    val motionPolicy = LocalMotionPolicy.current
     val customFile = remember(config.customImagePath) {
         if (config.customImagePath.isNotBlank()) File(config.customImagePath) else null
     }
     val showCustom = config.useCustomImage && customFile != null && customFile.exists()
     if (showCustom) {
+        val customBreath = if (motionPolicy.enableInfiniteAmbient) {
+            val inf = rememberInfiniteTransition(label = "customMascotBreath")
+            inf.animateFloat(
+                initialValue = 0.985f,
+                targetValue = 1.022f,
+                animationSpec = infiniteRepeatable(tween(2100), RepeatMode.Reverse),
+                label = "customBreathScale"
+            ).value
+        } else {
+            1f
+        }
         AsyncImage(
             model = customFile,
             contentDescription = "${config.name} custom AI mascot artwork",
             contentScale = ContentScale.Crop,
             modifier = modifier
+                .graphicsLayer {
+                    scaleX = customBreath
+                    scaleY = customBreath
+                }
                 .clip(RoundedCornerShape(22.dp))
                 .border(
                     width = 2.dp,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
                     shape = RoundedCornerShape(22.dp)
                 )
         )
@@ -139,43 +158,73 @@ fun VirtualMascotCanvas(
     mood: MascotMood,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "mascotIdle")
-    val bob by transition.animateFloat(
-        initialValue = -4f,
-        targetValue = 4f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "bobOffset"
-    )
-    val twinkle by transition.animateFloat(
-        initialValue = 0.4f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1100),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "twinkleAlpha"
-    )
-    val floatPhase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(3800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "roomEffectPhase"
-    )
-    val petBob by transition.animateFloat(
-        initialValue = -3.5f,
-        targetValue = 3.5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1050),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "petPalBob"
-    )
+    val motionPolicy = LocalMotionPolicy.current
+
+    val bob: Float
+    val twinkle: Float
+    val floatPhase: Float
+    val petBob: Float
+    val breathScale: Float
+
+    if (motionPolicy.enableInfiniteAmbient) {
+        val transition = rememberInfiniteTransition(label = "mascotIdle")
+        bob = transition.animateFloat(
+            initialValue = -4.5f,
+            targetValue = 4.5f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1500),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bobOffset"
+        ).value
+        twinkle = transition.animateFloat(
+            initialValue = 0.42f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1100),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "twinkleAlpha"
+        ).value
+        floatPhase = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(3800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "roomEffectPhase"
+        ).value
+        petBob = transition.animateFloat(
+            initialValue = -3.5f,
+            targetValue = 3.5f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1050),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "petPalBob"
+        ).value
+        breathScale = transition.animateFloat(
+            initialValue = 0.985f,
+            targetValue = 1.025f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1850),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "chestBreath"
+        ).value
+    } else {
+        bob = 0f
+        twinkle = 0.85f
+        floatPhase = 0.25f
+        petBob = 0f
+        breathScale = 1f
+    }
+
+    val isBlinking = motionPolicy.enableInfiniteAmbient && (
+        (floatPhase in 0.87f..0.91f) ||
+            (mood == MascotMood.THRIVING && floatPhase in 0.44f..0.47f)
+        )
 
     val bodyColor = Color(config.palette.bodyHex)
     val accentColor = Color(config.palette.accentHex)
@@ -306,7 +355,27 @@ fun VirtualMascotCanvas(
 
         val cx = w * 0.50f
         val cy = h * 0.52f + bob
-        val bodyRadius = w * 0.23f
+        val bodyRadius = w * 0.23f * breathScale
+
+        if (motionPolicy.enableSecondaryGlows) {
+            val auraColor = when (mood) {
+                MascotMood.THRIVING -> Color(0xFFFFD54F)
+                MascotMood.CHEERFUL -> accentColor
+                MascotMood.NEEDS_BREAK -> Color(0xFF60A5FA)
+            }
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        auraColor.copy(alpha = 0.26f * twinkle),
+                        Color.Transparent
+                    ),
+                    center = Offset(cx, cy),
+                    radius = bodyRadius * 1.9f
+                ),
+                radius = bodyRadius * 1.9f,
+                center = Offset(cx, cy)
+            )
+        }
 
         // Cape behind mascot when Hero Cape is equipped
         if (config.outfit == MascotOutfit.HERO_CAPE) {
@@ -394,39 +463,62 @@ fun VirtualMascotCanvas(
         drawCircle(cheekColor.copy(alpha = 0.68f), radius = bodyRadius * 0.16f, center = Offset(cx - bodyRadius * 0.56f, cy + bodyRadius * 0.14f))
         drawCircle(cheekColor.copy(alpha = 0.68f), radius = bodyRadius * 0.16f, center = Offset(cx + bodyRadius * 0.56f, cy + bodyRadius * 0.14f))
 
-        // Eyes & Expression
+        // Eyes & Expression (with autonomous blinking)
         val darkInk = Color(0xFF1E2923)
-        when (config.expression) {
-            MascotExpression.HAPPY_GRIN -> {
-                drawCircle(Color.White, radius = bodyRadius * 0.16f, center = Offset(cx - eyeOffsetX, eyeY))
-                drawCircle(Color.White, radius = bodyRadius * 0.16f, center = Offset(cx + eyeOffsetX, eyeY))
-                drawCircle(darkInk, radius = bodyRadius * 0.09f, center = Offset(cx - eyeOffsetX, eyeY))
-                drawCircle(darkInk, radius = bodyRadius * 0.09f, center = Offset(cx + eyeOffsetX, eyeY))
-            }
-            MascotExpression.STARRY_EYES -> {
-                drawCircle(Color(0xFFFFD54F), radius = bodyRadius * 0.18f, center = Offset(cx - eyeOffsetX, eyeY))
-                drawCircle(Color(0xFFFFD54F), radius = bodyRadius * 0.18f, center = Offset(cx + eyeOffsetX, eyeY))
-                drawCircle(Color.White, radius = bodyRadius * 0.06f, center = Offset(cx - eyeOffsetX - 3f, eyeY - 3f))
-                drawCircle(Color.White, radius = bodyRadius * 0.06f, center = Offset(cx + eyeOffsetX - 3f, eyeY - 3f))
-            }
-            MascotExpression.COZY_WINK -> {
-                drawCircle(Color.White, radius = bodyRadius * 0.16f, center = Offset(cx - eyeOffsetX, eyeY))
-                drawCircle(darkInk, radius = bodyRadius * 0.09f, center = Offset(cx - eyeOffsetX, eyeY))
-                drawArc(
-                    color = darkInk,
-                    startAngle = 190f,
-                    sweepAngle = 160f,
-                    useCenter = false,
-                    topLeft = Offset(cx + eyeOffsetX - bodyRadius * 0.14f, eyeY - bodyRadius * 0.08f),
-                    size = Size(bodyRadius * 0.28f, bodyRadius * 0.18f),
-                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-                )
-            }
-            MascotExpression.CURIOUS_EXPLORER -> {
-                drawCircle(Color.White, radius = bodyRadius * 0.18f, center = Offset(cx - eyeOffsetX, eyeY))
-                drawCircle(Color.White, radius = bodyRadius * 0.13f, center = Offset(cx + eyeOffsetX, eyeY))
-                drawCircle(darkInk, radius = bodyRadius * 0.09f, center = Offset(cx - eyeOffsetX + 3f, eyeY))
-                drawCircle(darkInk, radius = bodyRadius * 0.07f, center = Offset(cx + eyeOffsetX + 3f, eyeY))
+        if (isBlinking) {
+            drawArc(
+                color = darkInk,
+                startAngle = 190f,
+                sweepAngle = 160f,
+                useCenter = false,
+                topLeft = Offset(cx - eyeOffsetX - bodyRadius * 0.14f, eyeY - bodyRadius * 0.05f),
+                size = Size(bodyRadius * 0.28f, bodyRadius * 0.15f),
+                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+            )
+            drawArc(
+                color = darkInk,
+                startAngle = 190f,
+                sweepAngle = 160f,
+                useCenter = false,
+                topLeft = Offset(cx + eyeOffsetX - bodyRadius * 0.14f, eyeY - bodyRadius * 0.05f),
+                size = Size(bodyRadius * 0.28f, bodyRadius * 0.15f),
+                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+            )
+        } else {
+            when (config.expression) {
+                MascotExpression.HAPPY_GRIN -> {
+                    drawCircle(Color.White, radius = bodyRadius * 0.16f, center = Offset(cx - eyeOffsetX, eyeY))
+                    drawCircle(Color.White, radius = bodyRadius * 0.16f, center = Offset(cx + eyeOffsetX, eyeY))
+                    drawCircle(darkInk, radius = bodyRadius * 0.09f, center = Offset(cx - eyeOffsetX, eyeY))
+                    drawCircle(darkInk, radius = bodyRadius * 0.09f, center = Offset(cx + eyeOffsetX, eyeY))
+                    drawCircle(Color.White.copy(alpha = 0.85f), radius = bodyRadius * 0.032f, center = Offset(cx - eyeOffsetX - bodyRadius * 0.03f, eyeY - bodyRadius * 0.035f))
+                    drawCircle(Color.White.copy(alpha = 0.85f), radius = bodyRadius * 0.032f, center = Offset(cx + eyeOffsetX - bodyRadius * 0.03f, eyeY - bodyRadius * 0.035f))
+                }
+                MascotExpression.STARRY_EYES -> {
+                    drawCircle(Color(0xFFFFD54F), radius = bodyRadius * 0.18f, center = Offset(cx - eyeOffsetX, eyeY))
+                    drawCircle(Color(0xFFFFD54F), radius = bodyRadius * 0.18f, center = Offset(cx + eyeOffsetX, eyeY))
+                    drawCircle(Color.White, radius = bodyRadius * 0.06f, center = Offset(cx - eyeOffsetX - 3f, eyeY - 3f))
+                    drawCircle(Color.White, radius = bodyRadius * 0.06f, center = Offset(cx + eyeOffsetX - 3f, eyeY - 3f))
+                }
+                MascotExpression.COZY_WINK -> {
+                    drawCircle(Color.White, radius = bodyRadius * 0.16f, center = Offset(cx - eyeOffsetX, eyeY))
+                    drawCircle(darkInk, radius = bodyRadius * 0.09f, center = Offset(cx - eyeOffsetX, eyeY))
+                    drawArc(
+                        color = darkInk,
+                        startAngle = 190f,
+                        sweepAngle = 160f,
+                        useCenter = false,
+                        topLeft = Offset(cx + eyeOffsetX - bodyRadius * 0.14f, eyeY - bodyRadius * 0.08f),
+                        size = Size(bodyRadius * 0.28f, bodyRadius * 0.18f),
+                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+                MascotExpression.CURIOUS_EXPLORER -> {
+                    drawCircle(Color.White, radius = bodyRadius * 0.18f, center = Offset(cx - eyeOffsetX, eyeY))
+                    drawCircle(Color.White, radius = bodyRadius * 0.13f, center = Offset(cx + eyeOffsetX, eyeY))
+                    drawCircle(darkInk, radius = bodyRadius * 0.09f, center = Offset(cx - eyeOffsetX + 3f, eyeY))
+                    drawCircle(darkInk, radius = bodyRadius * 0.07f, center = Offset(cx + eyeOffsetX + 3f, eyeY))
+                }
             }
         }
 
@@ -694,6 +786,15 @@ fun VirtualMascotCanvas(
 
         // Mood Badge Sparkle / Water Drop
         if (mood == MascotMood.THRIVING) {
+            if (motionPolicy.enableSecondaryGlows) {
+                val orbitAngle = floatPhase * 2f * PI.toFloat()
+                for (i in 0 until 3) {
+                    val a = orbitAngle + i * (2f * PI.toFloat() / 3f)
+                    val sx = cx + cos(a) * bodyRadius * 1.45f
+                    val sy = cy + sin(a) * bodyRadius * 1.15f
+                    drawCircle(Color(0xFFFFE066).copy(alpha = twinkle * 0.75f), radius = w * 0.025f, center = Offset(sx, sy))
+                }
+            }
             drawCircle(Color(0xFFFFE066).copy(alpha = twinkle), radius = w * 0.04f, center = Offset(w * 0.18f, h * 0.26f))
             drawCircle(Color(0xFFFFE066).copy(alpha = twinkle), radius = w * 0.03f, center = Offset(w * 0.84f, h * 0.46f))
         } else if (mood == MascotMood.NEEDS_BREAK) {

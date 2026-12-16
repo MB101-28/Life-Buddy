@@ -10,11 +10,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
+import androidx.core.net.toUri
 import android.provider.Settings
 import android.telecom.TelecomManager
 import android.util.Log
@@ -27,12 +27,15 @@ import com.example.data.LifeBuddyRepository
 import com.example.data.LocalPreferencesStore
 import com.example.email.EmailSendResult
 import com.example.email.GuardianEmailSender
+import com.example.email.GuardianEmailSnapshot
 import com.example.model.AppGuardConfig
 import com.example.model.AppGuardPermissionStatus
+import com.example.model.DEFAULT_KID_ID
 import com.example.model.HabitLockdownState
 import com.example.model.LockScope
 import com.example.model.PasscodeRotationReason
 import com.example.model.RotatingPasscodeState
+import com.example.model.ScheduleType
 import com.example.model.SleepLockConfig
 import com.example.model.SleepLockStatus
 import com.example.model.TamperEventType
@@ -246,7 +249,6 @@ object AppGuardManager {
     }
 
     fun isBatteryOptimizationIgnored(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
         return try {
             val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
             pm.isIgnoringBatteryOptimizations(context.packageName)
@@ -255,6 +257,7 @@ object AppGuardManager {
         }
     }
 
+    @Suppress("DEPRECATION")
     fun hasUsageStatsPermission(context: Context): Boolean {
         return try {
             val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
@@ -265,7 +268,6 @@ object AppGuardManager {
                     context.packageName
                 )
             } else {
-                @Suppress("DEPRECATION")
                 appOps.checkOpNoThrow(
                     AppOpsManager.OPSTR_GET_USAGE_STATS,
                     Process.myUid(),
@@ -306,14 +308,14 @@ object AppGuardManager {
     fun openOverlaySettings(context: Context) {
         val intent = Intent(
             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-            Uri.parse("package:${context.packageName}")
+            "package:${context.packageName}".toUri()
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { context.startActivity(intent) }
     }
 
     fun openUsageAccessSettings(context: Context) {
         val specific = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
-            data = Uri.parse("package:${context.packageName}")
+            data = "package:${context.packageName}".toUri()
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         val fallback = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
@@ -337,7 +339,7 @@ object AppGuardManager {
         } else {
             Intent(
                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:${context.packageName}")
+                "package:${context.packageName}".toUri()
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(intent) }
@@ -347,12 +349,12 @@ object AppGuardManager {
         val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Intent(
                 Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                Uri.parse("package:${context.packageName}")
+                "package:${context.packageName}".toUri()
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         } else {
             Intent(
                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:${context.packageName}")
+                "package:${context.packageName}".toUri()
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(intent) }
@@ -361,7 +363,7 @@ object AppGuardManager {
                     context.startActivity(
                         Intent(
                             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.parse("package:${context.packageName}")
+                            "package:${context.packageName}".toUri()
                         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     )
                 }
@@ -369,15 +371,14 @@ object AppGuardManager {
     }
 
     fun openBatteryOptimizationSettings(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
-        val specific = Intent(
-            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            Uri.parse("package:${context.packageName}")
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        val settingsList = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(specific) }
-            .onFailure { runCatching { context.startActivity(fallback) } }
+        val appDetails = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            "package:${context.packageName}".toUri()
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(settingsList) }
+            .onFailure { runCatching { context.startActivity(appDetails) } }
     }
 
     fun openAppPinningSettings(context: Context) {
@@ -670,6 +671,8 @@ object AppGuardManager {
             false
         }
 
+        val emailSnapshot = buildEmailSnapshot(context.applicationContext, store)
+
         val emailRes = GuardianEmailSender.sendRotatingPasscodeEmail(
             context = context.applicationContext,
             recipientEmail = rotated.resolvedRecipientEmail,
@@ -677,7 +680,8 @@ object AppGuardManager {
             passcode = newCode,
             reason = details,
             lockTitle = lockTitle,
-            rotationSequence = rotated.rotationSequence
+            rotationSequence = rotated.rotationSequence,
+            snapshot = emailSnapshot
         )
 
         val finalized = when (emailRes) {
@@ -721,6 +725,91 @@ object AppGuardManager {
         }
         store.saveRotatingPasscodeState(finalized)
         return finalized
+    }
+
+    suspend fun buildEmailSnapshot(
+        context: Context,
+        store: LocalPreferencesStore
+    ): GuardianEmailSnapshot {
+        val kidId = runCatching { store.getActiveKidId() }.getOrDefault(DEFAULT_KID_ID)
+        val todayKey = LifeBuddyRepository.todayDateKey()
+        val uid = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+            ?: LocalPreferencesStore.GUEST_UID
+        val isGuest = runCatching { store.isGuestModeFlow.first() }.getOrDefault(true) ||
+            uid == LocalPreferencesStore.GUEST_UID
+
+        val logs = runCatching {
+            if (!isGuest && kidId == DEFAULT_KID_ID) {
+                store.cachedHabitLogsFlow(uid).first()
+            } else {
+                store.kidHabitLogsFlow(kidId, uid).first()
+            }
+        }.getOrDefault(emptyList())
+
+        val schedules = runCatching {
+            if (!isGuest && kidId == DEFAULT_KID_ID) {
+                store.cachedSchedulesFlow.first()
+            } else {
+                store.kidSchedulesFlow(kidId, uid).first()
+            }
+        }.getOrDefault(emptyList())
+
+        val routines = runCatching {
+            if (!isGuest && kidId == DEFAULT_KID_ID) {
+                store.cachedRoutinesFlow(uid).first()
+            } else {
+                store.kidRoutinesFlow(kidId, uid).first()
+            }
+        }.getOrDefault(emptyList())
+
+        val streakDays = runCatching {
+            store.kidStreakStateFlow(kidId).first().currentStreakDays.coerceAtLeast(0)
+        }.getOrDefault(0)
+
+        val mascot = runCatching {
+            store.kidMascotConfigFlow(kidId).first()
+        }.getOrNull()
+
+        val perms = getPermissionStatus(context)
+        val sleepEval = runCatching {
+            val sleepCfg = store.getSleepLockConfig()
+            val sleepAnchor = store.getSleepLockAnchor()
+            evaluateSleepLockSecure(
+                config = sleepCfg,
+                anchor = sleepAnchor,
+                nowWallMillis = System.currentTimeMillis(),
+                nowElapsedMs = SystemClock.elapsedRealtime(),
+                isAutoTimeEnabled = AlarmScheduler.isDeviceAutoTimeEnabled(context)
+            )
+        }.getOrNull()
+
+        val waterCompleted = logs.firstOrNull { it.dateKey == todayKey }
+            ?.waterCompletedCount?.toInt()?.coerceAtLeast(0) ?: 0
+        val waterGoal = schedules.count {
+            it.resolvedType() == ScheduleType.HYDRATION && it.enabled
+        }.coerceAtLeast(3)
+        val enabledRoutines = routines.filter { it.enabled }
+        val routinesTotal = enabledRoutines.size.coerceAtLeast(1)
+        val routinesCompleted = enabledRoutines.count { it.isCompletedOn(todayKey) }
+        val unlockWindow = sleepEval?.status?.let { st ->
+            if (st.isLocked) "${st.startTimeFormatted} - ${st.unlockTimeFormatted} (${st.durationHours}h)" else ""
+        }.orEmpty()
+
+        return GuardianEmailSnapshot(
+            activeShieldsCount = perms.coreReadyCount,
+            totalShieldsCount = 3,
+            overlayReady = perms.overlayGranted,
+            accessibilityReady = perms.accessibilityEnabled && perms.accessibilityBoundLive,
+            usageAccessReady = perms.usageStatsGranted,
+            waterCompleted = waterCompleted,
+            waterGoal = waterGoal,
+            routinesCompleted = routinesCompleted,
+            routinesTotal = routinesTotal,
+            streakDays = streakDays,
+            mascotEmoji = mascot?.species?.emoji ?: "🌿",
+            mascotName = mascot?.name?.ifBlank { "LifeBuddy" } ?: "LifeBuddy",
+            unlockSummaryLabel = unlockWindow
+        )
     }
 
     fun syncServiceState(
@@ -777,6 +866,7 @@ object AppGuardManager {
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            @Suppress("DEPRECATION")
             val opts = ActivityOptions.makeBasic().apply {
                 pendingIntentBackgroundActivityStartMode =
                     ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED

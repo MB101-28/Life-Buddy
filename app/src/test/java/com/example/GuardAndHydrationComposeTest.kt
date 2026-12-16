@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.example.email.GuardianEmailSender
+import com.example.email.GuardianEmailSnapshot
 import com.example.guard.ActiveGuardSnapshot
 import com.example.guard.AppGuardManager
 import com.example.model.AppGuardConfig
@@ -376,22 +377,59 @@ class GuardAndHydrationComposeTest {
     }
 
     @Test
-    fun `GuardianEmailSender builds valid Resend JSON payloads and parses API errors`() {
-        val (subject, body) = GuardianEmailSender.buildPasscodeEmailSubjectAndBody(
+    fun `GuardianEmailSender builds valid Aurora Night Resend JSON payloads, multipart Gmail MIME, and parses API errors`() {
+        val snapshot = GuardianEmailSnapshot(
+            activeShieldsCount = 2,
+            totalShieldsCount = 3,
+            overlayReady = true,
+            accessibilityReady = true,
+            usageAccessReady = false,
+            waterCompleted = 3,
+            waterGoal = 4,
+            routinesCompleted = 5,
+            routinesTotal = 6,
+            streakDays = 9,
+            mascotEmoji = "🦊",
+            mascotName = "Kiko",
+            unlockSummaryLabel = "11:00 PM - 7:00 AM (8h)"
+        )
+        val content = GuardianEmailSender.buildPasscodeEmailContent(
             childName = "Maya",
             passcode = "482910",
             reason = "Manual 8h Sleep Lock",
             lockTitle = "8-Hour Bedtime Sleep Lock",
-            rotationSequence = 5
+            rotationSequence = 5,
+            snapshot = snapshot
         )
         val payloadJson = GuardianEmailSender.buildResendPayloadJson(
             fromAddress = "LifeBuddy Family <onboarding@resend.dev>",
             recipientEmail = "munezeroboncoeur4@gmail.com",
-            subject = subject,
-            textBody = body
+            subject = content.subject,
+            textBody = content.textBody,
+            htmlBody = content.htmlBody
         )
-        assertTrue(payloadJson.contains("munezeroboncoeur4@gmail.com"))
-        assertTrue(payloadJson.contains("482910"))
+        val parsed = org.json.JSONObject(payloadJson)
+        assertEquals("munezeroboncoeur4@gmail.com", parsed.getJSONArray("to").getString(0))
+        assertTrue(parsed.getString("text").contains("482910"))
+        assertTrue(parsed.getString("html").contains("<!DOCTYPE html>"))
+        assertTrue(parsed.getString("html").contains("4  8  2  9  1  0"))
+        assertTrue(parsed.getString("html").contains("3 / 4"))
+        assertTrue(parsed.getString("html").contains("5 / 6"))
+        assertTrue(parsed.getString("html").contains("9d"))
+        assertTrue(parsed.getString("html").contains("2/3 Core Shields Active"))
+
+        val mime = GuardianEmailSender.buildGmailMimeMessage(
+            recipientEmail = "munezeroboncoeur4@gmail.com\r\nBcc: evil@example.com",
+            subject = "🌙 Passcode\nInjected",
+            textBody = content.textBody,
+            htmlBody = content.htmlBody
+        )
+        assertFalse(mime.contains("To: munezeroboncoeur4@gmail.com\r\nBcc:"))
+        assertTrue(mime.contains("multipart/alternative"))
+        assertTrue(mime.contains("Content-Type: text/plain; charset=\"UTF-8\""))
+        assertTrue(mime.contains("Content-Type: text/html; charset=\"UTF-8\""))
+        assertTrue(mime.contains("#F4C46B"))
+
         assertEquals(
             "Invalid API key",
             GuardianEmailSender.extractApiErrorMessage("""{"statusCode":401,"message":"Invalid API key"}""")

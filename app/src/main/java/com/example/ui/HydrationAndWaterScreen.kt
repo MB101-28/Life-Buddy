@@ -16,6 +16,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -84,9 +85,13 @@ import com.example.model.DailyHabitLog
 import com.example.model.ScheduleItem
 import com.example.model.ScheduleType
 import com.example.model.UserProfile
+import com.example.ui.motion.LocalMotionPolicy
+import com.example.ui.motion.MotionSprings
 import com.example.ui.theme.LocalWellnessPalette
 import com.example.viewmodel.WaterVideoVerificationState
 import java.io.File
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 
 internal class CaptureWaterVideoContract : ActivityResultContract<Uri, Boolean>() {
@@ -166,27 +171,42 @@ fun HydrationHubScreen(
                                 .height(160.dp)
                                 .clip(RoundedCornerShape(20.dp))
                         )
+                        val waterTarget = remember(schedules) {
+                            schedules.count { it.resolvedType() == ScheduleType.HYDRATION && it.enabled }.coerceAtLeast(2)
+                        }
+                        val hubFill = (todayLog.waterCompletedCount.toFloat() / waterTarget.toFloat()).coerceIn(0.18f, 0.95f)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(
-                                imageVector = LucideIcons.Droplet,
-                                contentDescription = null,
-                                tint = palette.waterAccent,
-                                modifier = Modifier.size(22.dp)
+                            AnimatedWaterGlass(
+                                fillFraction = hubFill,
+                                isVerified = todayLog.waterCompletedCount >= waterTarget,
+                                modifier = Modifier.size(64.dp)
                             )
-                            Text(
-                                text = "Hydration Check-Ins",
-                                style = MaterialTheme.typography.headlineSmall
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = LucideIcons.Droplet,
+                                        contentDescription = null,
+                                        tint = palette.waterAccent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "Hydration Check-Ins",
+                                        style = MaterialTheme.typography.headlineSmall
+                                    )
+                                }
+                                Text(
+                                    text = "Completed today: ${todayLog.waterCompletedCount} of $waterTarget • Record a full-glass drink clip or cup check to verify your break.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
-                        Text(
-                            text = "Completed today: ${todayLog.waterCompletedCount} • Record a full-glass drink clip or cup check to verify your break and earn your Tree Buddy Passcode.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
                         Button(
                             onClick = onStartCheckIn,
                             colors = ButtonDefaults.buttonColors(containerColor = palette.waterAccent),
@@ -457,7 +477,11 @@ fun WaterCheckInScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                AnimatedWaterGlass(modifier = Modifier.size(150.dp))
+                AnimatedWaterGlass(
+                    fillFraction = if (videoVerified) 0.92f else 0.58f,
+                    isVerified = videoVerified,
+                    modifier = Modifier.size(152.dp)
+                )
 
                 Text(
                     text = "Time for a refreshing water break!",
@@ -902,18 +926,33 @@ fun WaterCheckInScreen(
 }
 
 @Composable
-private fun AnimatedWaterGlass(modifier: Modifier = Modifier) {
+private fun AnimatedWaterGlass(
+    fillFraction: Float = 0.58f,
+    isVerified: Boolean = false,
+    modifier: Modifier = Modifier
+) {
     val palette = LocalWellnessPalette.current
-    val transition = rememberInfiniteTransition(label = "waterWave")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(2200),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wavePhase"
+    val motionPolicy = LocalMotionPolicy.current
+    val animatedFill by animateFloatAsState(
+        targetValue = fillFraction.coerceIn(0.15f, 0.95f),
+        animationSpec = if (motionPolicy.isReduced) MotionSprings.ReducedFade else MotionSprings.CharacterBounce,
+        label = "waterFillHeight"
     )
+    val phase = if (motionPolicy.enableParallaxWaves) {
+        val transition = rememberInfiniteTransition(label = "waterWave")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(2200),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wavePhase"
+        ).value
+    } else {
+        0f
+    }
+
     val glassBorder = MaterialTheme.colorScheme.primary
     val waterColor = palette.waterAccent
 
@@ -923,29 +962,80 @@ private fun AnimatedWaterGlass(modifier: Modifier = Modifier) {
         val insetX = w * 0.18f
         val topY = h * 0.14f
         val bottomY = h * 0.88f
-        val waterTop = h * 0.42f
+        val glassSpanY = (bottomY - topY).coerceAtLeast(10f)
+        val waterTop = bottomY - glassSpanY * animatedFill
+        val span = (w - 2 * insetX - 8f).coerceAtLeast(8f)
+        val steps = if (motionPolicy.enableParallaxWaves) 22 else 8
+
+        if (motionPolicy.enableSecondaryGlows && isVerified) {
+            drawCircle(
+                color = waterColor.copy(alpha = 0.18f),
+                radius = w * 0.46f,
+                center = Offset(w * 0.5f, h * 0.52f)
+            )
+        }
+
+        if (motionPolicy.enableParallaxWaves) {
+            val backWave = Path().apply {
+                moveTo(insetX + 4f, waterTop)
+                for (i in 0..steps) {
+                    val x = insetX + 4f + (span * i / steps)
+                    val y = waterTop - 3f + sin(-phase * 1.1f + i * 0.4f + 1.4f) * (h * 0.032f)
+                    lineTo(x, y)
+                }
+                lineTo(w - insetX - 4f, bottomY - 6f)
+                lineTo(insetX + 4f, bottomY - 6f)
+                close()
+            }
+            drawPath(path = backWave, color = waterColor.copy(alpha = 0.36f))
+        }
 
         val wavePath = Path().apply {
             moveTo(insetX + 4f, waterTop)
-            val steps = 20
-            val span = (w - 2 * insetX - 8f)
             for (i in 0..steps) {
                 val x = insetX + 4f + (span * i / steps)
-                val y = waterTop + sin(phase + i * 0.45f) * 6f
+                val amp = if (motionPolicy.enableParallaxWaves) h * 0.038f else 0f
+                val y = waterTop + sin(phase + i * 0.46f) * amp
                 lineTo(x, y)
             }
             lineTo(w - insetX - 4f, bottomY - 6f)
             lineTo(insetX + 4f, bottomY - 6f)
             close()
         }
-        drawPath(path = wavePath, color = waterColor.copy(alpha = 0.72f))
+        drawPath(path = wavePath, color = waterColor.copy(alpha = 0.78f))
+
+        // Effervescent rising bubbles inside filled liquid
+        if (motionPolicy.enableInfiniteAmbient && animatedFill > 0.2f) {
+            val bubbleCount = if (motionPolicy.isFullAaa) 6 else 3
+            for (b in 0 until bubbleCount) {
+                val frac = ((phase / (2f * PI.toFloat())) + b * (1f / bubbleCount)) % 1f
+                val bx = insetX + 12f + span * (0.18f + (b % 4) * 0.21f) + cos(phase + b) * 3f
+                val by = bottomY - 10f - (bottomY - waterTop - 12f).coerceAtLeast(4f) * frac
+                if (by > waterTop + 6f) {
+                    drawCircle(
+                        color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.65f * (1f - frac * 0.5f)),
+                        radius = (w * 0.022f).coerceAtLeast(2.5f),
+                        center = Offset(bx, by)
+                    )
+                }
+            }
+        }
+
+        // Specular highlight bar inside left glass edge
+        drawLine(
+            color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.45f),
+            start = Offset(insetX + w * 0.07f, topY + h * 0.08f),
+            end = Offset(insetX + w * 0.07f, bottomY - h * 0.08f),
+            strokeWidth = (w * 0.025f).coerceAtLeast(2f),
+            cap = androidx.compose.ui.graphics.StrokeCap.Round
+        )
 
         drawRoundRect(
             color = glassBorder,
             topLeft = Offset(insetX, topY),
             size = Size(w - 2 * insetX, bottomY - topY),
             cornerRadius = CornerRadius(24f, 24f),
-            style = Stroke(width = 6.dp.toPx())
+            style = Stroke(width = (w * 0.042f).coerceIn(3f, 6.dp.toPx()))
         )
     }
 }

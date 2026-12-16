@@ -128,6 +128,7 @@ class LocalPreferencesStore(private val context: Context) {
         val APP_GUARD_CONFIG_JSON = stringPreferencesKey("app_guard_config_json")
         val CACHED_ROOM_CATALOG_JSON = stringPreferencesKey("cached_room_catalog_json")
         val ALLOW_MOBILE_DATA_FOR_AI = booleanPreferencesKey("allow_mobile_data_for_ai")
+        val REDUCED_MOTION_ENABLED = booleanPreferencesKey("reduced_motion_enabled")
         val ACTIVITY_CLIP_FINGERPRINTS_JSON = stringPreferencesKey("activity_clip_fingerprints_json")
         val WATER_PHOTO_FINGERPRINTS_JSON = stringPreferencesKey("water_photo_fingerprints_json")
 
@@ -655,6 +656,16 @@ class LocalPreferencesStore(private val context: Context) {
     suspend fun setAllowMobileDataForAi(enabled: Boolean) {
         context.lifeBuddyDataStore.edit { prefs ->
             prefs[Keys.ALLOW_MOBILE_DATA_FOR_AI] = enabled
+        }
+    }
+
+    val reducedMotionFlow: Flow<Boolean> = context.lifeBuddyDataStore.data.map { prefs ->
+        prefs[Keys.REDUCED_MOTION_ENABLED] ?: false
+    }
+
+    suspend fun setReducedMotionEnabled(enabled: Boolean) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.REDUCED_MOTION_ENABLED] = enabled
         }
     }
 

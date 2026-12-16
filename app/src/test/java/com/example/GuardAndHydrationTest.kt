@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.email.GuardianEmailSender
+import com.example.email.GuardianEmailSnapshot
 import com.example.model.AppGuardConfig
 import com.example.model.AppGuardPermissionStatus
 import com.example.model.DEFAULT_PARENT_GUARDIAN_EMAIL
@@ -491,6 +492,48 @@ class GuardAndHydrationTest {
         assertFalse(AppGuardPermissionStatus(overlayGranted = true, accessibilityEnabled = true, accessibilityBoundLive = false).canBlockOtherAppsReliably)
         assertFalse(AppGuardPermissionStatus(overlayGranted = false, accessibilityEnabled = true, accessibilityBoundLive = true).canBlockOtherAppsReliably)
         assertTrue(AppGuardPermissionStatus(overlayGranted = true, accessibilityEnabled = true, accessibilityBoundLive = true).canBlockOtherAppsReliably)
+    }
+
+    @Test
+    fun `Aurora Night HTML email includes all four guardian sections and escapes untrusted characters`() {
+        val content = GuardianEmailSender.buildPasscodeEmailContent(
+            childName = "Leo <script>alert(1)</script>",
+            passcode = "739104",
+            reason = "Bedtime & \"Sleep\" Lock",
+            lockTitle = "Sleep Lock > App Guard",
+            rotationSequence = 7,
+            timestampMillis = 1_700_000_000_000L,
+            snapshot = GuardianEmailSnapshot(
+                activeShieldsCount = 3,
+                totalShieldsCount = 3,
+                overlayReady = true,
+                accessibilityReady = true,
+                usageAccessReady = true,
+                waterCompleted = 4,
+                waterGoal = 4,
+                routinesCompleted = 6,
+                routinesTotal = 6,
+                streakDays = 12,
+                mascotEmoji = "🦉",
+                mascotName = "Luna",
+                unlockSummaryLabel = "11:00 PM - 7:00 AM (8h)"
+            )
+        )
+        assertTrue(content.htmlBody.contains("#070B1A"))
+        assertTrue(content.htmlBody.contains("#111936"))
+        assertTrue(content.htmlBody.contains("#F4C46B"))
+        assertTrue(content.htmlBody.contains("7  3  9  1  0  4"))
+        assertTrue(content.htmlBody.contains("SHIELD &amp; LOCK STATUS"))
+        assertTrue(content.htmlBody.contains("How to Unlock:"))
+        assertTrue(content.htmlBody.contains("WATER"))
+        assertTrue(content.htmlBody.contains("4 / 4"))
+        assertTrue(content.htmlBody.contains("HABITS"))
+        assertTrue(content.htmlBody.contains("6 / 6"))
+        assertTrue(content.htmlBody.contains("12d"))
+        assertTrue(content.htmlBody.contains("QUICK TROUBLESHOOTING TIPS"))
+        assertFalse(content.htmlBody.contains("<script>"))
+        assertTrue(content.htmlBody.contains("&lt;script&gt;alert(1)&lt;/script&gt;"))
+        assertTrue(content.htmlBody.contains("Bedtime &amp; &quot;Sleep&quot; Lock"))
     }
 }
 

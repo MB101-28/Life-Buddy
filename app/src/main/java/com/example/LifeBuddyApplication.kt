@@ -56,6 +56,7 @@ class LifeBuddyApplication : Application(), ImageLoaderFactory {
         }
     }
 
+    @Suppress("DEPRECATION")
     override fun onLowMemory() {
         super.onLowMemory()
         PerformanceRuntime.notifyTrimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)

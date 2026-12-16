@@ -562,6 +562,10 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = waterVerificationSchema
+                maxOutputTokens = 2048
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
             },
             systemInstruction = content {
                 text(
@@ -597,6 +601,10 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = activityVerificationSchema
+                maxOutputTokens = 2048
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
             },
             systemInstruction = content {
                 text(
@@ -1335,10 +1343,14 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                     usedOfflineVision = false
                 )
             }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Cloud cup verification timed out, using single-pass On-Device Offline Vision", e)
+            runOfflineCupFromBundle(bundle, onVerifiedPasscodeIssue)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (e is TimeoutCancellationException || OfflineBuddyIntelligence.isNetworkException(e)) {
+            if (OfflineBuddyIntelligence.isNetworkException(e)) {
                 Log.w(TAG, "Cloud cup verification unavailable, using single-pass On-Device Offline Vision", e)
                 runOfflineCupFromBundle(bundle, onVerifiedPasscodeIssue)
             } else {
@@ -1659,10 +1671,14 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                     usedOfflineVision = false
                 )
             }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Cloud activity check timed out, using single-pass On-Device Offline Vision", e)
+            runOfflineActivityFromBundle(bundle, activity)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (e is TimeoutCancellationException || OfflineBuddyIntelligence.isNetworkException(e)) {
+            if (OfflineBuddyIntelligence.isNetworkException(e)) {
                 Log.w(TAG, "Cloud activity check unavailable, using single-pass On-Device Offline Vision", e)
                 runOfflineActivityFromBundle(bundle, activity)
             } else {
@@ -1758,10 +1774,17 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                     _mascotUpdateState.value = MascotUpdateState.Success(offlineMsg, usedOfflineAi = true)
                     onPersistMessage(offlineMsg)
                 }
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                val offlineMsg = OfflineBuddyIntelligence.mascotUpdateOffline(
+                    mascot, childName, waterCount, routinesDone, routinesTotal, screenUsedMinutes, screenLimitMinutes
+                )
+                _mascotUpdateState.value = MascotUpdateState.Success(offlineMsg, usedOfflineAi = true)
+                onPersistMessage(offlineMsg)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (e is TimeoutCancellationException || OfflineBuddyIntelligence.isNetworkException(e)) {
+                if (OfflineBuddyIntelligence.isNetworkException(e)) {
                     val offlineMsg = OfflineBuddyIntelligence.mascotUpdateOffline(
                         mascot, childName, waterCount, routinesDone, routinesTotal, screenUsedMinutes, screenLimitMinutes
                     )
@@ -1810,10 +1833,14 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                     val offlineAnswer = OfflineBuddyIntelligence.muscleCoachTipOffline(muscleGroup, cleanQuestion, childName)
                     _muscleCoachState.value = MuscleCoachState.Success(muscleGroup, offlineAnswer, usedOfflineAi = true)
                 }
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                val offlineAnswer = OfflineBuddyIntelligence.muscleCoachTipOffline(muscleGroup, cleanQuestion, childName)
+                _muscleCoachState.value = MuscleCoachState.Success(muscleGroup, offlineAnswer, usedOfflineAi = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (e is TimeoutCancellationException || OfflineBuddyIntelligence.isNetworkException(e)) {
+                if (OfflineBuddyIntelligence.isNetworkException(e)) {
                     val offlineAnswer = OfflineBuddyIntelligence.muscleCoachTipOffline(muscleGroup, cleanQuestion, childName)
                     _muscleCoachState.value = MuscleCoachState.Success(muscleGroup, offlineAnswer, usedOfflineAi = true)
                 } else {
@@ -1988,10 +2015,14 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                     val offlineTip = OfflineBuddyIntelligence.routineTipOffline(childName, waterCount, movementCount)
                     _tipState.value = BuddyTipState.Success(offlineTip, usedOfflineAi = true)
                 }
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                val offlineTip = OfflineBuddyIntelligence.routineTipOffline(childName, waterCount, movementCount)
+                _tipState.value = BuddyTipState.Success(offlineTip, usedOfflineAi = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (e is TimeoutCancellationException || OfflineBuddyIntelligence.isNetworkException(e)) {
+                if (OfflineBuddyIntelligence.isNetworkException(e)) {
                     val offlineTip = OfflineBuddyIntelligence.routineTipOffline(childName, waterCount, movementCount)
                     _tipState.value = BuddyTipState.Success(offlineTip, usedOfflineAi = true)
                 } else {
@@ -2727,10 +2758,11 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                     ?.forEach { runCatching { it.delete() } }
 
                 val texDim = PerformanceRuntime.currentProfile.maxMascotTextureDimPx
-                scaledBitmap = Bitmap.createScaledBitmap(localRaw, texDim, texDim, true)
+                val scaled = Bitmap.createScaledBitmap(localRaw, texDim, texDim, true)
+                scaledBitmap = scaled
                 val outFile = File(texDir, "tex3d_${System.currentTimeMillis()}.png")
                 FileOutputStream(outFile).use { fos ->
-                    scaledBitmap!!.compress(Bitmap.CompressFormat.PNG, 92, fos)
+                    scaled.compress(Bitmap.CompressFormat.PNG, 92, fos)
                 }
                 outFile.absolutePath
             }
@@ -2740,9 +2772,10 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
             Log.w(TAG, "3D texture painting failed; keeping sculpted geometry without texture", e)
             null
         } finally {
+            val scaledRef = scaledBitmap
             runCatching {
-                if (scaledBitmap != null && scaledBitmap !== rawBitmap && !scaledBitmap!!.isRecycled) {
-                    scaledBitmap!!.recycle()
+                if (scaledRef != null && scaledRef !== rawBitmap && !scaledRef.isRecycled) {
+                    scaledRef.recycle()
                 }
             }
             runCatching { rawBitmap?.let { if (!it.isRecycled) it.recycle() } }

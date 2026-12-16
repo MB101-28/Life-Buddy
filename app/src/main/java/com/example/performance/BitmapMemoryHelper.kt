@@ -62,7 +62,6 @@ object BitmapMemoryHelper {
             val opts = BitmapFactory.Options().apply {
                 inSampleSize = sample
                 inPreferredConfig = if (preferRgb565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
-                inDither = preferRgb565
             }
             val decoded = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
             val scaled = scaleDownToMaxDim(decoded, maxDimPx)
@@ -88,7 +87,6 @@ object BitmapMemoryHelper {
             val opts = BitmapFactory.Options().apply {
                 inSampleSize = sample
                 inPreferredConfig = if (preferRgb565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
-                inDither = preferRgb565
             }
             val decoded = BitmapFactory.decodeResource(resources, resId, opts) ?: return null
             val scaled = scaleDownToMaxDim(decoded, maxDimPx)
@@ -128,7 +126,6 @@ object BitmapMemoryHelper {
                 val opts = BitmapFactory.Options().apply {
                     inSampleSize = sample
                     inPreferredConfig = if (preferRgb565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
-                    inDither = preferRgb565
                 }
                 context.contentResolver.openInputStream(uri)?.use { stream ->
                     BitmapFactory.decodeStream(stream, null, opts)

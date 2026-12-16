@@ -82,7 +82,10 @@ class AppGuardAccessibilityService : AccessibilityService() {
                 val boundsRect = Rect()
                 runCatching { w.getBoundsInScreen(boundsRect) }
                 val windowHeightPx = boundsRect.height().coerceAtLeast(0)
-                runCatching { rootNode?.recycle() }
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    @Suppress("DEPRECATION")
+                    runCatching { rootNode?.recycle() }
+                }
 
                 if (rootPkg in imePackages) continue
 
@@ -190,7 +193,7 @@ class AppGuardAccessibilityService : AccessibilityService() {
         val imePackages = cachedSnapshot?.activeImePackages ?: AppGuardManager.resolveActiveImePackages(applicationContext)
         val eventPkg = event.packageName?.toString()?.trim().orEmpty()
         val eventClass = event.className?.toString()?.trim().orEmpty()
-        val eventText = runCatching { event.text?.joinToString(" ").orEmpty() }.getOrDefault("")
+        val eventText = runCatching { event.text.joinToString(" ") }.getOrDefault("")
         val inspection = inspectVisibleWindows(packageName, cachedSnapshot, isKeyguardLocked)
         val topWindowPkg = inspection.firstBlockedMultiWindowPackage ?: inspection.topInteractivePackage
 

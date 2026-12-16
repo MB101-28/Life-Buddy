@@ -5,12 +5,18 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -99,6 +105,9 @@ import com.example.model.StreakState
 import com.example.model.UserProfile
 import com.example.model.VoicePreferencesState
 import com.example.model.offlineStarterRoomCatalog
+import com.example.ui.motion.LocalMotionPolicy
+import com.example.ui.motion.MotionSprings
+import com.example.ui.motion.rememberHapticChoreographer
 import com.example.ui.theme.LocalWellnessPalette
 import com.example.viewmodel.AiSculptUiState
 import com.example.viewmodel.ArtworkStudioUiState
@@ -219,6 +228,9 @@ fun ProgressAndBuddyScreen(
         }
     }
 
+    val motionPolicy = LocalMotionPolicy.current
+    val haptics = rememberHapticChoreographer()
+
     Column(
         modifier = modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -329,7 +341,27 @@ fun ProgressAndBuddyScreen(
             }
         }
 
-        when (selectedTab) {
+        AnimatedContent(
+            targetState = selectedTab,
+            transitionSpec = {
+                if (motionPolicy.isReduced) {
+                    fadeIn(tween(150)) togetherWith fadeOut(tween(150))
+                } else {
+                    val forward = targetState >= initialState
+                    (slideInHorizontally(
+                        animationSpec = MotionSprings.UiNavIntOffset,
+                        initialOffsetX = { if (forward) it / 5 else -it / 5 }
+                    ) + fadeIn(tween(220))) togetherWith
+                        (slideOutHorizontally(
+                            animationSpec = tween(180),
+                            targetOffsetX = { if (forward) -it / 6 else it / 6 }
+                        ) + fadeOut(tween(160)))
+                }
+            },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            label = "studioSubtabTransition"
+        ) { activeSubTab ->
+            when (activeSubTab) {
             0 -> ProgressOverviewContent(
                 profile = profile,
                 habitLogs = habitLogs,
@@ -516,6 +548,7 @@ fun ProgressAndBuddyScreen(
                     .widthIn(max = 640.dp)
                     .fillMaxSize()
             )
+            }
         }
     }
 }

@@ -23,6 +23,8 @@ import com.example.data.StorybookStorageAndPdf
 import com.example.email.EmailSendResult
 import com.example.email.GuardianEmailSender
 import com.example.guard.AppGuardManager
+import com.example.ui.motion.CelebrationEventBus
+import com.example.ui.motion.CelebrationStyle
 import com.example.guard.AppGuardOverlayController
 import com.example.guard.InstalledLaunchableApp
 import com.example.model.AchievementBadge
@@ -335,6 +337,9 @@ class LifeBuddyViewModel(
         .flatMapLatest { kidId -> localStore.kidVoicePrefsFlow(kidId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), VoicePreferencesState())
 
+    val reducedMotionEnabled: StateFlow<Boolean> = localStore.reducedMotionFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), false)
+
     private val sleepAudioEngine = SleepAudioEngine(appContext)
     val sleepAudioState: StateFlow<SleepAudioPlaybackState> = sleepAudioEngine.state
 
@@ -637,9 +642,10 @@ class LifeBuddyViewModel(
                 syncCozyRoomCatalog(userTriggered = false)
             }
             val currentLockCfg = localStore.getHabitLockdownConfig()
+            val cleanSignedInEmail = signedInEmail?.trim().orEmpty()
             val resolvedEmail = when {
                 isValidEmailFormat(currentLockCfg.guardianEmail) -> currentLockCfg.guardianEmail.trim()
-                isValidEmailFormat(signedInEmail.orEmpty()) -> signedInEmail!!.trim()
+                isValidEmailFormat(cleanSignedInEmail) -> cleanSignedInEmail
                 else -> DEFAULT_PARENT_GUARDIAN_EMAIL
             }
             if (currentLockCfg.guardianEmail.trim() != resolvedEmail) {
@@ -1163,6 +1169,10 @@ class LifeBuddyViewModel(
                     markStreakGoalMetForKid(kidId)
                     refreshDailyQuestsForKid(kidId, waterDelta = 1)
                     _statusBanner.value = "Awesome! Water check-in complete +${StarEarnReason.WATER_CHECKIN.stars}⭐ 💧✨"
+                    CelebrationEventBus.emit(
+                        style = CelebrationStyle.WATER_SPLASH,
+                        badgeText = "💧 Water Hero! +${StarEarnReason.WATER_CHECKIN.stars}⭐"
+                    )
                     speakReminderSlotCheer(
                         CustomVoiceSlot.WATER_REMINDER,
                         "Way to go ${currentProfileOrDefault().childName}! Awesome water check in!"
@@ -1218,6 +1228,10 @@ class LifeBuddyViewModel(
                 markStreakGoalMetForKid(kidId)
                 refreshDailyQuestsForKid(kidId, movementDelta = 1)
                 _statusBanner.value = "Great movement break! +${StarEarnReason.MOVEMENT_BREAK.stars}⭐ 🏃✨"
+                CelebrationEventBus.emit(
+                    style = CelebrationStyle.CONFETTI_SHOWER,
+                    badgeText = "🏃 Move Break! +${StarEarnReason.MOVEMENT_BREAK.stars}⭐"
+                )
                 speakReminderSlotCheer(
                     CustomVoiceSlot.MOVEMENT_CHEER,
                     "Awesome move break ${currentProfileOrDefault().childName}! High five!"
@@ -1281,6 +1295,19 @@ class LifeBuddyViewModel(
                 markStreakGoalMetForKid(kidId)
                 val doneCount = refreshed.count { it.enabled && it.isCompletedOn(today) }
                 refreshDailyQuestsForKid(kidId, explicitRoutinesDone = doneCount)
+                val finishedCategory = (task.resolvedCategory() == RoutineCategory.MORNING && morningDone) ||
+                    (task.resolvedCategory() == RoutineCategory.BEDTIME && bedtimeDone)
+                if (finishedCategory) {
+                    CelebrationEventBus.emit(
+                        style = CelebrationStyle.FIREWORK_MILESTONE,
+                        badgeText = "🎆 ${task.resolvedCategory().label} Routine Complete!"
+                    )
+                } else {
+                    CelebrationEventBus.emit(
+                        style = CelebrationStyle.STAR_FOUNTAIN,
+                        badgeText = "⭐ ${task.title} Done! +${StarEarnReason.ROUTINE_STEP.stars}⭐"
+                    )
+                }
             }
         }
     }
@@ -1465,6 +1492,10 @@ class LifeBuddyViewModel(
             val ok = localStore.verifyAndClearTreeBuddyPasscode(entered, guardianHash)
             if (ok) {
                 _statusBanner.value = "Little Tree Buddy is blooming happy! 🌳✨"
+                CelebrationEventBus.emit(
+                    style = CelebrationStyle.FIREWORK_MILESTONE,
+                    badgeText = "🌳✨ Tree Buddy Blooming!"
+                )
             }
             onResult(ok)
         }
@@ -1611,6 +1642,17 @@ class LifeBuddyViewModel(
             }
             if (enabled) {
                 speakDaytimeCheer("Hi ${currentProfileOrDefault().childName}! Buddy Voice Cheer is ready!")
+            }
+        }
+    }
+
+    fun setReducedMotionEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            localStore.setReducedMotionEnabled(enabled)
+            _statusBanner.value = if (enabled) {
+                "Reduced Motion ON ✨ Gentle calm transitions enabled"
+            } else {
+                "Full Playful Animations ON 🎉 Sparkles and bouncy springs active!"
             }
         }
     }
@@ -1800,6 +1842,12 @@ class LifeBuddyViewModel(
                 !wasPlaced -> "${item.emoji} ${item.title} placed in ${mascotConfig.value.name}'s room!"
                 else -> "${item.emoji} ${item.title} is already in your cozy room! ✨"
             }
+            if (!wasOwned) {
+                CelebrationEventBus.emit(
+                    style = CelebrationStyle.STAR_FOUNTAIN,
+                    badgeText = "🛋️ Unlocked ${item.emoji} ${item.title}!"
+                )
+            }
         }
     }
 
@@ -1971,8 +2019,16 @@ class LifeBuddyViewModel(
             localStore.saveKidMascotBond(kidId, nextBond)
             localStore.saveKidStarRewards(kidId, finalRewards)
             _statusBanner.value = if (levelBonusStars > 0) {
+                CelebrationEventBus.emit(
+                    style = CelebrationStyle.FIREWORK_MILESTONE,
+                    badgeText = "💖 ${mascot.name} Bond Lv.${nextBond.bondLevel}! +$levelBonusStars⭐"
+                )
                 "💖 ${treat.emoji} ${mascot.name} loved ${treat.title} & leveled up to Lv.${nextBond.bondLevel}! +$levelBonusStars ⭐"
             } else {
+                CelebrationEventBus.emit(
+                    style = CelebrationStyle.STAR_FOUNTAIN,
+                    badgeText = "${treat.emoji} ${mascot.name} loved the treat!"
+                )
                 "${treat.emoji} ${nextBond.lastReactionText}"
             }
             speakDaytimeCheer(
@@ -2000,6 +2056,10 @@ class LifeBuddyViewModel(
                 stars = badge.rewardStars
             )
             _statusBanner.value = "🏆 Claimed ${badge.emoji} ${badge.title}! +${badge.rewardStars} ⭐"
+            CelebrationEventBus.emit(
+                style = CelebrationStyle.FIREWORK_MILESTONE,
+                badgeText = "🏆 ${badge.title} +${badge.rewardStars}⭐"
+            )
             speakDaytimeCheer("Woohoo ${currentProfileOrDefault().childName}! You claimed the ${badge.title} trophy!")
         }
     }
@@ -2012,6 +2072,10 @@ class LifeBuddyViewModel(
             val (_, redeemed) = localStore.redeemRewardItem(item)
             if (redeemed) {
                 _statusBanner.value = "🎉 Approved! Redeemed ${item.emoji} ${item.title} (-${item.costStars}⭐)"
+                CelebrationEventBus.emit(
+                    style = CelebrationStyle.CONFETTI_SHOWER,
+                    badgeText = "🎁 Redeemed ${item.emoji} ${item.title}!"
+                )
             }
         }
         return true
@@ -2289,6 +2353,10 @@ class LifeBuddyViewModel(
                 _statusBanner.value = if (wasOwned) {
                     "${accessory.emoji} ${accessory.title} equipped!"
                 } else {
+                    CelebrationEventBus.emit(
+                        style = CelebrationStyle.STAR_FOUNTAIN,
+                        badgeText = "✨ Unlocked ${accessory.emoji} ${accessory.title}!"
+                    )
                     "🎉 Unlocked ${accessory.emoji} ${accessory.title} (-${cost}⭐)"
                 }
             } else {
@@ -2359,6 +2427,10 @@ class LifeBuddyViewModel(
                 _statusBanner.value = if (wasOwned) {
                     "${outfit.emoji} ${outfit.title} equipped!"
                 } else {
+                    CelebrationEventBus.emit(
+                        style = CelebrationStyle.STAR_FOUNTAIN,
+                        badgeText = "🧥 Unlocked ${outfit.emoji} ${outfit.title}!"
+                    )
                     "🎉 Unlocked & equipped ${outfit.emoji} ${outfit.title} (-${outfit.starCost}⭐)"
                 }
             } else {
@@ -2424,6 +2496,10 @@ class LifeBuddyViewModel(
                 localStore.saveKidDailyQuests(kidId, updatedQuests)
                 localStore.saveKidStarRewards(kidId, updatedRewards)
                 _statusBanner.value = "🎯 Quest Complete! +${target?.rewardStars ?: 15} ⭐"
+                CelebrationEventBus.emit(
+                    style = CelebrationStyle.FIREWORK_MILESTONE,
+                    badgeText = "🎯 Quest Complete! +${target?.rewardStars ?: 15}⭐"
+                )
             }
         }
     }
@@ -2790,6 +2866,40 @@ class LifeBuddyViewModel(
             false
         }
 
+        val baseSnapshot = AppGuardManager.buildEmailSnapshot(appContext, localStore)
+        val todayKey = LifeBuddyRepository.todayDateKey()
+        val liveLogs = (habitLogsState.value as? UiState.Success)?.data
+        val liveSchedules = (schedulesState.value as? UiState.Success)?.data
+        val liveRoutines = (routinesState.value as? UiState.Success)?.data
+        val livePerms = AppGuardManager.getPermissionStatus(appContext).also {
+            _appGuardPermissions.value = it
+        }
+        val liveMascot = mascotConfig.value
+        val liveStreak = streakState.value.currentStreakDays.coerceAtLeast(baseSnapshot.streakDays)
+        val liveWaterCompleted = liveLogs?.firstOrNull { it.dateKey == todayKey }
+            ?.waterCompletedCount?.toInt()?.coerceAtLeast(0)
+            ?: baseSnapshot.waterCompleted
+        val liveWaterGoal = liveSchedules?.count {
+            it.resolvedType() == ScheduleType.HYDRATION && it.enabled
+        }?.coerceAtLeast(3) ?: baseSnapshot.waterGoal
+        val enabledLiveRoutines = liveRoutines?.filter { it.enabled }
+        val liveRoutinesTotal = enabledLiveRoutines?.size?.coerceAtLeast(1) ?: baseSnapshot.routinesTotal
+        val liveRoutinesCompleted = enabledLiveRoutines?.count { it.isCompletedOn(todayKey) }
+            ?: baseSnapshot.routinesCompleted
+        val emailSnapshot = baseSnapshot.copy(
+            activeShieldsCount = livePerms.coreReadyCount,
+            overlayReady = livePerms.overlayGranted,
+            accessibilityReady = livePerms.accessibilityEnabled && livePerms.accessibilityBoundLive,
+            usageAccessReady = livePerms.usageStatsGranted,
+            waterCompleted = liveWaterCompleted,
+            waterGoal = liveWaterGoal,
+            routinesCompleted = liveRoutinesCompleted,
+            routinesTotal = liveRoutinesTotal,
+            streakDays = liveStreak,
+            mascotEmoji = liveMascot.species.emoji,
+            mascotName = liveMascot.name.ifBlank { baseSnapshot.mascotName }
+        )
+
         val emailResult = if (isValidEmailFormat(state.resolvedRecipientEmail)) {
             GuardianEmailSender.sendRotatingPasscodeEmail(
                 context = appContext,
@@ -2798,7 +2908,8 @@ class LifeBuddyViewModel(
                 passcode = code,
                 reason = details,
                 lockTitle = lockTitle,
-                rotationSequence = state.rotationSequence
+                rotationSequence = state.rotationSequence,
+                snapshot = emailSnapshot
             )
         } else {
             EmailSendResult.Failed("Invalid parent email")
@@ -3056,11 +3167,7 @@ class LifeBuddyViewModel(
             val next = AlarmScheduler.findNextAlarm(activeList)
             val telemetry = localStore.getSnapshotTelemetry()
             val pm = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
-            val ignoringBattery = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && pm != null) {
-                pm.isIgnoringBatteryOptimizations(appContext.packageName)
-            } else {
-                true
-            }
+            val ignoringBattery = pm?.isIgnoringBatteryOptimizations(appContext.packageName) ?: true
             _systemHealth.value = SystemHealthSnapshot(
                 notificationsGranted = NotificationHelper.hasNotificationPermission(appContext),
                 exactAlarmAllowed = alarmScheduler.canScheduleExactAlarms(),

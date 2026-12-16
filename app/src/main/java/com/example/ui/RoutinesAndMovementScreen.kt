@@ -1,5 +1,8 @@
 package com.example.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.LifeBuddyRepository
@@ -46,6 +50,9 @@ import com.example.model.RoutineCategory
 import com.example.model.RoutineTask
 import com.example.model.ScheduleItem
 import com.example.model.ScheduleType
+import com.example.ui.motion.LocalMotionPolicy
+import com.example.ui.motion.MotionSprings
+import com.example.ui.motion.rememberHapticChoreographer
 import com.example.ui.theme.LocalWellnessPalette
 import com.example.viewmodel.MuscleCoachState
 
@@ -76,6 +83,8 @@ fun RoutinesAndMovementScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWellnessPalette.current
+    val motionPolicy = LocalMotionPolicy.current
+    val haptics = rememberHapticChoreographer()
     val todayKey = remember { LifeBuddyRepository.todayDateKey() }
     val todayLog = remember(habitLogs, todayKey) {
         habitLogs.firstOrNull { it.dateKey == todayKey } ?: DailyHabitLog(dateKey = todayKey)
@@ -187,19 +196,30 @@ fun RoutinesAndMovementScreen(
                 } else {
                     items(filteredRoutines, key = { it.id }) { task ->
                         val completed = task.isCompletedOn(todayKey)
+                        val containerColor by animateColorAsState(
+                            targetValue = if (completed) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            animationSpec = tween(220),
+                            label = "routineCardColor_${task.id}"
+                        )
+                        val checkScale by animateFloatAsState(
+                            targetValue = if (completed && !motionPolicy.isReduced) 1.16f else 1f,
+                            animationSpec = if (motionPolicy.isReduced) MotionSprings.ReducedFade else MotionSprings.PlayfulPop,
+                            label = "routineCheckScale_${task.id}"
+                        )
                         Card(
                             shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (completed) {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surface
-                                }
-                            ),
+                            colors = CardDefaults.cardColors(containerColor = containerColor),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(20.dp))
-                                .clickable { onToggleRoutine(task) }
+                                .clickable {
+                                    if (!completed) haptics.confirm() else haptics.tick()
+                                    onToggleRoutine(task)
+                                }
                                 .testTag("routine_task_${task.id}")
                         ) {
                             Row(
@@ -212,7 +232,12 @@ fun RoutinesAndMovementScreen(
                                 Surface(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surface,
-                                    modifier = Modifier.size(46.dp)
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .graphicsLayer {
+                                            scaleX = if (completed && !motionPolicy.isReduced) 1.06f else 1f
+                                            scaleY = if (completed && !motionPolicy.isReduced) 1.06f else 1f
+                                        }
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(task.emoji, style = MaterialTheme.typography.titleLarge)
@@ -238,7 +263,12 @@ fun RoutinesAndMovementScreen(
                                     imageVector = if (completed) LucideIcons.CircleCheck else LucideIcons.Circle,
                                     contentDescription = if (completed) "Completed" else "Not completed",
                                     tint = if (completed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .graphicsLayer {
+                                            scaleX = checkScale
+                                            scaleY = checkScale
+                                        }
                                 )
                             }
                         }

@@ -73,6 +73,8 @@ fun ChildSettingsScreen(
     voicePrefs: VoicePreferencesState = VoicePreferencesState(),
     streakState: StreakState = StreakState(),
     healthAssessment: DailyHealthAssessment? = null,
+    reducedMotionEnabled: Boolean = false,
+    onToggleReducedMotion: (Boolean) -> Unit = {},
     onToggleVoiceCheer: (Boolean) -> Unit = {},
     onSelectVoicePersona: (BuddyVoicePersona) -> Unit = {},
     onPreviewVoicePersona: (BuddyVoicePersona) -> Unit = {},
@@ -321,6 +323,31 @@ fun ChildSettingsScreen(
                                 text = "Theme settings are managed in Guardian Mode.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Reduced Motion",
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                                Text(
+                                    text = "Calm, gentle fades with fewer sparkles and particles",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = reducedMotionEnabled,
+                                onCheckedChange = onToggleReducedMotion,
+                                modifier = Modifier.testTag("settings_reduced_motion_toggle")
                             )
                         }
                     }

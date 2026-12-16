@@ -8,8 +8,16 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,7 +58,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -60,8 +71,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.SystemHealthSnapshot
+import com.example.ui.motion.LocalMotionPolicy
+import com.example.ui.motion.MotionSprings
+import com.example.ui.motion.rememberHapticChoreographer
 import com.example.ui.theme.LocalWellnessPalette
 import com.example.viewmodel.GoogleSignInButton
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -71,23 +88,70 @@ fun SimpleLaunchSplash(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWellnessPalette.current
-    val scale = remember { Animatable(0.72f) }
-    val alpha = remember { Animatable(0f) }
+    val motionPolicy = LocalMotionPolicy.current
+    val haptics = rememberHapticChoreographer()
 
-    LaunchedEffect(Unit) {
-        launch {
-            alpha.animateTo(1f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+    val mascotScaleX = remember { Animatable(if (motionPolicy.isReduced) 1f else 0.72f) }
+    val mascotScaleY = remember { Animatable(if (motionPolicy.isReduced) 1f else 0.72f) }
+    val mascotOffsetY = remember { Animatable(if (motionPolicy.isReduced) 0f else -42f) }
+    val mascotAlpha = remember { Animatable(0f) }
+    val haloScale = remember { Animatable(if (motionPolicy.isReduced) 1f else 0.45f) }
+    val titleAlpha = remember { Animatable(0f) }
+    val titleOffsetY = remember { Animatable(if (motionPolicy.isReduced) 0f else 22f) }
+    val subtitleAlpha = remember { Animatable(0f) }
+
+    val ambientOrbit = if (!motionPolicy.isReduced && motionPolicy.enableInfiniteAmbient) {
+        val infinite = rememberInfiniteTransition(label = "splashFireflies")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 4200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "splashOrbitAngle"
+        ).value
+    } else {
+        0f
+    }
+
+    LaunchedEffect(motionPolicy.isReduced) {
+        if (motionPolicy.isReduced) {
+            launch { mascotAlpha.animateTo(1f, tween(150)) }
+            launch { titleAlpha.animateTo(1f, tween(150)) }
+            subtitleAlpha.animateTo(1f, tween(150))
+            delay(500L)
+            onFinished()
+            return@LaunchedEffect
         }
-        scale.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessLow
-            )
-        )
-        delay(850L)
+
+        // Beat 1: Aurora bloom & mascot drop with anticipation
+        launch { mascotAlpha.animateTo(1f, tween(220)) }
+        launch { haloScale.animateTo(1.08f, MotionSprings.UiNavFloat) }
+        launch { mascotOffsetY.animateTo(0f, MotionSprings.CharacterBounce) }
+        launch { mascotScaleX.animateTo(1.16f, tween(150, easing = FastOutSlowInEasing)) }
+        mascotScaleY.animateTo(0.84f, tween(150, easing = FastOutSlowInEasing))
+
+        // Beat 2: Squash-and-stretch rebound + gentle tactile pop
+        haptics.mascotSquish()
+        launch { mascotScaleX.animateTo(1f, MotionSprings.PlayfulPop) }
+        launch { mascotScaleY.animateTo(1f, MotionSprings.PlayfulPop) }
+        launch { haloScale.animateTo(1f, MotionSprings.GentleSettle) }
+
+        delay(110L)
+        // Beat 3: Staggered brand title & tagline rise
+        launch { titleAlpha.animateTo(1f, tween(260)) }
+        launch { titleOffsetY.animateTo(0f, MotionSprings.UiNavFloat) }
+        delay(120L)
+        subtitleAlpha.animateTo(1f, tween(240))
+
+        delay(680L)
         onFinished()
     }
+
+    val fireflyCount = if (motionPolicy.isReduced) 0 else (motionPolicy.maxParticles / 4).coerceIn(4, 14)
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val secondaryColor = MaterialTheme.colorScheme.tertiary
 
     Box(
         modifier = modifier
@@ -95,7 +159,7 @@ fun SimpleLaunchSplash(
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        palette.heroStart.copy(alpha = 0.65f),
+                        palette.heroStart.copy(alpha = 0.72f),
                         MaterialTheme.colorScheme.background,
                         palette.waterSoft
                     )
@@ -109,19 +173,56 @@ fun SimpleLaunchSplash(
             .testTag("launch_splash_screen"),
         contentAlignment = Alignment.Center
     ) {
+        if (fireflyCount > 0) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val center = Offset(size.width * 0.5f, size.height * 0.44f)
+                val baseRadius = size.minDimension * 0.24f * haloScale.value
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            primaryColor.copy(alpha = 0.24f * mascotAlpha.value),
+                            secondaryColor.copy(alpha = 0.12f * mascotAlpha.value),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = baseRadius * 1.9f
+                    ),
+                    radius = baseRadius * 1.9f,
+                    center = center
+                )
+                for (i in 0 until fireflyCount) {
+                    val phase = ambientOrbit + i * ((2f * PI.toFloat()) / fireflyCount)
+                    val orbitDist = baseRadius * (1.05f + (i % 3) * 0.32f)
+                    val fx = center.x + cos(phase) * orbitDist
+                    val fy = center.y + sin(phase * 1.25f) * (orbitDist * 0.72f)
+                    val twinkle = 0.45f + 0.55f * ((sin(ambientOrbit * 2f + i) + 1f) * 0.5f)
+                    val dotColor = if (i % 2 == 0) Color(0xFFFFD54F) else primaryColor
+                    drawCircle(
+                        color = dotColor.copy(alpha = (0.65f * twinkle * mascotAlpha.value).coerceIn(0f, 1f)),
+                        radius = (4.dp.toPx() + (i % 3) * 2.dp.toPx()),
+                        center = Offset(fx, fy)
+                    )
+                }
+            }
+        }
+
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier
-                .padding(32.dp)
-                .scale(scale.value)
-                .alpha(alpha.value)
+            modifier = Modifier.padding(32.dp)
         ) {
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 6.dp,
-                modifier = Modifier.size(144.dp)
+                shadowElevation = 10.dp,
+                modifier = Modifier
+                    .size(152.dp)
+                    .graphicsLayer {
+                        scaleX = mascotScaleX.value
+                        scaleY = mascotScaleY.value
+                        translationY = mascotOffsetY.value.dp.toPx()
+                        alpha = mascotAlpha.value
+                    }
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_wellness_buddy),
@@ -136,18 +237,27 @@ fun SimpleLaunchSplash(
                 text = "LifeBuddy",
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.graphicsLayer {
+                    alpha = titleAlpha.value
+                    translationY = titleOffsetY.value.dp.toPx()
+                }
             )
             Text(
                 text = "Water • Stretches • Cozy Sleep",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                modifier = Modifier.graphicsLayer {
+                    alpha = subtitleAlpha.value
+                }
             )
             WellnessShimmerProgressBar(
                 progress = null,
                 height = 8.dp,
-                modifier = Modifier.widthIn(max = 220.dp)
+                modifier = Modifier
+                    .widthIn(max = 220.dp)
+                    .alpha(subtitleAlpha.value)
             )
         }
     }

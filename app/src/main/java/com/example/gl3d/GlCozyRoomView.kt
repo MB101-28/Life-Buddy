@@ -1,5 +1,6 @@
 package com.example.gl3d
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -13,6 +14,9 @@ import android.opengl.GLES20
 import android.opengl.GLUtils
 import android.opengl.Matrix
 import android.view.TextureView
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -225,7 +229,8 @@ private class GlCozySceneRenderer {
             for (item in cachedSortedItems) {
                 val (wx, wz) = GlMath.fractionToWorldXZ(item.xFraction, item.yFraction)
                 val isSelected = item.instanceId == scene.selectedInstanceId
-                val liftY = if (isSelected) 0.04f + 0.02f * sin(animTimeSec * 4.5f) else 0f
+                val liftY = if (isSelected) 0.045f + 0.025f * sin(animTimeSec * 4.5f) else 0f
+                val pulseGlow = if (isSelected) (0.68f + 0.32f * sin(animTimeSec * 4.8f)) else 0f
                 val parts = GlCozyModels.buildFurnitureParts(item.itemId, item.flipped, animTimeSec)
                 drawParts(
                     parts = parts,
@@ -233,7 +238,7 @@ private class GlCozySceneRenderer {
                     parentX = wx,
                     parentY = liftY,
                     parentZ = wz,
-                    highlight = if (isSelected) 0.9f else 0f
+                    highlight = pulseGlow
                 )
             }
         } else {
@@ -254,7 +259,7 @@ private class GlCozySceneRenderer {
         }
 
         // 3. Always render sculpted 3D Mascot (Adaptive Lite detail on 1GB devices) + Pet Pal + Soft Shadow
-        val mascotBounce = sin((1f - petBounceAmplitude) * Math.PI.toFloat()) * petBounceAmplitude
+        val mascotBounce = kotlin.math.abs(sin((1f - petBounceAmplitude) * Math.PI.toFloat() * 2.2f)) * petBounceAmplitude
         val bounce01 = mascotBounce.coerceIn(0f, 1f)
         val mascotParts = GlCozyModels.buildMascotHdParts(
             config = scene.mascot,
@@ -367,6 +372,7 @@ private class GlCozySceneRenderer {
     }
 }
 
+@SuppressLint("ViewConstructor")
 private class GlCozyTextureView(
     context: Context,
     private val renderer: GlCozySceneRenderer
@@ -433,7 +439,8 @@ private class GlTextureRenderThread(
     private val renderer: GlCozySceneRenderer
 ) : Thread("LifeBuddyGlThread") {
 
-    private val lock = Object()
+    private val lock = ReentrantLock()
+    private val stateChanged = lock.newCondition()
     private var surfaceTexture: SurfaceTexture? = null
     private var width = 1
     private var height = 1
@@ -450,51 +457,51 @@ private class GlTextureRenderThread(
     private var hasEglSurface = false
     private var surfaceCreatedNotified = false
 
-    fun hasExited(): Boolean = synchronized(lock) { exited }
+    fun hasExited(): Boolean = lock.withLock { exited }
 
     fun setPaused(isPaused: Boolean) {
-        synchronized(lock) {
+        lock.withLock {
             if (paused != isPaused) {
                 paused = isPaused
-                lock.notifyAll()
+                stateChanged.signalAll()
             }
         }
     }
 
     fun onSurfaceAvailable(surface: SurfaceTexture, w: Int, h: Int) {
-        synchronized(lock) {
+        lock.withLock {
             surfaceTexture = surface
             width = w.coerceAtLeast(1)
             height = h.coerceAtLeast(1)
             sizeChanged = true
-            lock.notifyAll()
+            stateChanged.signalAll()
         }
     }
 
     fun onSurfaceSizeChanged(surface: SurfaceTexture, w: Int, h: Int) {
-        synchronized(lock) {
+        lock.withLock {
             if (surfaceTexture === surface || surfaceTexture == null) {
                 surfaceTexture = surface
                 width = w.coerceAtLeast(1)
                 height = h.coerceAtLeast(1)
                 sizeChanged = true
-                lock.notifyAll()
+                stateChanged.signalAll()
             }
         }
     }
 
     fun onSurfaceDestroyed(surface: SurfaceTexture) {
-        synchronized(lock) {
+        lock.withLock {
             if (surfaceTexture === surface || surfaceTexture == null) {
                 surfaceTexture = null
             }
-            lock.notifyAll()
+            stateChanged.signalAll()
             val deadlineMs = System.currentTimeMillis() + 500L
             while (hasEglSurface && !exited && System.currentTimeMillis() < deadlineMs) {
                 val remaining = deadlineMs - System.currentTimeMillis()
                 if (remaining > 0L) {
                     try {
-                        lock.wait(remaining)
+                        stateChanged.await(remaining, TimeUnit.MILLISECONDS)
                     } catch (_: InterruptedException) {
                         currentThread().interrupt()
                         break
@@ -505,11 +512,11 @@ private class GlTextureRenderThread(
     }
 
     fun requestExitAndWait() {
-        synchronized(lock) {
+        lock.withLock {
             shouldExit = true
             paused = true
             surfaceTexture = null
-            lock.notifyAll()
+            stateChanged.signalAll()
         }
         try {
             join(800L)
@@ -527,28 +534,28 @@ private class GlTextureRenderThread(
                 var notifyCreated = false
                 var notifySizeChanged = false
 
-                synchronized(lock) {
+                lock.withLock {
                     while (true) {
                         if (shouldExit) {
                             destroyEglContextLocked()
                             exited = true
-                            lock.notifyAll()
+                            stateChanged.signalAll()
                             return
                         }
 
                         val st = surfaceTexture
                         if (hasEglSurface && (paused || st == null)) {
                             destroyEglSurfaceLocked()
-                            lock.notifyAll()
+                            stateChanged.signalAll()
                         }
 
                         if (!paused && st != null && width > 0 && height > 0) {
                             if (!hasEglContext && !initEglContextLocked()) {
-                                lock.wait(32L)
+                                stateChanged.await(32L, TimeUnit.MILLISECONDS)
                                 continue
                             }
                             if (!hasEglSurface && !createEglSurfaceLocked(st)) {
-                                lock.wait(32L)
+                                stateChanged.await(32L, TimeUnit.MILLISECONDS)
                                 continue
                             }
                             if (!surfaceCreatedNotified) {
@@ -564,7 +571,7 @@ private class GlTextureRenderThread(
                             break
                         }
 
-                        lock.wait()
+                        stateChanged.await()
                     }
                 }
 
@@ -577,7 +584,7 @@ private class GlTextureRenderThread(
                 }
 
                 // Guard against surface disappearing before draw/swap
-                val stillValid = synchronized(lock) {
+                val stillValid = lock.withLock {
                     !shouldExit && !paused && surfaceTexture === activeSurface && hasEglSurface
                 }
                 if (!stillValid) continue
@@ -586,13 +593,13 @@ private class GlTextureRenderThread(
                 val swapped = EGL14.eglSwapBuffers(eglDisplay, eglSurface)
                 if (!swapped) {
                     val err = EGL14.eglGetError()
-                    synchronized(lock) {
+                    lock.withLock {
                         if (err == EGL14.EGL_CONTEXT_LOST) {
                             destroyEglContextLocked()
                         } else {
                             destroyEglSurfaceLocked()
                         }
-                        lock.notifyAll()
+                        stateChanged.signalAll()
                     }
                     continue
                 }
@@ -601,9 +608,9 @@ private class GlTextureRenderThread(
                 val elapsedMs = (System.nanoTime() - frameStartNs) / 1_000_000L
                 val sleepMs = targetFrameMs - elapsedMs
                 if (sleepMs > 1L) {
-                    synchronized(lock) {
+                    lock.withLock {
                         if (!shouldExit && !paused && surfaceTexture === activeSurface) {
-                            lock.wait(sleepMs)
+                            stateChanged.await(sleepMs, TimeUnit.MILLISECONDS)
                         }
                     }
                 }
@@ -611,10 +618,10 @@ private class GlTextureRenderThread(
         } catch (_: InterruptedException) {
             currentThread().interrupt()
         } finally {
-            synchronized(lock) {
+            lock.withLock {
                 destroyEglContextLocked()
                 exited = true
-                lock.notifyAll()
+                stateChanged.signalAll()
             }
         }
     }

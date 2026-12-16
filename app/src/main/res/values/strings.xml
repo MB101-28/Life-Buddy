@@ -2,4 +2,9 @@
     <string name="app_name">LifeBuddy</string>
     <string name="widget_description">Customizable LifeBuddy wellness widget for hydration, stars, alarms, and sleep lock</string>
     <string name="app_guard_accessibility_description">Whole-Phone Sleep Lock and App Guard keeps bedtime and habit focus calm by blocking other apps while Sleep Lock or Habit Lockdown is active.</string>
+    <string name="guard_shield_badge">✨ AURORA SLEEP SHIELD ACTIVE</string>
+    <string name="guard_unlock_button">🔓 Unlock with Rotating Passcode</string>
+    <string name="guard_return_sleep_button">🌙 Return to LifeBuddy Sleep Screen</string>
+    <string name="guard_emergency_call_button">📞 Emergency Call</string>
+    <string name="guard_open_allowed_app">✅ Open Allowed: %1$s</string>
 </resources>

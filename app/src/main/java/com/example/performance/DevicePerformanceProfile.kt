@@ -116,6 +116,7 @@ object PerformanceRuntime {
         trimListeners.remove(listener)
     }
 
+    @Suppress("DEPRECATION")
     fun notifyTrimMemory(level: Int) {
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
             level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
