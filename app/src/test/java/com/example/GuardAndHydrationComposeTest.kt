@@ -2,17 +2,21 @@ package com.example
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
 import com.example.email.GuardianEmailSender
 import com.example.email.GuardianEmailSnapshot
 import com.example.guard.ActiveGuardSnapshot
 import com.example.guard.AppGuardManager
 import com.example.model.AppGuardConfig
 import com.example.model.AppGuardPermissionStatus
+import com.example.model.DailyScreenTimeState
 import com.example.model.HabitLockdownState
 import com.example.model.HydrationStreakDay
 import com.example.model.HydrationStreakState
@@ -20,9 +24,13 @@ import com.example.model.LockScope
 import com.example.model.RotatingPasscodeState
 import com.example.model.SleepLockConfig
 import com.example.model.SleepLockStatus
+import com.example.model.SystemHealthSnapshot
 import com.example.model.UserProfile
 import com.example.model.sha256Hex
+import com.example.ui.AuthScreen
 import com.example.ui.BedtimeScreen
+import com.example.ui.ChildSettingsScreen
+import com.example.ui.GuardianDashboardScreen
 import com.example.ui.HydrationStreakCard
 import com.example.ui.SleepLockScreen
 import com.example.ui.theme.LifeBuddyTheme
@@ -282,13 +290,14 @@ class GuardAndHydrationComposeTest {
 
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("sleep_lock_permission_alert_card").assertIsDisplayed()
-        composeRule.onNodeWithText("⚠️ 0/3 Shields Ready • Screen Pinning Unpinned").assertIsDisplayed()
+        composeRule.onNodeWithText("⚠️ 0/3 Shields Ready • Enable All 3 to Lock").assertIsDisplayed()
     }
 
     @Test
-    fun `BedtimeScreen guides user through Shield Setup Wizard before locking when Overlay or Accessibility is off`() {
+    fun `BedtimeScreen requires all 3 shields before locking and lets parents edit passcode email`() {
         var lockNowTriggered = false
         var overlayOpened = false
+        var savedEmail = ""
 
         composeRule.setContent {
             LifeBuddyTheme {
@@ -303,6 +312,7 @@ class GuardAndHydrationComposeTest {
                         accessibilityBoundLive = false,
                         usageStatsGranted = false
                     ),
+                    onSaveParentEmail = { email, _ -> savedEmail = email },
                     onStartSleepLockNow = { lockNowTriggered = true },
                     onOpenOverlaySettings = { overlayOpened = true },
                     onToggleSleepItem = { _, _ -> },
@@ -313,12 +323,23 @@ class GuardAndHydrationComposeTest {
         }
 
         composeRule.waitForIdle()
+        // Parent passcode email card works in Bedtime screen before locking
+        composeRule.onNodeWithTag("bedtime_parent_email_input")
+            .performScrollTo()
+            .performTextReplacement("parent.night@example.com")
+        composeRule.onNodeWithTag("bedtime_parent_email_save_button")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals("parent.night@example.com", savedEmail)
+
         composeRule.onNodeWithTag("bedtime_lock_now_button").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        // Guided Shield Setup Wizard opens instead of starting an unshielded lock
+        // Guided Shield Setup Wizard opens with NO unshielded in-app-only bypass
         composeRule.onNodeWithTag("bedtime_shield_wizard_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("wizard_activate_full_lock_button").assertIsNotEnabled()
+        composeRule.onNodeWithTag("wizard_in_app_only_fallback_button").assertDoesNotExist()
         assertFalse(lockNowTriggered)
 
         // Enabling Overlay opens settings while keeping wizard open for auto-refresh on resume
@@ -326,14 +347,136 @@ class GuardAndHydrationComposeTest {
         composeRule.waitForIdle()
         assertTrue(overlayOpened)
         composeRule.onNodeWithTag("bedtime_shield_wizard_dialog").assertIsDisplayed()
+    }
 
-        // Explicit secondary fallback allows in-app-only timer confirmation
-        composeRule.onNodeWithTag("wizard_in_app_only_fallback_button").performScrollTo().performClick()
+    @Test
+    fun `AuthScreen, ChildSettingsScreen, and GuardianDashboardScreen expose parent email setup and strict 3-shield gate`() {
+        var onboardingSavedEmail = ""
+        composeRule.setContent {
+            LifeBuddyTheme {
+                AuthScreen(
+                    onAuthSuccess = {},
+                    onContinueAsGuest = {},
+                    initialParentEmail = "",
+                    onSaveParentEmail = { onboardingSavedEmail = it }
+                )
+            }
+        }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("bedtime_lock_now_confirm").assertIsDisplayed()
-        composeRule.onNodeWithTag("bedtime_lock_now_confirm").performClick()
+        composeRule.onNodeWithTag("onboarding_parent_email_input")
+            .performScrollTo()
+            .performTextReplacement("family.mom@example.com")
+        composeRule.onNodeWithTag("onboarding_parent_email_save_button")
+            .performScrollTo()
+            .performClick()
         composeRule.waitForIdle()
-        assertTrue(lockNowTriggered)
+        assertEquals("family.mom@example.com", onboardingSavedEmail)
+    }
+
+    @Test
+    fun `ChildSettingsScreen allows saving parent passcode email`() {
+        var settingsSavedEmail = ""
+        val sampleHealth = SystemHealthSnapshot(
+            notificationsGranted = true,
+            exactAlarmAllowed = true,
+            batteryOptimizationIgnored = true,
+            activeSchedulesCount = 2,
+            nextAlarmLabel = "Morning Wake-Up",
+            nextAlarmTimeMillis = null,
+            lastNotificationMillis = null,
+            lastBootRecoveryMillis = null,
+            lastRecoveryReason = null
+        )
+
+        composeRule.setContent {
+            LifeBuddyTheme {
+                ChildSettingsScreen(
+                    profile = UserProfile(userId = "u1", childName = "Maya"),
+                    isGuestMode = true,
+                    systemHealth = sampleHealth,
+                    parentEmail = "",
+                    onSaveParentEmail = { email, _ -> settingsSavedEmail = email },
+                    onUpdateProfile = {},
+                    onGoogleSyncSuccess = {},
+                    onOpenBedtime = {},
+                    onOpenGuardianMode = {},
+                    onRefreshHealth = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_lazy_column")
+            .performScrollToNode(hasTestTag("settings_parent_email_save_button"))
+        composeRule.onNodeWithTag("settings_parent_email_input")
+            .performTextReplacement("dad.inbox@example.com")
+        composeRule.onNodeWithTag("settings_parent_email_save_button")
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals("dad.inbox@example.com", settingsSavedEmail)
+    }
+
+    @Test
+    fun `GuardianDashboardScreen gates 8h Sleep Lock when any shield is inactive`() {
+        var guardianStartedLock = false
+        val sampleHealth = SystemHealthSnapshot(
+            notificationsGranted = true,
+            exactAlarmAllowed = true,
+            batteryOptimizationIgnored = true,
+            activeSchedulesCount = 2,
+            nextAlarmLabel = "Morning Wake-Up",
+            nextAlarmTimeMillis = null,
+            lastNotificationMillis = null,
+            lastBootRecoveryMillis = null,
+            lastRecoveryReason = null
+        )
+
+        composeRule.setContent {
+            LifeBuddyTheme {
+                GuardianDashboardScreen(
+                    profile = UserProfile(userId = "u1", childName = "Maya"),
+                    isGuestMode = true,
+                    schedules = emptyList(),
+                    routines = emptyList(),
+                    achievements = emptyList(),
+                    localPhotos = emptyList(),
+                    systemHealth = sampleHealth,
+                    screenTime = DailyScreenTimeState(),
+                    appGuardPermissions = AppGuardPermissionStatus(
+                        overlayGranted = true,
+                        accessibilityEnabled = true,
+                        accessibilityBoundLive = false,
+                        usageStatsGranted = true
+                    ),
+                    onLivePreviewProfile = {},
+                    onSaveProfile = {},
+                    onUpdateScreenTimeLimit = {},
+                    onStartManualSleepLockNow = { guardianStartedLock = true },
+                    onSaveSchedule = {},
+                    onDeleteSchedule = {},
+                    onSaveRoutine = {},
+                    onDeleteRoutine = {},
+                    onSaveAchievement = {},
+                    onDeleteAchievement = {},
+                    onApprovePhoto = {},
+                    onDeletePhoto = {},
+                    onDeleteAllPhotos = {},
+                    onUpdatePin = {},
+                    onRefreshHealth = {},
+                    onBuildBackupJson = { "{}" },
+                    onImportBackupJson = {},
+                    onResetCategory = {},
+                    onDeleteAllData = {},
+                    onSignOut = {},
+                    onBack = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("start_8h_sleep_lock_now_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("guardian_shield_gate_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("guardian_shield_gate_confirm_button").assertIsNotEnabled()
+        assertFalse(guardianStartedLock)
     }
 
     @Test

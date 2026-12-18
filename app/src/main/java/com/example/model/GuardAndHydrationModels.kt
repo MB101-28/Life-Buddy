@@ -370,6 +370,9 @@ data class AppGuardPermissionStatus(
     val isFullHardenedGuardReady: Boolean
         get() = overlayGranted && accessibilityEnabled && usageStatsGranted
 
+    val isAllShieldsLiveReady: Boolean
+        get() = overlayGranted && accessibilityEnabled && accessibilityBoundLive && usageStatsGranted
+
     val missingCoreCount: Int
         get() = listOf(overlayGranted, accessibilityEnabled, usageStatsGranted).count { !it }
 
@@ -411,6 +414,22 @@ private val SETTINGS_AND_TAMPER_PACKAGES = setOf(
     "com.android.vending"
 )
 
+fun isOverviewOrRecentsDescriptor(windowDescriptor: String): Boolean {
+    val lower = windowDescriptor.trim().lowercase()
+    if (lower.isBlank()) return false
+    return "recents" in lower ||
+        "overview" in lower ||
+        "quickstep" in lower ||
+        "recentapps" in lower ||
+        "recent_apps" in lower ||
+        "taskswitcher" in lower ||
+        "task_switcher" in lower ||
+        "task switcher" in lower ||
+        "app switcher" in lower ||
+        "app_switcher" in lower ||
+        "recentspanel" in lower
+}
+
 fun shouldBlockSystemUiOverlay(
     isSleepLocked: Boolean,
     isHabitLocked: Boolean,
@@ -424,13 +443,12 @@ fun shouldBlockSystemUiOverlay(
     if ("volume" in lower || "call" in lower || "emergency" in lower || "power" in lower) {
         return false
     }
-    return "notification" in lower ||
+    return isOverviewOrRecentsDescriptor(lower) ||
+        "notification" in lower ||
         "shade" in lower ||
         "quick settings" in lower ||
         "quick_settings" in lower ||
         "status bar" in lower ||
-        "recents" in lower ||
-        "overview" in lower ||
         "task" in lower ||
         "split" in lower ||
         "edge" in lower

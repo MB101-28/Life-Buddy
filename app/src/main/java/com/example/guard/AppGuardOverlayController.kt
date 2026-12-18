@@ -29,6 +29,7 @@ import android.widget.TextView
 import com.example.R
 import com.example.background.AlarmScheduler
 import com.example.background.NotificationHelper
+import com.example.compat.AndroidCompat
 import com.example.data.LocalPreferencesStore
 import com.example.model.LockScope
 import com.example.model.PasscodeRotationReason
@@ -54,7 +55,11 @@ object AppGuardOverlayController {
     private class LockOverlayFrameLayout(context: Context) : FrameLayout(context) {
         override fun dispatchKeyEvent(event: KeyEvent?): Boolean {
             val code = event?.keyCode
-            if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_APP_SWITCH) {
+            if (code == KeyEvent.KEYCODE_BACK ||
+                code == KeyEvent.KEYCODE_APP_SWITCH ||
+                code == KeyEvent.KEYCODE_HOME ||
+                code == KeyEvent.KEYCODE_MENU
+            ) {
                 return true
             }
             return super.dispatchKeyEvent(event)
@@ -105,7 +110,7 @@ object AppGuardOverlayController {
     ) {
         val appContext = context.applicationContext
         val a11yService = AppGuardAccessibilityService.activeInstanceOrNull()
-        val canDrawAppOverlay = Settings.canDrawOverlays(appContext)
+        val canDrawAppOverlay = AndroidCompat.canDrawOverlays(appContext)
         if (a11yService == null && !canDrawAppOverlay) {
             lastAttachError = "Neither Accessibility Service live nor Display Over Apps granted."
             return
@@ -178,10 +183,12 @@ object AppGuardOverlayController {
         snapshot: ActiveGuardSnapshot
     ): OverlayUiBinding? {
         if (activeA11y != null) {
-            val a11yWm = activeA11y.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            val a11yCtx = resolveAccessibilityOverlayContext(activeA11y)
+            val a11yWm = (a11yCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
+                ?: (activeA11y.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
             if (a11yWm != null) {
                 val params = buildLayoutParams(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
-                val built = buildOverlayLayout(activeA11y, a11yWm, attachedViaA11y = true, initialSnapshot = snapshot)
+                val built = buildOverlayLayout(a11yCtx, a11yWm, attachedViaA11y = true, initialSnapshot = snapshot)
                 val added = runCatching {
                     a11yWm.addView(built.root, params)
                     built.root.requestFocus()
@@ -194,7 +201,7 @@ object AppGuardOverlayController {
             }
         }
 
-        if (!Settings.canDrawOverlays(appContext)) {
+        if (!AndroidCompat.canDrawOverlays(appContext)) {
             if (lastAttachError.isBlank()) {
                 lastAttachError = "Display Over Other Apps permission off"
             }
@@ -225,6 +232,25 @@ object AppGuardOverlayController {
         }.getOrNull()
     }
 
+    private fun resolveAccessibilityOverlayContext(service: AppGuardAccessibilityService): Context {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                val dm = service.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+                val defaultDisplay = dm?.getDisplay(Display.DEFAULT_DISPLAY)
+                val displayCtx = if (defaultDisplay != null) {
+                    service.createDisplayContext(defaultDisplay)
+                } else {
+                    service
+                }
+                return displayCtx.createWindowContext(
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    null
+                )
+            }
+        }
+        return service
+    }
+
     private fun resolveOverlayWindowContext(appContext: Context): Context {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             runCatching {
@@ -245,7 +271,21 @@ object AppGuardOverlayController {
     }
 
     fun dismissOnlyIfOwnAppFocused(context: Context) {
-        if (!AppGuardManager.isOwnAppFocusedInForeground()) return
+        val ownPkg = context.packageName
+        val a11y = AppGuardAccessibilityService.activeInstanceOrNull()
+        val snap = AppGuardManager.getCachedSnapshotFast(maxAgeMs = 60_000L)
+        if (a11y != null && snap != null && snap.isAnyLockActive) {
+            val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+            val inspection = a11y.inspectVisibleWindows(ownPkg, snap, km?.isKeyguardLocked ?: false)
+            val hasBlocked = inspection.firstBlockedMultiWindowPackage != null ||
+                inspection.blockedSystemUiDescriptor != null
+            val topVisible = inspection.topInteractivePackage
+            if (!AppGuardManager.canSafelyDismissOverlay(ownPkg, topVisible, hasBlocked)) {
+                return
+            }
+        } else if (!AppGuardManager.canSafelyDismissOverlay(ownPkg)) {
+            return
+        }
         dismiss(context)
     }
 

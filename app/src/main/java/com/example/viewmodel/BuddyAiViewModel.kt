@@ -25,6 +25,7 @@ import com.example.ai.DuplicateMatchType
 import com.example.ai.FastVideoCheckBundle
 import com.example.ai.OfflineBuddyIntelligence
 import com.example.ai.WaterVideoFingerprintEngine
+import com.example.compat.AndroidCompat
 import com.example.data.ConnectivityStatus
 import com.example.data.ConnectivityTier
 import com.example.data.LocalPreferencesStore
@@ -96,7 +97,8 @@ data class BuddyChatMessage(
     val text: String,
     val isStreaming: Boolean = false,
     val sources: List<GroundingSource> = emptyList(),
-    val searchEntryHtml: String? = null
+    val searchEntryHtml: String? = null,
+    val sourceLabel: String = ""
 )
 
 enum class AudioTranscribeTarget {
@@ -293,10 +295,15 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
             )
         )
 
-    protected fun isCloudAiAllowed(): Boolean = connectivityStatus.value.isCloudAiAllowed
+    protected fun isCloudAiAllowed(): Boolean =
+        AndroidCompat.supportsCloudAi() && connectivityStatus.value.isCloudAiAllowed
 
     protected fun cloudAiBlockedMessage(featureName: String): String =
-        "An active internet connection is needed right now for $featureName. Please check your connection and try again."
+        if (!AndroidCompat.supportsCloudAi()) {
+            "$featureName needs Android 7.0+ for cloud AI. On this device, LifeBuddy runs in fast Offline Coach mode! 🌿"
+        } else {
+            "An active internet connection is needed right now for $featureName. Please check your connection and try again."
+        }
 
     private var cachedWaterCount: Int = 0
     private var cachedMovementCount: Int = 0
@@ -340,14 +347,14 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
         _selectedVoicePersona.value = persona
     }
 
-    private val model by lazy {
+    private fun createBuddyChatModel(modelName: String, level: ThinkingLevel): GenerativeModel =
         Firebase.ai.generativeModel(
-            modelName = "gemini-3.5-flash-lite",
+            modelName = modelName,
             generationConfig = generationConfig {
-                maxOutputTokens = 320
+                maxOutputTokens = 512
                 temperature = 0.7f
                 thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.MINIMAL
+                    thinkingLevel = level
                 }
             },
             systemInstruction = content {
@@ -360,6 +367,13 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
         )
+
+    private val primaryBuddyModel by lazy {
+        createBuddyChatModel("gemini-4-hydrogen", ThinkingLevel.LOW)
+    }
+
+    private val fallbackBuddyModel by lazy {
+        createBuddyChatModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
     }
 
     private val audioTranscriptorModel by lazy {
@@ -616,23 +630,13 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
-    private val chatSession by lazy {
-        model.startChat(
-            history = listOf(
-                content("user") { text("Hi LifeBuddy!") },
-                content("model") {
-                    text("Hi there! 🌿💧 I'm LifeBuddy! Ask me for a fun stretch idea, beginner tummy or back moves, or a cheerful tip today!")
-                }
-            )
-        )
-    }
-
     private val _messages = MutableStateFlow(
         listOf(
             BuddyChatMessage(
                 id = "welcome",
                 fromUser = false,
-                text = "Hi there! 🌿💧 I'm LifeBuddy! Ask me for a fun stretch idea, beginner muscle tips, or tap Live Voice 🎙️ to talk anytime!"
+                text = "Hi there! 🌿💧 I'm LifeBuddy! Ask me for a fun stretch idea, beginner muscle tips, or tap Live Voice 🎙️ to talk anytime!",
+                sourceLabel = "🌿 LifeBuddy"
             )
         )
     )
@@ -1746,7 +1750,6 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                 onPersistMessage(offlineMsg)
                 return@launch
             }
-            val acc = StringBuilder()
             try {
                 val usedLabel = formatMinutesAsHoursAndMinutes(screenUsedMinutes)
                 val limitLabel = formatMinutesAsHoursAndMinutes(screenLimitMinutes)
@@ -1754,16 +1757,17 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                     "Write 1–2 cheerful sentences with 2 emojis directly to $childName. " +
                     "Today's progress: $waterCount water break(s), $routinesDone of $routinesTotal routines, " +
                     "and $usedLabel of $limitLabel screen time. Celebrate hydration or balance!"
-                withTimeout(45_000L) {
-                    model.generateContentStream(prompt).collect { chunk ->
+                val text = runWithFallback(primaryBuddyModel, fallbackBuddyModel) { activeModel ->
+                    val acc = StringBuilder()
+                    activeModel.generateContentStream(prompt).collect { chunk ->
                         val piece = chunk.text.orEmpty()
                         if (piece.isNotEmpty()) {
                             acc.append(piece)
                             _mascotUpdateState.value = MascotUpdateState.Streaming(acc.toString())
                         }
                     }
+                    acc.toString().trim()
                 }
-                val text = acc.toString().trim()
                 if (text.isNotBlank()) {
                     _mascotUpdateState.value = MascotUpdateState.Success(text, usedOfflineAi = false)
                     onPersistMessage(text)
@@ -1812,21 +1816,21 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                 _muscleCoachState.value = MuscleCoachState.Success(muscleGroup, offlineAnswer, usedOfflineAi = true)
                 return@launch
             }
-            val acc = StringBuilder()
             try {
                 val prompt = "Give a beginner-friendly, kid-safe movement tip for ${muscleGroup.title} " +
                     "for $childName (ages 6-12). Question: \"$cleanQuestion\". " +
                     "Include 2-3 clear posture steps, a breathing cue, and friendly emojis. No weights or calorie/weight talk."
-                withTimeout(45_000L) {
-                    model.generateContentStream(prompt).collect { chunk ->
+                val answer = runWithFallback(primaryBuddyModel, fallbackBuddyModel) { activeModel ->
+                    val acc = StringBuilder()
+                    activeModel.generateContentStream(prompt).collect { chunk ->
                         val piece = chunk.text.orEmpty()
                         if (piece.isNotEmpty()) {
                             acc.append(piece)
                             _muscleCoachState.value = MuscleCoachState.Streaming(muscleGroup, acc.toString())
                         }
                     }
+                    acc.toString().trim()
                 }
-                val answer = acc.toString().trim()
                 if (answer.isNotBlank()) {
                     _muscleCoachState.value = MuscleCoachState.Success(muscleGroup, answer, usedOfflineAi = false)
                 } else {
@@ -1880,9 +1884,10 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
             if (!isCloudAiAllowed()) {
                 if (useGoogleSearch) {
                     updateMessage(
-                        replyId,
-                        cloudAiBlockedMessage("Live Fact Search 🌐") + " Turn off Live Facts for fast offline Wellness Chat!",
-                        streaming = false
+                        id = replyId,
+                        text = cloudAiBlockedMessage("Live Fact Search 🌐") + " Turn off Live Facts for fast offline Wellness Chat!",
+                        streaming = false,
+                        sourceLabel = "🌿 Offline Coach"
                     )
                 } else {
                     val offlineReply = OfflineBuddyIntelligence.replyOffline(
@@ -1893,7 +1898,12 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                         screenUsedMinutes = cachedScreenUsedMinutes,
                         screenLimitMinutes = cachedScreenLimitMinutes
                     )
-                    updateMessage(replyId, offlineReply, streaming = false)
+                    updateMessage(
+                        id = replyId,
+                        text = offlineReply,
+                        streaming = false,
+                        sourceLabel = "🌿 Offline Coach"
+                    )
                 }
                 _isSending.value = false
                 return@launch
@@ -1925,33 +1935,59 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                             text = finalText,
                             streaming = false,
                             sources = sources,
-                            searchEntryHtml = searchHtml
+                            searchEntryHtml = searchHtml,
+                            sourceLabel = "🌐 Live Search"
                         )
                     } else {
                         removeMessage(replyId)
                         _chatError.value = "Live search returned an empty reply. Please try again!"
                     }
                 } else {
-                    val acc = StringBuilder()
-                    val prompt = "Child's first name is $childName. Reply concisely in 2-3 cheerful sentences to: $trimmed"
-                    withTimeout(45_000L) {
-                        chatSession.sendMessageStream(prompt).collect { chunk ->
+                    val priorHistory = buildList {
+                        add(content("user") { text("Hi LifeBuddy!") })
+                        add(content("model") {
+                            text("Hi there! 🌿💧 I'm LifeBuddy! Ask me for a fun stretch idea, beginner tummy or back moves, or a cheerful tip today!")
+                        })
+                        _messages.value
+                            .filter { it.id != "welcome" && it.id != replyId && it.id != userMsg.id && it.text.isNotBlank() && !it.isStreaming }
+                            .takeLast(10)
+                            .forEach { past ->
+                                add(content(if (past.fromUser) "user" else "model") { text(past.text) })
+                            }
+                    }
+                    val statsContext = "Child's first name is $childName. Today's progress: $cachedWaterCount water check-ins, " +
+                        "$cachedMovementCount movement breaks, ${cachedScreenUsedMinutes}/${cachedScreenLimitMinutes}m screen time."
+                    val prompt = "$statsContext Reply concisely in 2-3 cheerful sentences to: $trimmed"
+                    val finalText = runWithFallback(primaryBuddyModel, fallbackBuddyModel) { activeModel ->
+                        val acc = StringBuilder()
+                        val session = activeModel.startChat(history = priorHistory)
+                        session.sendMessageStream(prompt).collect { chunk ->
                             val chunkText = chunk.text.orEmpty()
                             if (chunkText.isNotEmpty()) {
                                 acc.append(chunkText)
                                 updateMessage(replyId, acc.toString(), streaming = true)
                             }
                         }
+                        acc.toString().trim()
                     }
-                    val finalText = acc.toString().trim()
                     if (finalText.isNotBlank()) {
-                        updateMessage(replyId, finalText, streaming = false)
+                        updateMessage(
+                            id = replyId,
+                            text = finalText,
+                            streaming = false,
+                            sourceLabel = "☁️ Gemini Cloud"
+                        )
                     } else {
                         val offlineReply = OfflineBuddyIntelligence.replyOffline(
                             trimmed, childName, cachedWaterCount, cachedMovementCount,
                             cachedScreenUsedMinutes, cachedScreenLimitMinutes
                         )
-                        updateMessage(replyId, offlineReply, streaming = false)
+                        updateMessage(
+                            id = replyId,
+                            text = offlineReply,
+                            streaming = false,
+                            sourceLabel = "🌿 Offline Coach"
+                        )
                     }
                 }
             } catch (e: TimeoutCancellationException) {
@@ -1964,17 +2000,27 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                         trimmed, childName, cachedWaterCount, cachedMovementCount,
                         cachedScreenUsedMinutes, cachedScreenLimitMinutes
                     )
-                    updateMessage(replyId, offlineReply, streaming = false)
+                    updateMessage(
+                        id = replyId,
+                        text = offlineReply,
+                        streaming = false,
+                        sourceLabel = "🌿 Offline Coach"
+                    )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (!useGoogleSearch && OfflineBuddyIntelligence.isNetworkException(e)) {
+                if (!useGoogleSearch && (OfflineBuddyIntelligence.isNetworkException(e) || isTransientAiFailure(e))) {
                     val offlineReply = OfflineBuddyIntelligence.replyOffline(
                         trimmed, childName, cachedWaterCount, cachedMovementCount,
                         cachedScreenUsedMinutes, cachedScreenLimitMinutes
                     )
-                    updateMessage(replyId, offlineReply, streaming = false)
+                    updateMessage(
+                        id = replyId,
+                        text = offlineReply,
+                        streaming = false,
+                        sourceLabel = "🌿 Offline Coach"
+                    )
                 } else {
                     Log.e(TAG, "Gemini chat failed", e)
                     removeMessage(replyId)
@@ -1995,20 +2041,20 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                 _tipState.value = BuddyTipState.Success(offlineTip, usedOfflineAi = true)
                 return@launch
             }
-            val acc = StringBuilder()
             try {
                 val prompt = "Give one short, upbeat, 2-sentence wellness tip with 2 emojis for $childName " +
                     "who has done $waterCount water check-ins and $movementCount movement breaks today."
-                withTimeout(45_000L) {
-                    model.generateContentStream(prompt).collect { chunk ->
+                val text = runWithFallback(primaryBuddyModel, fallbackBuddyModel) { activeModel ->
+                    val acc = StringBuilder()
+                    activeModel.generateContentStream(prompt).collect { chunk ->
                         val piece = chunk.text.orEmpty()
                         if (piece.isNotEmpty()) {
                             acc.append(piece)
                             _tipState.value = BuddyTipState.Streaming(acc.toString())
                         }
                     }
+                    acc.toString().trim()
                 }
-                val text = acc.toString().trim()
                 if (text.isNotBlank()) {
                     _tipState.value = BuddyTipState.Success(text, usedOfflineAi = false)
                 } else {
@@ -2022,7 +2068,7 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (OfflineBuddyIntelligence.isNetworkException(e)) {
+                if (OfflineBuddyIntelligence.isNetworkException(e) || isTransientAiFailure(e)) {
                     val offlineTip = OfflineBuddyIntelligence.routineTipOffline(childName, waterCount, movementCount)
                     _tipState.value = BuddyTipState.Success(offlineTip, usedOfflineAi = true)
                 } else {
@@ -2839,7 +2885,8 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
         text: String,
         streaming: Boolean,
         sources: List<GroundingSource> = emptyList(),
-        searchEntryHtml: String? = null
+        searchEntryHtml: String? = null,
+        sourceLabel: String? = null
     ) {
         _messages.value = _messages.value.map { msg ->
             if (msg.id == id) {
@@ -2847,7 +2894,8 @@ class BuddyAiViewModel(application: Application) : AndroidViewModel(application)
                     text = text,
                     isStreaming = streaming,
                     sources = if (sources.isNotEmpty()) sources else msg.sources,
-                    searchEntryHtml = searchEntryHtml ?: msg.searchEntryHtml
+                    searchEntryHtml = searchEntryHtml ?: msg.searchEntryHtml,
+                    sourceLabel = sourceLabel ?: msg.sourceLabel
                 )
             } else msg
         }

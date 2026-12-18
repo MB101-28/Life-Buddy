@@ -1,6 +1,7 @@
 package com.example.data
 
 import com.example.model.AppGuardConfig
+import com.example.model.AutoDigestFrequency
 import com.example.model.BuddyVoicePersona
 import com.example.model.CozyRoomState
 import com.example.model.CustomVoiceClip
@@ -262,6 +263,9 @@ object FamilyDataCodecs {
         put("missedThreshold", cfg.clampedThreshold)
         put("guardianEmail", cfg.guardianEmail)
         put("gmailConnected", cfg.gmailConnected)
+        put("autoDigestFrequency", cfg.autoDigestFrequency.name)
+        put("lastDigestSentMillis", cfg.lastDigestSentMillis)
+        put("lastDigestStatus", cfg.lastDigestStatus)
     }.toString()
 
     fun decodeHabitLockdownConfigJson(raw: String?): HabitLockdownConfig? {
@@ -274,7 +278,10 @@ object FamilyDataCodecs {
                 enabled = obj.optBoolean("enabled", true),
                 missedThreshold = obj.optInt("missedThreshold", DEFAULT_MISSED_LOCKDOWN_THRESHOLD).coerceIn(1, 5),
                 guardianEmail = resolvedEmail,
-                gmailConnected = obj.optBoolean("gmailConnected", false)
+                gmailConnected = obj.optBoolean("gmailConnected", false),
+                autoDigestFrequency = AutoDigestFrequency.fromRaw(obj.optString("autoDigestFrequency")),
+                lastDigestSentMillis = obj.optLong("lastDigestSentMillis", 0L).coerceAtLeast(0L),
+                lastDigestStatus = obj.optString("lastDigestStatus", "")
             )
         } catch (_: Exception) {
             null

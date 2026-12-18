@@ -8,6 +8,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.data.LocalPreferencesStore
 import com.example.data.PhotoPrivacyManager
+import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
 class MaintenanceWorker(
@@ -55,6 +56,55 @@ class MaintenanceWorker(
                             pendingEmailCode = "",
                             lastEmailSentMillis = System.currentTimeMillis(),
                             lastEmailStatus = "One-time code #${passcodeState.rotationSequence} emailed via ${res.viaChannel} to ${com.example.model.maskEmailAddress(res.recipientEmail)}"
+                        )
+                    )
+                }
+            }
+
+            // Send scheduled Daily/Weekly Parent Wellness Digest if enabled and due
+            val lockdownCfg = store.getHabitLockdownConfig()
+            val recipient = lockdownCfg.guardianEmail.trim()
+                .takeIf { com.example.model.isValidEmailFormat(it) }
+                ?: passcodeState.resolvedRecipientEmail
+            if (com.example.model.isAutoDigestDue(lockdownCfg.autoDigestFrequency, lockdownCfg.lastDigestSentMillis) &&
+                com.example.model.isValidEmailFormat(recipient) &&
+                com.example.data.NetworkMonitor(applicationContext).isOnlineNow()
+            ) {
+                val kidId = runCatching { store.getActiveKidId() }.getOrDefault(com.example.model.DEFAULT_KID_ID)
+                val childName = runCatching {
+                    store.getFamilyRegistry().kids.firstOrNull { it.id == kidId }?.name
+                }.getOrNull().orEmpty().ifBlank { "Buddy" }
+                val uid = LocalPreferencesStore.GUEST_UID
+                val logs = store.getCachedHabitLogs(uid)
+                val routines = store.getCachedRoutines(uid)
+                val todayKey = com.example.data.LifeBuddyRepository.todayDateKey()
+                val doneToday = routines.count { it.enabled && it.isCompletedOn(todayKey) }
+                val report = com.example.model.computeWeeklyWellnessReport(
+                    logs = logs,
+                    routinesCompletedToday = doneToday,
+                    starHistory = emptyList(),
+                    tamperEvents = emptyList()
+                )
+                val emailSnapshot = com.example.guard.AppGuardManager.buildEmailSnapshot(
+                    context = applicationContext,
+                    store = store
+                )
+                val screenTime = store.screenTimeFlow.first()
+                val digestRes = com.example.email.GuardianEmailSender.sendWellnessDigestEmail(
+                    context = applicationContext,
+                    recipientEmail = recipient,
+                    childName = childName,
+                    digestPeriodLabel = lockdownCfg.autoDigestFrequency.label,
+                    report = report,
+                    snapshot = emailSnapshot,
+                    screenUsedMinutesToday = screenTime.usedMinutes,
+                    screenLimitMinutes = screenTime.clampedLimitMinutes
+                )
+                if (digestRes is com.example.email.EmailSendResult.Sent) {
+                    store.saveHabitLockdownConfig(
+                        lockdownCfg.copy(
+                            lastDigestSentMillis = System.currentTimeMillis(),
+                            lastDigestStatus = "Auto ${lockdownCfg.autoDigestFrequency.label} digest sent via ${digestRes.viaChannel}"
                         )
                     )
                 }

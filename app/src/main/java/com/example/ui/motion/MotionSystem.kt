@@ -11,6 +11,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -24,6 +26,7 @@ import com.example.performance.PerformanceRuntime
 
 enum class MotionTier {
     REDUCED,
+    ULTRA_LITE,
     LITE,
     AAA_FULL
 }
@@ -40,6 +43,12 @@ data class MotionPolicy(
     val isReduced: Boolean
         get() = tier == MotionTier.REDUCED
 
+    val isUltraLite: Boolean
+        get() = tier == MotionTier.ULTRA_LITE
+
+    val shouldSkipHeavyEffects: Boolean
+        get() = tier == MotionTier.REDUCED || tier == MotionTier.ULTRA_LITE
+
     val isFullAaa: Boolean
         get() = tier == MotionTier.AAA_FULL
 }
@@ -53,6 +62,16 @@ fun computeMotionPolicy(
     if (reducedMotionEnabled || safeScale <= 0f) {
         return MotionPolicy(
             tier = MotionTier.REDUCED,
+            maxParticles = 0,
+            enableSecondaryGlows = false,
+            enableParallaxWaves = false,
+            enableInfiniteAmbient = false,
+            systemAnimatorScale = safeScale
+        )
+    }
+    if (performanceProfile.isUltraLite) {
+        return MotionPolicy(
+            tier = MotionTier.ULTRA_LITE,
             maxParticles = 0,
             enableSecondaryGlows = false,
             enableParallaxWaves = false,
@@ -129,7 +148,7 @@ fun rememberMotionPolicy(reducedMotionEnabled: Boolean): MotionPolicy {
             )
         }.getOrDefault(1f)
     }
-    val profile = PerformanceRuntime.currentProfile
+    val profile by PerformanceRuntime.profileFlow.collectAsState()
     return remember(reducedMotionEnabled, profile.tier, animatorScale) {
         computeMotionPolicy(
             reducedMotionEnabled = reducedMotionEnabled,

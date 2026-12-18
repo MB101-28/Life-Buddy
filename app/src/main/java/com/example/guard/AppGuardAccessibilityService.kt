@@ -10,6 +10,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import com.example.data.LocalPreferencesStore
 import com.example.model.isExpandedSystemUiOverlay
+import com.example.model.isOverviewOrRecentsDescriptor
 import com.example.model.shouldAppGuardBlockPackage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -201,7 +202,7 @@ class AppGuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Handle unlocked SystemUI Notification Shade / Quick Settings / Recents / gesture pull-downs immediately
+        // Handle unlocked SystemUI Notification Shade / Quick Settings / Launcher Overview / Recents immediately
         if (cachedSnapshot != null && cachedSnapshot.isAnyLockActive) {
             val lowerSysDesc = "$eventClass $eventText".lowercase()
             val safeSysDialog = "volume" in lowerSysDesc ||
@@ -210,6 +211,12 @@ class AppGuardAccessibilityService : AccessibilityService() {
                 "power" in lowerSysDesc
             val allowlistedVisible = topWindowPkg in cachedSnapshot.activeDialerPackages ||
                 topWindowPkg in cachedSnapshot.appGuardConfig.allowlistedPackages
+            val overviewFromLauncher = !isKeyguardLocked &&
+                !allowlistedVisible &&
+                !AppGuardManager.isExternalLaunchGraceActive() &&
+                (isOverviewOrRecentsDescriptor(lowerSysDesc) ||
+                    (AppGuardManager.isLauncherPackage(applicationContext, eventPkg) &&
+                        ("launcher" in lowerSysDesc || "recents" in lowerSysDesc || "overview" in lowerSysDesc)))
             val systemUiStoleFocus = eventPkg == "com.android.systemui" &&
                 !isKeyguardLocked &&
                 !safeSysDialog &&
@@ -219,6 +226,7 @@ class AppGuardAccessibilityService : AccessibilityService() {
                 (topWindowPkg == null || topWindowPkg == packageName)
             val hasBlockedSysUi = inspection.blockedSystemUiDescriptor != null ||
                 systemUiStoleFocus ||
+                overviewFromLauncher ||
                 (eventPkg == "com.android.systemui" && isExpandedSystemUiOverlay(
                     isSleepLocked = cachedSnapshot.isSleepLocked,
                     isHabitLocked = cachedSnapshot.isHabitLocked,
@@ -227,7 +235,12 @@ class AppGuardAccessibilityService : AccessibilityService() {
                     windowDescriptor = "$eventClass $eventText".trim()
                 ))
             if (hasBlockedSysUi) {
-                enforceSystemUiDismissal(cachedSnapshot)
+                enforceSystemUiDismissal(
+                    snapshot = cachedSnapshot,
+                    isOverviewOrRecents = overviewFromLauncher || isOverviewOrRecentsDescriptor(
+                        "${inspection.blockedSystemUiDescriptor.orEmpty()} $eventClass $eventText"
+                    )
+                )
                 return
             }
         }
@@ -282,16 +295,22 @@ class AppGuardAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun enforceSystemUiDismissal(snapshot: ActiveGuardSnapshot) {
+    private fun enforceSystemUiDismissal(
+        snapshot: ActiveGuardSnapshot,
+        isOverviewOrRecents: Boolean = false
+    ) {
+        AppGuardManager.recordLockEscapeAttempt()
         AppGuardOverlayController.show(
             context = applicationContext,
-            blockedPackage = "com.android.systemui",
+            blockedPackage = if (isOverviewOrRecents) "com.android.launcher.recents" else "com.android.systemui",
             snapshot = snapshot
         )
         val nowElapsed = SystemClock.elapsedRealtime()
-        if (nowElapsed - lastShadeDismissElapsedMs >= 400L) {
+        if (nowElapsed - lastShadeDismissElapsedMs >= 350L) {
             lastShadeDismissElapsedMs = nowElapsed
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (isOverviewOrRecents) {
+                runCatching { performGlobalAction(GLOBAL_ACTION_BACK) }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 runCatching { performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE) }
             } else {
                 runCatching { performGlobalAction(GLOBAL_ACTION_BACK) }
@@ -332,6 +351,7 @@ class AppGuardAccessibilityService : AccessibilityService() {
         )
 
         if (blocked) {
+            AppGuardManager.recordLockEscapeAttempt()
             AppGuardOverlayController.show(
                 context = applicationContext,
                 blockedPackage = candidatePkg,

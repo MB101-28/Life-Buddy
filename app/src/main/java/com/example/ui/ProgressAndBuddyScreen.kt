@@ -21,6 +21,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,6 +33,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -75,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.data.ConnectivityStatus
+import com.example.data.LifeBuddyRepository
 import com.example.model.AchievementBadge
 import com.example.model.AiGenerated3dProp
 import com.example.model.BuddyRewardItem
@@ -82,6 +86,7 @@ import com.example.model.BuddyVoicePersona
 import com.example.model.CozyRoomState
 import com.example.model.CustomVoiceSlot
 import com.example.model.DailyHabitLog
+import com.example.model.DailyScreenTimeState
 import com.example.model.DreamCheckInEntry
 import com.example.model.FamilyLeaderboardEntry
 import com.example.model.GeneratedStorybook
@@ -146,6 +151,7 @@ fun ProgressAndBuddyScreen(
     isStorybookAudioPlaying: Boolean = false,
     familyLeaderboard: List<FamilyLeaderboardEntry> = emptyList(),
     dreamEntries: List<DreamCheckInEntry> = emptyList(),
+    screenTime: DailyScreenTimeState = DailyScreenTimeState(),
     initialTab: Int = 0,
     isOnline: Boolean = true,
     connectivityStatus: ConnectivityStatus = ConnectivityStatus(),
@@ -219,127 +225,163 @@ fun ProgressAndBuddyScreen(
     onRedeemRewardWithPin: (BuddyRewardItem, String) -> Boolean = { _, _ -> false },
     modifier: Modifier = Modifier
 ) {
-    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab) }
-    var showMoreStudios by remember(initialTab) { mutableStateOf(initialTab in setOf(0, 4, 5, 6, 7)) }
+    var selectedTab by remember { mutableIntStateOf(initialTab) }
+    LaunchedEffect(initialTab) {
+        selectedTab = initialTab
+    }
 
-    LaunchedEffect(selectedTab) {
-        if (selectedTab in setOf(0, 4, 5, 6, 7)) {
-            showMoreStudios = true
-        }
+    val activeHub = when (selectedTab) {
+        0, 6 -> 0 // Progress & Rewards
+        1, 2, 4 -> 1 // Mascot, 3D Room & Boutique
+        3, 7 -> 2 // Storybooks & Docs/Art
+        else -> 3 // Buddy Chat (5) & Voice Studio (8)
     }
 
     val motionPolicy = LocalMotionPolicy.current
     val haptics = rememberHapticChoreographer()
 
-    Column(
-        modifier = modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        LazyRow(
-            modifier = Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val isWideTablet = maxWidth >= 700.dp
+        val maxContentWidth = if (isWideTablet) 1040.dp else 640.dp
+
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            item {
+            // Clean 4-Hub Primary Switcher
+            Row(
+                modifier = Modifier
+                    .widthIn(max = maxContentWidth)
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 FilterChip(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    leadingIcon = { Icon(LucideIcons.Cat, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text("Mascot 3D") },
-                    modifier = Modifier.testTag("mascot_studio_tab")
-                )
-            }
-            item {
-                FilterChip(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    leadingIcon = { Icon(LucideIcons.Armchair, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text("Cozy Room") },
-                    modifier = Modifier.testTag("cozy_room_tab")
-                )
-            }
-            item {
-                FilterChip(
-                    selected = selectedTab == 3,
-                    onClick = { selectedTab = 3 },
-                    leadingIcon = { Icon(LucideIcons.BookOpen, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text("Storybooks") },
-                    modifier = Modifier.testTag("storybook_studio_tab")
-                )
-            }
-            item {
-                FilterChip(
-                    selected = selectedTab == 8,
-                    onClick = { selectedTab = 8 },
-                    leadingIcon = { Icon(LucideIcons.Mic, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text("Voice") },
-                    modifier = Modifier.testTag("voice_studio_tab")
-                )
-            }
-            item {
-                FilterChip(
-                    selected = showMoreStudios,
-                    onClick = { showMoreStudios = !showMoreStudios },
-                    trailingIcon = {
-                        Icon(
-                            imageVector = if (showMoreStudios) LucideIcons.ChevronUp else LucideIcons.ChevronDown,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
+                    selected = activeHub == 0,
+                    onClick = {
+                        haptics.tick()
+                        if (activeHub != 0) selectedTab = 0
                     },
-                    label = { Text(if (showMoreStudios) "Less" else "More") },
-                    modifier = Modifier.testTag("studio_more_toggle")
+                    leadingIcon = { Icon(LucideIcons.Award, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Progress & Gifts") },
+                    modifier = Modifier.testTag("studio_hub_progress")
+                )
+                FilterChip(
+                    selected = activeHub == 1,
+                    onClick = {
+                        haptics.tick()
+                        if (activeHub != 1) selectedTab = 1
+                    },
+                    leadingIcon = { Icon(LucideIcons.Cat, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Mascot & 3D Room") },
+                    modifier = Modifier.testTag("studio_hub_mascot")
+                )
+                FilterChip(
+                    selected = activeHub == 2,
+                    onClick = {
+                        haptics.tick()
+                        if (activeHub != 2) selectedTab = 3
+                    },
+                    leadingIcon = { Icon(LucideIcons.BookOpen, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Stories & Art") },
+                    modifier = Modifier.testTag("studio_hub_creative")
+                )
+                FilterChip(
+                    selected = activeHub == 3,
+                    onClick = {
+                        haptics.tick()
+                        if (activeHub != 3) selectedTab = 5
+                    },
+                    leadingIcon = { Icon(LucideIcons.MessageCircle, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Buddy & Voice") },
+                    modifier = Modifier.testTag("studio_hub_buddy")
                 )
             }
-            if (showMoreStudios) {
-                item {
-                    FilterChip(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        leadingIcon = { Icon(LucideIcons.Award, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("Progress") }
-                    )
-                }
-                item {
-                    FilterChip(
-                        selected = selectedTab == 4,
-                        onClick = { selectedTab = 4 },
-                        leadingIcon = { Icon(LucideIcons.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("Boutique") },
-                        modifier = Modifier.testTag("mascot_boutique_tab")
-                    )
-                }
-                item {
-                    FilterChip(
-                        selected = selectedTab == 7,
-                        onClick = { selectedTab = 7 },
-                        leadingIcon = { Icon(LucideIcons.Palette, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("Docs & Art") },
-                        modifier = Modifier.testTag("docs_art_tab")
-                    )
-                }
-                item {
-                    FilterChip(
-                        selected = selectedTab == 5,
-                        onClick = { selectedTab = 5 },
-                        leadingIcon = { Icon(LucideIcons.MessageCircle, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("Buddy Chat") },
-                        modifier = Modifier.testTag("buddy_chat_tab")
-                    )
-                }
-                item {
-                    FilterChip(
-                        selected = selectedTab == 6,
-                        onClick = { selectedTab = 6 },
-                        leadingIcon = { Icon(LucideIcons.Gift, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("Rewards") },
-                        modifier = Modifier.testTag("rewards_shop_tab")
-                    )
+
+            // Focused sub-mode pills inside the active Hub
+            Row(
+                modifier = Modifier
+                    .widthIn(max = maxContentWidth)
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                when (activeHub) {
+                    0 -> {
+                        FilterChip(
+                            selected = selectedTab == 0,
+                            onClick = { selectedTab = 0 },
+                            leadingIcon = { Icon(LucideIcons.Activity, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                            label = { Text("Charts & Trophies") },
+                            modifier = Modifier.testTag("progress_overview_tab")
+                        )
+                        FilterChip(
+                            selected = selectedTab == 6,
+                            onClick = { selectedTab = 6 },
+                            leadingIcon = { Icon(LucideIcons.Gift, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                            label = { Text("Rewards (${starRewardsState.starBalance}⭐)") },
+                            modifier = Modifier.testTag("rewards_shop_tab")
+                        )
+                    }
+                    1 -> {
+                        FilterChip(
+                            selected = selectedTab == 1,
+                            onClick = { selectedTab = 1 },
+                            leadingIcon = { Icon(LucideIcons.Cat, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                            label = { Text("Mascot 3D") },
+                            modifier = Modifier.testTag("mascot_studio_tab")
+                        )
+                        FilterChip(
+                            selected = selectedTab == 2,
+                            onClick = { selectedTab = 2 },
+                            leadingIcon = { Icon(LucideIcons.Armchair, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                            label = { Text("Cozy Room") },
+                            modifier = Modifier.testTag("cozy_room_tab")
+                        )
+                        FilterChip(
+                            selected = selectedTab == 4,
+                            onClick = { selectedTab = 4 },
+                            leadingIcon = { Icon(LucideIcons.ShoppingBag, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                            label = { Text("Boutique") },
+                            modifier = Modifier.testTag("mascot_boutique_tab")
+                        )
+                    }
+                    2 -> {
+                        FilterChip(
+                            selected = selectedTab == 3,
+                            onClick = { selectedTab = 3 },
+                            leadingIcon = { Icon(LucideIcons.BookOpen, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                            label = { Text("Storybooks") },
+                            modifier = Modifier.testTag("storybook_studio_tab")
+                        )
+                        FilterChip(
+                            selected = selectedTab == 7,
+                            onClick = { selectedTab = 7 },
+                            leadingIcon = { Icon(LucideIcons.Palette, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                            label = { Text("Docs & Art") },
+                            modifier = Modifier.testTag("docs_art_tab")
+                        )
+                    }
+                    else -> {
+                        FilterChip(
+                            selected = selectedTab == 5,
+                            onClick = { selectedTab = 5 },
+                            leadingIcon = { Icon(LucideIcons.MessageCircle, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                            label = { Text("Buddy Chat") },
+                            modifier = Modifier.testTag("buddy_chat_tab")
+                        )
+                        FilterChip(
+                            selected = selectedTab == 8,
+                            onClick = { selectedTab = 8 },
+                            leadingIcon = { Icon(LucideIcons.Mic, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                            label = { Text("Voice Studio") },
+                            modifier = Modifier.testTag("voice_studio_tab")
+                        )
+                    }
                 }
             }
-        }
 
         AnimatedContent(
             targetState = selectedTab,
@@ -371,10 +413,12 @@ fun ProgressAndBuddyScreen(
                 starBalance = starRewardsState.starBalance,
                 familyLeaderboard = familyLeaderboard,
                 dreamEntries = dreamEntries,
+                screenTime = screenTime,
+                isWideTablet = isWideTablet,
                 onBuyFreezeShield = onBuyFreezeShield,
                 onClaimTrophy = onClaimTrophy,
                 modifier = Modifier
-                    .widthIn(max = 640.dp)
+                    .widthIn(max = maxContentWidth)
                     .fillMaxSize()
             )
             1 -> MascotStudioContent(
@@ -551,6 +595,7 @@ fun ProgressAndBuddyScreen(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -563,6 +608,8 @@ private fun ProgressOverviewContent(
     starBalance: Int,
     familyLeaderboard: List<FamilyLeaderboardEntry>,
     dreamEntries: List<DreamCheckInEntry>,
+    screenTime: DailyScreenTimeState = DailyScreenTimeState(),
+    isWideTablet: Boolean = false,
     onBuyFreezeShield: () -> Unit,
     onClaimTrophy: (AchievementBadge) -> Unit,
     modifier: Modifier = Modifier
@@ -572,161 +619,181 @@ private fun ProgressOverviewContent(
     val totalMovement = habitLogs.sumOf { it.movementCount }
     val totalMorning = habitLogs.count { it.morningRoutineDone }
     val totalBedtime = habitLogs.count { it.bedtimeRoutineDone }
-    val recentLogs = remember(habitLogs) { habitLogs.take(7).reversed() }
+    val todayKey = remember { LifeBuddyRepository.todayDateKey() }
 
-    LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            StreakAndShieldBanner(
-                streakState = streakState,
-                starBalance = starBalance,
-                onBuyShieldClick = onBuyFreezeShield
-            )
-        }
-        item {
-            WeeklyStickerCalendarCard(habitLogs = habitLogs)
-        }
-        item {
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = palette.heroStart.copy(alpha = 0.4f)),
-                modifier = Modifier.fillMaxWidth()
+    if (isWideTablet) {
+        Row(
+            modifier = modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(LucideIcons.Heart, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                        Text("Positive Habit Summary", style = MaterialTheme.typography.titleLarge)
-                    }
-                    Text(
-                        text = "Every healthy step counts—never worry if you miss a day!",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                item {
+                    StreakAndShieldBanner(
+                        streakState = streakState,
+                        starBalance = starBalance,
+                        onBuyShieldClick = onBuyFreezeShield
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        StatBadgeBox(LucideIcons.Droplet, "$totalWater", "Water", Modifier.weight(1f))
-                        StatBadgeBox(LucideIcons.Sun, "$totalMorning", "Mornings", Modifier.weight(1f))
-                        StatBadgeBox(LucideIcons.Activity, "$totalMovement", "Moves", Modifier.weight(1f))
-                        StatBadgeBox(LucideIcons.Moon, "$totalBedtime", "Bedtimes", Modifier.weight(1f))
-                    }
+                }
+                item {
+                    WeeklyStickerCalendarCard(habitLogs = habitLogs)
+                }
+                item {
+                    InteractiveWellnessChartCard(
+                        logs = habitLogs,
+                        screenTime = screenTime,
+                        todayKey = todayKey
+                    )
                 }
             }
-        }
-
-        item {
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                item {
+                    Card(
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(containerColor = palette.heroStart.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(LucideIcons.Activity, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                        Text("7-Day Hydration & Activity Rhythm", style = MaterialTheme.typography.titleMedium)
-                    }
-                    val barColor = MaterialTheme.colorScheme.primary
-                    val trackColor = MaterialTheme.colorScheme.surfaceVariant
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(120.dp)
-                    ) {
-                        val bars = 7
-                        val slotWidth = size.width / bars
-                        val barWidth = (slotWidth * 0.48f).coerceAtMost(36.dp.toPx())
-                        for (i in 0 until bars) {
-                            val log = recentLogs.getOrNull(i)
-                            val score = if (log == null) 0f else {
-                                ((log.waterCompletedCount + log.movementCount + if (log.bedtimeRoutineDone) 1 else 0) / 6f)
-                                    .coerceIn(0.15f, 1f)
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(LucideIcons.Heart, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                Text("Positive Habit Summary", style = MaterialTheme.typography.titleLarge)
                             }
-                            val x = slotWidth * i + (slotWidth - barWidth) / 2f
-                            drawRoundRect(
-                                color = trackColor,
-                                topLeft = Offset(x, 0f),
-                                size = Size(barWidth, size.height),
-                                cornerRadius = CornerRadius(14f, 14f)
-                            )
-                            if (score > 0f) {
-                                val bh = size.height * score
-                                drawRoundRect(
-                                    color = barColor,
-                                    topLeft = Offset(x, size.height - bh),
-                                    size = Size(barWidth, bh),
-                                    cornerRadius = CornerRadius(14f, 14f)
-                                )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                StatBadgeBox(LucideIcons.Droplet, "$totalWater", "Water", Modifier.weight(1f))
+                                StatBadgeBox(LucideIcons.Sun, "$totalMorning", "Mornings", Modifier.weight(1f))
+                                StatBadgeBox(LucideIcons.Activity, "$totalMovement", "Moves", Modifier.weight(1f))
+                                StatBadgeBox(LucideIcons.Moon, "$totalBedtime", "Bedtimes", Modifier.weight(1f))
                             }
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceAround
-                    ) {
-                        for (i in 0 until 7) {
-                            val label = recentLogs.getOrNull(i)?.dateKey?.takeLast(2) ?: "—"
-                            Text(label, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
+                if (familyLeaderboard.isNotEmpty()) {
+                    item { FamilyLeaderboardCard(entries = familyLeaderboard) }
+                }
+                item { DreamJournalHistoryCard(entries = dreamEntries) }
+                item {
+                    TrophyShelfGridCard(
+                        achievements = achievements,
+                        habitLogs = habitLogs,
+                        bondState = mascotBondState,
+                        onClaimTrophy = onClaimTrophy
+                    )
+                }
             }
         }
-
-        if (profile.familyRewardText.isNotBlank()) {
+    } else {
+        LazyColumn(
+            modifier = modifier,
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                StreakAndShieldBanner(
+                    streakState = streakState,
+                    starBalance = starBalance,
+                    onBuyShieldClick = onBuyFreezeShield
+                )
+            }
+            item {
+                WeeklyStickerCalendarCard(habitLogs = habitLogs)
+            }
             item {
                 Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = palette.sunSoft),
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = palette.heroStart.copy(alpha = 0.4f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(LucideIcons.Gift, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                        Column {
-                            Text("Family Goal Reward (${profile.weeklyGoalDays} days)", style = MaterialTheme.typography.titleMedium)
-                            Text(profile.familyRewardText, style = MaterialTheme.typography.bodyMedium)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(LucideIcons.Heart, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Text("Positive Habit Summary", style = MaterialTheme.typography.titleLarge)
+                        }
+                        Text(
+                            text = "Every healthy step counts—never worry if you miss a day!",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            StatBadgeBox(LucideIcons.Droplet, "$totalWater", "Water", Modifier.weight(1f))
+                            StatBadgeBox(LucideIcons.Sun, "$totalMorning", "Mornings", Modifier.weight(1f))
+                            StatBadgeBox(LucideIcons.Activity, "$totalMovement", "Moves", Modifier.weight(1f))
+                            StatBadgeBox(LucideIcons.Moon, "$totalBedtime", "Bedtimes", Modifier.weight(1f))
                         }
                     }
                 }
             }
-        }
 
-        if (familyLeaderboard.isNotEmpty()) {
             item {
-                FamilyLeaderboardCard(entries = familyLeaderboard)
+                InteractiveWellnessChartCard(
+                    logs = habitLogs,
+                    screenTime = screenTime,
+                    todayKey = todayKey
+                )
             }
-        }
 
-        item {
-            DreamJournalHistoryCard(entries = dreamEntries)
-        }
+            if (profile.familyRewardText.isNotBlank()) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(22.dp),
+                        colors = CardDefaults.cardColors(containerColor = palette.sunSoft),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(LucideIcons.Gift, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                            Column {
+                                Text("Family Goal Reward (${profile.weeklyGoalDays} days)", style = MaterialTheme.typography.titleMedium)
+                                Text(profile.familyRewardText, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            }
 
-        item {
-            TrophyShelfGridCard(
-                achievements = achievements,
-                habitLogs = habitLogs,
-                bondState = mascotBondState,
-                onClaimTrophy = onClaimTrophy
-            )
+            if (familyLeaderboard.isNotEmpty()) {
+                item {
+                    FamilyLeaderboardCard(entries = familyLeaderboard)
+                }
+            }
+
+            item {
+                DreamJournalHistoryCard(entries = dreamEntries)
+            }
+
+            item {
+                TrophyShelfGridCard(
+                    achievements = achievements,
+                    habitLogs = habitLogs,
+                    bondState = mascotBondState,
+                    onClaimTrophy = onClaimTrophy
+                )
+            }
         }
     }
 }
@@ -1122,8 +1189,26 @@ private fun BuddyChatContent(
                             if (!msg.fromUser && !msg.isStreaming && msg.text.isNotBlank()) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    if (msg.sourceLabel.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                        ) {
+                                            Text(
+                                                text = msg.sourceLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier
+                                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    .testTag("buddy_chat_source_badge")
+                                            )
+                                        }
+                                    } else {
+                                        Spacer(Modifier.width(1.dp))
+                                    }
                                     OutlinedButton(
                                         onClick = { onSpeakReply(msg.text) },
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),

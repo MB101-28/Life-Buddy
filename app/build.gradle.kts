@@ -14,7 +14,8 @@ android {
 
   defaultConfig {
     applicationId = "com.aistudio.lifebuddy.vrmkqp"
-    minSdk = 24
+    // Supports Android 5.0 (API 21)+; API 24+ cloud AI / Firebase features are runtime-gated via AndroidCompat.
+    minSdk = 21
     targetSdk = 36
     versionCode = 1
     versionName = "1.0"

@@ -8,6 +8,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
+import com.example.compat.AndroidCompat
+import com.example.performance.PerformanceRuntime
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -86,6 +88,7 @@ import com.example.data.configureAppCheck
 import com.example.guard.AppGuardManager
 import com.example.guard.AppGuardOverlayController
 import com.example.model.DailyHabitLog
+import com.example.model.HabitLockdownConfig
 import com.example.model.HealthQuickAction
 import com.example.model.MascotMood
 import com.example.model.ScheduleItem
@@ -94,6 +97,7 @@ import com.example.model.TamperEventType
 import com.example.model.computeWeeklyWellnessReport
 import com.example.model.evaluateSleepLockSecure
 import com.example.model.formatClockTime
+import com.example.model.isValidEmailFormat
 import com.example.ui.AlarmRingScreen
 import com.example.ui.AuthScreen
 import com.example.ui.BedtimeScreen
@@ -197,6 +201,7 @@ class MainActivity : ComponentActivity() {
         val snap = AppGuardManager.getCachedSnapshotFast(maxAgeMs = 60_000L)
         val locked = isLockActiveNow || (snap?.isAnyLockActive == true)
         if (!locked || AppGuardManager.isExternalLaunchGraceActive()) return
+        AppGuardManager.recordLockEscapeAttempt()
         AppGuardManager.setOwnAppForegroundState(
             ownPackageName = applicationContext.packageName,
             resumed = false,
@@ -218,22 +223,25 @@ class MainActivity : ComponentActivity() {
         )
         if (hasFocus) {
             AppGuardOverlayController.dismissOnlyIfOwnAppFocused(applicationContext)
+        } else {
+            triggerInstantDepartureContainment()
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        triggerInstantDepartureContainment()
     }
 
     private fun syncLockTaskPinning(shouldPin: Boolean): Boolean {
         val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
-        val isPinned = runCatching {
-            am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
-        }.getOrDefault(false)
+        val isPinned = AndroidCompat.isLockTaskPinned(am)
         if (shouldPin && !isPinned) {
             runCatching { startLockTask() }
         } else if (!shouldPin && isPinned) {
             runCatching { stopLockTask() }
         }
-        return runCatching {
-            am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
-        }.getOrDefault(false)
+        return AndroidCompat.isLockTaskPinned(am)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -291,6 +299,12 @@ private fun LifeBuddyRootApp(
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     val isGuestMode by localStore.isGuestModeFlow.collectAsStateWithLifecycle(initialValue = false)
     val reducedMotionPref by localStore.reducedMotionFlow.collectAsStateWithLifecycle(initialValue = false)
+    val savedLiteOverride by localStore.liteModeOverrideFlow.collectAsStateWithLifecycle(
+        initialValue = com.example.performance.LiteModeOverride.AUTO
+    )
+    LaunchedEffect(savedLiteOverride) {
+        PerformanceRuntime.applyLiteModeOverride(savedLiteOverride)
+    }
     val motionPolicy = rememberMotionPolicy(reducedMotionPref)
     val isOnline by networkMonitor.isOnlineFlow.collectAsStateWithLifecycle(initialValue = networkMonitor.isOnlineNow())
     var checkedAutoSignIn by remember { mutableStateOf(false) }
@@ -331,7 +345,7 @@ private fun LifeBuddyRootApp(
     CompositionLocalProvider(LocalMotionPolicy provides motionPolicy) {
         Crossfade(
             targetState = showLaunchSplash,
-            animationSpec = tween(durationMillis = if (motionPolicy.isReduced) 150 else 340),
+            animationSpec = tween(durationMillis = if (motionPolicy.shouldSkipHeavyEffects) 120 else 340),
             label = "launchSplashTransition"
         ) { showingSplash ->
             if (showingSplash) {
@@ -355,6 +369,9 @@ private fun LifeBuddyRootApp(
                             )
                         }
                     } else {
+                        val savedHabitCfg by localStore.habitLockdownConfigFlow.collectAsStateWithLifecycle(
+                            initialValue = HabitLockdownConfig()
+                        )
                         AuthScreen(
                             onAuthSuccess = {
                                 scope.launch {
@@ -366,6 +383,55 @@ private fun LifeBuddyRootApp(
                                 scope.launch {
                                     localStore.ensureGuestSeeded()
                                     localStore.setGuestMode(true)
+                                }
+                            },
+                            initialParentEmail = savedHabitCfg.guardianEmail.trim(),
+                            onSaveParentEmail = { newEmail ->
+                                val cleanEmail = newEmail.trim()
+                                if (isValidEmailFormat(cleanEmail)) {
+                                    scope.launch {
+                                        val curCfg = localStore.getHabitLockdownConfig()
+                                        localStore.saveHabitLockdownConfig(curCfg.copy(guardianEmail = cleanEmail))
+                                        val curPass = localStore.getRotatingPasscodeState()
+                                        localStore.saveRotatingPasscodeState(
+                                            curPass.copy(
+                                                recipientEmail = cleanEmail,
+                                                lastEmailSentTo = cleanEmail
+                                            )
+                                        )
+                                        AppGuardManager.invalidateCachedSnapshot()
+                                    }
+                                }
+                            },
+                            onCompleteOnboarding = { childName, avatarEmoji, ageGroup, parentEmail ->
+                                scope.launch {
+                                    localStore.applyOnboardingSetup(
+                                        childName = childName,
+                                        avatarEmoji = avatarEmoji,
+                                        ageGroup = ageGroup,
+                                        parentEmail = parentEmail
+                                    )
+                                    val appContext = context.applicationContext
+                                    val scheduler = AlarmScheduler(appContext)
+                                    scheduler.rescheduleAll(localStore.getCachedSchedules())
+                                    scheduler.rescheduleSleepLock(localStore.getSleepLockConfig())
+                                }
+                            },
+                            onSendTestEmail = { email, childName, onStatus ->
+                                scope.launch {
+                                    val res = com.example.email.GuardianEmailSender.sendDiagnosticTestEmail(
+                                        context = context,
+                                        recipientEmail = email,
+                                        childName = childName
+                                    )
+                                    when (res) {
+                                        is com.example.email.EmailSendResult.Sent ->
+                                            onStatus(true, "Test email delivered via ${res.viaChannel}!")
+                                        is com.example.email.EmailSendResult.NeedsConsent ->
+                                            onStatus(false, res.message)
+                                        is com.example.email.EmailSendResult.Failed ->
+                                            onStatus(false, res.message)
+                                    }
                                 }
                             },
                             isOnline = isOnline
@@ -493,6 +559,8 @@ private fun AuthenticatedLifeBuddyShell(
     val appGuardPermissions by lifeBuddyVm.appGuardPermissions.collectAsStateWithLifecycle()
     val parentVaultRecord by lifeBuddyVm.parentVaultRecord.collectAsStateWithLifecycle()
     val reducedMotionEnabled by lifeBuddyVm.reducedMotionEnabled.collectAsStateWithLifecycle()
+    val liteModeOverride by lifeBuddyVm.liteModeOverride.collectAsStateWithLifecycle()
+    val lastBackupExportMillis by lifeBuddyVm.lastBackupExportMillis.collectAsStateWithLifecycle()
     val motionPolicy = LocalMotionPolicy.current
     val haptics = rememberHapticChoreographer()
 
@@ -722,7 +790,7 @@ private fun AuthenticatedLifeBuddyShell(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val needsFallbackPinning = anyContainmentLockActive && !appGuardPermissions.isFullHardenedGuardReady
+    val needsFallbackPinning = anyContainmentLockActive && !appGuardPermissions.isAllShieldsLiveReady
 
     LaunchedEffect(needsFallbackPinning, isWindowFocused) {
         if (needsFallbackPinning && isWindowFocused && !AppGuardManager.isExternalLaunchGraceActive()) {
@@ -989,12 +1057,21 @@ private fun AuthenticatedLifeBuddyShell(
                     habitLogs = habitLogs,
                     sleepLockConfig = sleepLockConfig,
                     appGuardPermissions = appGuardPermissions,
+                    rotatingPasscodeState = rotatingPasscodeState,
                     sleepAudioState = sleepAudioState,
+                    onSaveParentEmail = { email, sendNow ->
+                        lifeBuddyVm.updateParentPasscodeEmail(email, sendNow)
+                    },
+                    onSendTestEmail = { email, cb ->
+                        lifeBuddyVm.sendParentTestEmail(email, cb)
+                    },
                     onStartSleepLockNow = {
                         lifeBuddyVm.startManualSleepLockNow()
-                        sleepLockNowMillis = System.currentTimeMillis()
-                        sleepLockElapsedMs = SystemClock.elapsedRealtime()
-                        activeOverlay = FullScreenOverlay.None
+                        if (appGuardPermissions.isAllShieldsLiveReady) {
+                            sleepLockNowMillis = System.currentTimeMillis()
+                            sleepLockElapsedMs = SystemClock.elapsedRealtime()
+                            activeOverlay = FullScreenOverlay.None
+                        }
                     },
                     onSelectAmbientTrack = { lifeBuddyVm.selectAmbientTrack(it) },
                     onToggleAmbientAudio = { lifeBuddyVm.toggleAmbientAudio() },
@@ -1080,9 +1157,11 @@ private fun AuthenticatedLifeBuddyShell(
                     onUpdateSleepLockConfig = { lifeBuddyVm.updateSleepLockConfig(it) },
                     onStartManualSleepLockNow = {
                         lifeBuddyVm.startManualSleepLockNow()
-                        sleepLockNowMillis = System.currentTimeMillis()
-                        sleepLockElapsedMs = SystemClock.elapsedRealtime()
-                        activeOverlay = FullScreenOverlay.None
+                        if (appGuardPermissions.isAllShieldsLiveReady) {
+                            sleepLockNowMillis = System.currentTimeMillis()
+                            sleepLockElapsedMs = SystemClock.elapsedRealtime()
+                            activeOverlay = FullScreenOverlay.None
+                        }
                     },
                     onRearmSleepLockTonight = { lifeBuddyVm.rearmSleepLockTonight() },
                     onSaveAppGuardConfig = { lifeBuddyVm.saveAppGuardConfig(it) },
@@ -1130,7 +1209,11 @@ private fun AuthenticatedLifeBuddyShell(
                         activeOverlay = FullScreenOverlay.None
                         onSignOutClick()
                     },
-                    onBack = { activeOverlay = FullScreenOverlay.None }
+                    onBack = { activeOverlay = FullScreenOverlay.None },
+                    habitLogs = habitLogs,
+                    onSendTestEmail = { email, cb -> lifeBuddyVm.sendParentTestEmail(email, cb) },
+                    onSendDigestNow = { cb -> lifeBuddyVm.sendWellnessDigestNow(onResult = cb) },
+                    onUpdateAutoDigestFrequency = { freq -> lifeBuddyVm.updateAutoDigestFrequency(freq) }
                 )
             }
 
@@ -1147,8 +1230,8 @@ private fun AuthenticatedLifeBuddyShell(
                                     MainTab.entries.forEach { tab ->
                                         val isSelected = selectedTab == tab
                                         val iconScale by animateFloatAsState(
-                                            targetValue = if (isSelected && !motionPolicy.isReduced) 1.18f else 1f,
-                                            animationSpec = if (motionPolicy.isReduced) MotionSprings.ReducedFade else MotionSprings.CharacterBounce,
+                                            targetValue = if (isSelected && !motionPolicy.shouldSkipHeavyEffects) 1.18f else 1f,
+                                            animationSpec = if (motionPolicy.shouldSkipHeavyEffects) MotionSprings.ReducedFade else MotionSprings.CharacterBounce,
                                             label = "navIconScale_${tab.name}"
                                         )
                                         NavigationBarItem(
@@ -1459,6 +1542,7 @@ private fun AuthenticatedLifeBuddyShell(
                                     MainTab.STUDIO -> ProgressAndBuddyScreen(
                                         profile = activeProfile,
                                         habitLogs = habitLogs,
+                                        screenTime = screenTimeState,
                                         achievements = achievements,
                                         mascot = mascotConfig,
                                         mascotMood = mascotMood,
@@ -1626,7 +1710,20 @@ private fun AuthenticatedLifeBuddyShell(
                                         streakState = streakState,
                                         healthAssessment = dailyHealthAssessment,
                                         reducedMotionEnabled = reducedMotionEnabled,
+                                        liteModeOverride = liteModeOverride,
+                                        lastBackupExportMillis = lastBackupExportMillis,
+                                        parentEmail = habitLockdownConfig.guardianEmail,
+                                        rotatingPasscodeState = rotatingPasscodeState,
+                                        onSaveParentEmail = { email, sendNow ->
+                                            lifeBuddyVm.updateParentPasscodeEmail(email, sendNow)
+                                        },
+                                        onSendTestEmail = { email, cb ->
+                                            lifeBuddyVm.sendParentTestEmail(email, cb)
+                                        },
                                         onToggleReducedMotion = { lifeBuddyVm.setReducedMotionEnabled(it) },
+                                        onSelectLiteModeOverride = { lifeBuddyVm.setLiteModeOverride(it) },
+                                        onBuildBackupJson = { lifeBuddyVm.buildBackupJson() },
+                                        onRestoreBackupPreview = { preview -> lifeBuddyVm.restoreBackupPreview(preview) },
                                         onToggleVoiceCheer = { lifeBuddyVm.setVoiceCheerEnabled(it) },
                                         onSelectVoicePersona = { lifeBuddyVm.selectVoicePersona(it) },
                                         onPreviewVoicePersona = { lifeBuddyVm.previewVoicePersona(it) },

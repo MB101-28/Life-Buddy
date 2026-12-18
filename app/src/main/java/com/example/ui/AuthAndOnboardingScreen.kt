@@ -267,17 +267,32 @@ fun SimpleLaunchSplash(
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
     onContinueAsGuest: () -> Unit,
+    initialParentEmail: String = "",
+    onSaveParentEmail: (String) -> Unit = {},
+    onCompleteOnboarding: (childName: String, avatarEmoji: String, ageGroup: com.example.model.AgeGroup, parentEmail: String) -> Unit = { _, _, _, _ -> },
+    onSendTestEmail: ((email: String, childName: String, onStatus: (Boolean, String) -> Unit) -> Unit)? = null,
     isOnline: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWellnessPalette.current
+    val haptics = rememberHapticChoreographer()
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var childNameDraft by remember { mutableStateOf("Buddy") }
+    var selectedAvatar by remember { mutableStateOf("🌿") }
+    var selectedAgeGroup by remember { mutableStateOf(com.example.model.AgeGroup.AGE_9_11) }
+    var parentEmailDraft by remember(initialParentEmail) { mutableStateOf(initialParentEmail) }
+    var emailSavedNote by remember { mutableStateOf<String?>(null) }
+    var testEmailBusy by remember { mutableStateOf(false) }
+
+    val agePreset = remember(selectedAgeGroup) { com.example.model.presetForAgeGroup(selectedAgeGroup) }
+    val trimmedEmail = parentEmailDraft.trim()
+    val emailValid = com.example.model.isValidEmailFormat(trimmedEmail)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
-        Box(
+        androidx.compose.foundation.layout.BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
@@ -290,61 +305,334 @@ fun AuthScreen(
                     )
                 )
                 .padding(innerPadding),
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.TopCenter
         ) {
+            val isWide = maxWidth >= 720.dp
             Column(
                 modifier = Modifier
-                    .widthIn(max = 520.dp)
+                    .widthIn(max = if (isWide) 980.dp else 540.dp)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(24.dp),
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 4.dp,
-                    modifier = Modifier.size(136.dp)
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_wellness_buddy),
-                        contentDescription = "LifeBuddy friendly mascot",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape)
-                    )
-                }
-
-                Text(
-                    text = "Welcome to LifeBuddy",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    textAlign = TextAlign.Center
-                )
-
-                Text(
-                    text = "Gentle hydration breaks, sunny morning alarms, 5h screen balance, and your own customizable virtual mascot!",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-
-                Card(
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.size(72.dp)
                     ) {
-                        FeatureHighlightRow(LucideIcons.Droplet, "Hydration & Alarms", "Reliable on-device reminders that work even offline.")
-                        FeatureHighlightRow(LucideIcons.Clock, "5h Screen Balance", "Reset screen time with a 10-minute healthy activity check.")
-                        FeatureHighlightRow(LucideIcons.User, "Custom Mascot + Sync", "Start as Guest right away or sign in with Google to sync.")
+                        Image(
+                            painter = painterResource(id = R.drawable.img_wellness_buddy),
+                            contentDescription = "LifeBuddy friendly mascot",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                        )
                     }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "✨ Guided Family Setup • 2 Quick Steps",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Welcome to LifeBuddy",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Set your child's age goals & parent safety email in 30 seconds.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                val step1Card: @Composable (Modifier) -> Unit = { cardModifier ->
+                    Card(
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                        modifier = cardModifier.testTag("onboarding_kid_setup_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "1",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Kid Profile & Age Goals",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            androidx.compose.material3.OutlinedTextField(
+                                value = childNameDraft,
+                                onValueChange = { childNameDraft = it.take(28) },
+                                label = { Text("Child's First Name or Nickname") },
+                                placeholder = { Text("Buddy") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("onboarding_child_name_input")
+                            )
+
+                            Text(
+                                text = "Pick an avatar buddy",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                com.example.model.onboardingAvatarOptions.forEach { emoji ->
+                                    val chosen = selectedAvatar == emoji
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                        border = if (chosen) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                haptics.tick()
+                                                selectedAvatar = emoji
+                                            }
+                                            .testTag("onboarding_avatar_$emoji")
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(text = emoji, style = MaterialTheme.typography.titleLarge)
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text(
+                                text = "Choose age preset (auto-sets sleep & screen balance)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                com.example.model.AgeGroup.entries.forEach { group ->
+                                    val preset = com.example.model.presetForAgeGroup(group)
+                                    val selected = selectedAgeGroup == group
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                        border = if (selected) androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(64.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .clickable {
+                                                haptics.tick()
+                                                selectedAgeGroup = group
+                                            }
+                                            .testTag("onboarding_age_${group.name}")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(horizontal = 6.dp, vertical = 8.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Text(text = "${preset.emoji} ${group.label}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                text = "${preset.waterCupsTarget}💧 • ${preset.sleepDurationHours}h 🌙",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = palette.waterSoft.copy(alpha = 0.6f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "✨ Tailored plan: ${agePreset.badgeNote}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                val step2Card: @Composable (Modifier) -> Unit = { cardModifier ->
+                    Card(
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(containerColor = palette.waterSoft.copy(alpha = 0.65f)),
+                        modifier = cardModifier.testTag("onboarding_parent_email_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "2",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Parent Passcode Email",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = "Add the parent email for 6-digit unlock codes, Sleep Lock alerts, and weekly digests.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            androidx.compose.material3.OutlinedTextField(
+                                value = parentEmailDraft,
+                                onValueChange = {
+                                    parentEmailDraft = it.take(120)
+                                    emailSavedNote = null
+                                },
+                                label = { Text("Parent Email Address") },
+                                placeholder = { Text("parent@example.com") },
+                                singleLine = true,
+                                isError = trimmedEmail.isNotBlank() && !emailValid,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Email,
+                                    imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("onboarding_parent_email_input")
+                            )
+                            if (trimmedEmail.isNotBlank() && !emailValid) {
+                                Text(
+                                    text = "Please enter a valid email address (e.g., parent@gmail.com)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            } else if (!emailSavedNote.isNullOrBlank()) {
+                                Text(
+                                    text = emailSavedNote!!,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.testTag("onboarding_parent_email_feedback")
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        haptics.confirm()
+                                        onSaveParentEmail(trimmedEmail)
+                                        emailSavedNote = "Saved ${com.example.model.maskEmailAddress(trimmedEmail)} for parent passcodes."
+                                    },
+                                    enabled = emailValid,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("onboarding_parent_email_save_button")
+                                ) {
+                                    Text("Save Email")
+                                }
+                                if (onSendTestEmail != null) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            haptics.tick()
+                                            onSaveParentEmail(trimmedEmail)
+                                            testEmailBusy = true
+                                            onSendTestEmail(trimmedEmail, childNameDraft.trim().ifBlank { "Buddy" }) { ok, msg ->
+                                                testEmailBusy = false
+                                                emailSavedNote = if (ok) "✅ $msg" else "ℹ️ $msg"
+                                            }
+                                        },
+                                        enabled = emailValid && !testEmailBusy,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("onboarding_parent_email_test_button")
+                                    ) {
+                                        Text(if (testEmailBusy) "Sending…" else "Test Email")
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(2.dp))
+                            FeatureHighlightRow(LucideIcons.Shield, "3-Shield Bedtime Lock", "Blocks distracting apps reliably until morning or Parent PIN.")
+                            FeatureHighlightRow(LucideIcons.Sparkles, "Offline & Cloud Ready", "Start as Guest instantly or connect Google anytime.")
+                        }
+                    }
+                }
+
+                if (isWide) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        step1Card(Modifier.weight(1f))
+                        step2Card(Modifier.weight(1f))
+                    }
+                } else {
+                    step1Card(Modifier.fillMaxWidth())
+                    step2Card(Modifier.fillMaxWidth())
                 }
 
                 if (!isOnline) {
@@ -378,21 +666,34 @@ fun AuthScreen(
                     }
                 }
 
+                val commitChoices = {
+                    val cleanName = childNameDraft.trim().ifBlank { "Buddy" }
+                    if (emailValid) {
+                        onSaveParentEmail(trimmedEmail)
+                    }
+                    onCompleteOnboarding(cleanName, selectedAvatar, selectedAgeGroup, trimmedEmail)
+                }
+
                 FilledTonalButton(
-                    onClick = onContinueAsGuest,
+                    onClick = {
+                        haptics.confirm()
+                        commitChoices()
+                        onContinueAsGuest()
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp)
                         .testTag("continue_as_guest_button")
                 ) {
                     Text(
-                        text = "Continue as Guest (No Sign-In)",
+                        text = "Start as ${childNameDraft.trim().ifBlank { "Buddy" }} $selectedAvatar (Guest Mode)",
                         style = MaterialTheme.typography.titleMedium
                     )
                 }
 
                 GoogleSignInButton(
                     onAuthSuccess = {
+                        commitChoices()
                         errorMessage = null
                         onAuthSuccess()
                     },
@@ -418,27 +719,27 @@ private fun FeatureHighlightRow(
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.secondaryContainer,
-            modifier = Modifier.size(40.dp)
+            modifier = Modifier.size(34.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
         Column {
-            Text(text = title, style = MaterialTheme.typography.titleMedium)
+            Text(text = title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

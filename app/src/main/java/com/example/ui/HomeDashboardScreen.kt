@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -260,7 +261,7 @@ fun HomeDashboardScreen(
         evaluateBedtimeWarningWindow(sleepLockConfig, nowMillis)
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(
@@ -273,6 +274,173 @@ fun HomeDashboardScreen(
             ),
         contentAlignment = Alignment.TopCenter
     ) {
+        val isWideTablet = maxWidth >= 700.dp
+        val heroMascotMood = when {
+            screenTime.isLimitReached || treeBuddyPending || healthAssessment.totalScore < 35 -> MascotMood.NEEDS_BREAK
+            healthAssessment.totalScore >= 70 -> MascotMood.THRIVING
+            else -> MascotMood.CHEERFUL
+        }
+
+        if (isWideTablet) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 1120.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(cardSpacing)
+            ) {
+                HomeDashboardHeaderRow(
+                    profile = profile,
+                    dateLabel = dateLabel,
+                    timeLabel = timeLabel,
+                    onOpenBuddyChat = onOpenBuddyChat,
+                    onOpenGuardianPin = onOpenGuardianPin
+                )
+                Row(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    LazyColumn(
+                        modifier = Modifier.weight(1.05f).fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(cardSpacing)
+                    ) {
+                        if (familyRegistry.kids.size > 1) {
+                            item(key = "kid_switcher_row_wide") {
+                                KidSwitcherPill(registry = familyRegistry, onClick = onOpenKidSwitcher)
+                            }
+                        }
+                        if (!morningSummary.dismissed && (!morningSummary.checkInDone || morningSummary.sleepStarsEarnedToday > 0)) {
+                            item(key = "morning_summary_card_wide") {
+                                MorningSummaryAndDreamCard(
+                                    summary = morningSummary,
+                                    childName = profile.childName,
+                                    onSaveDreamCheckIn = onSaveMorningDreamCheckIn,
+                                    onDismiss = onDismissMorningSummary
+                                )
+                            }
+                        }
+                        item(key = "daily_health_score_card_wide") {
+                            InteractiveDailyHealthScoreCard(
+                                assessment = healthAssessment,
+                                streakDays = streakState.currentStreakDays,
+                                onQuickAction = onHealthQuickAction,
+                                padding = cardPadding
+                            )
+                        }
+                        item(key = "mascot_update_card_wide") {
+                            HomeMascotUpdateCard(
+                                mascot = mascot,
+                                mood = heroMascotMood,
+                                updateState = mascotUpdateState,
+                                bondState = mascotBondState,
+                                onPetMascot = onPetMascot,
+                                onRefreshUpdate = onRefreshMascotUpdate,
+                                onOpenCustomizer = onOpenMascotStudio,
+                                onOpenBoutique = onOpenMascotBoutique,
+                                onOpenCozyRoom = onOpenCozyRoom
+                            )
+                        }
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(cardSpacing)
+                    ) {
+                        if (habitLockdownConfig.enabled && habitLockdownState.missedCountToday > 0 && !habitLockdownState.isLocked) {
+                            item(key = "lockdown_warning_pill_wide") {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.78f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("home_missed_warning_pill")
+                                ) {
+                                    Text(
+                                        text = "${habitLockdownState.missedCountToday} / ${habitLockdownConfig.clampedThreshold} missed today — complete water & habits to keep your streak safe.",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                    )
+                                }
+                            }
+                        }
+                        item(key = "today_adventure_path_wide") {
+                            TodayAdventurePathCard(
+                                waterCount = todayLog.waterCompletedCount.toInt(),
+                                waterTarget = waterTarget,
+                                movementCount = todayLog.movementCount.toInt(),
+                                routinesDone = completedTodayCount,
+                                routinesTotal = enabledRoutines.size,
+                                bedtimeDone = todayLog.bedtimeRoutineDone,
+                                streakDays = streakState.currentStreakDays,
+                                onWaterClick = onOpenWaterCheckIn,
+                                onMoveClick = onQuickLogMovement,
+                                onRoutinesClick = onOpenRoutines,
+                                onBedtimeClick = onOpenBedtime
+                            )
+                        }
+                        item(key = "hydration_streak_card_wide") {
+                            HydrationStreakCard(
+                                streak = hydrationStreak,
+                                onStartWaterCheckIn = onOpenWaterCheckIn,
+                                padding = cardPadding
+                            )
+                        }
+                        if (!systemHealth.notificationsGranted || !systemHealth.exactAlarmAllowed) {
+                            item(key = "permissions_banner_wide") {
+                                PermissionOnboardingBanner(
+                                    health = systemHealth,
+                                    onRefreshHealth = onRefreshHealth
+                                )
+                            }
+                        }
+                        if (treeBuddyPending || !earnedPasscode.isNullOrBlank()) {
+                            item(key = "tree_buddy_banner_wide") {
+                                TreeBuddyReminderBanner(
+                                    isPending = treeBuddyPending,
+                                    earnedPasscode = earnedPasscode,
+                                    onOpenPasscodeGate = onOpenPasscodeGate,
+                                    onOpenWaterCheckIn = onOpenWaterCheckIn,
+                                    onSummonBreak = onSummonTreeBuddy
+                                )
+                            }
+                        }
+                        item(key = "today_next_step_card_wide") {
+                            TodayNextStepCard(
+                                priority = nextPriority,
+                                earnedPasscode = earnedPasscode,
+                                waterCount = todayLog.waterCompletedCount.toInt(),
+                                waterTarget = waterTarget,
+                                routinesDone = completedTodayCount,
+                                routinesTotal = enabledRoutines.size,
+                                screenTime = screenTime,
+                                onOpenWaterCheckIn = onOpenWaterCheckIn,
+                                onOpenPasscodeGate = onOpenPasscodeGate,
+                                onOpenScreenReset = onOpenScreenReset,
+                                onOpenRoutines = onOpenRoutines,
+                                onOpenBedtime = onOpenBedtime,
+                                padding = cardPadding
+                            )
+                        }
+                        if (dailyQuests.isNotEmpty()) {
+                            item(key = "daily_quests_wide") {
+                                DailyQuestsCard(
+                                    quests = dailyQuests,
+                                    onClaimQuest = onClaimDailyQuest
+                                )
+                            }
+                        }
+                        item(key = "screen_time_wide") {
+                            ScreenTimeDashboardCard(
+                                screenTime = screenTime,
+                                onAddOutsideMinutes = onAddOutsideScreenMinutes,
+                                onOpenResetChallenge = onOpenScreenReset
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
         LazyColumn(
             modifier = Modifier
                 .widthIn(max = 640.dp)
@@ -281,90 +449,15 @@ fun HomeDashboardScreen(
             verticalArrangement = Arrangement.spacedBy(cardSpacing)
         ) {
             item(key = "header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.size(54.dp)
-                        ) {
-                            if (profile.avatarPhotoUri.isNotBlank()) {
-                                AsyncImage(
-                                    model = Uri.parse(profile.avatarPhotoUri),
-                                    contentDescription = "Profile photo",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(CircleShape)
-                                )
-                            } else {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = profile.avatarEmoji,
-                                        style = MaterialTheme.typography.headlineMedium
-                                    )
-                                }
-                            }
-                        }
-                        Column {
-                            Text(
-                                text = profile.dashboardTitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "${profile.greetingText}, ${profile.childName}! ${profile.avatarEmoji}",
-                                style = MaterialTheme.typography.headlineSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "$dateLabel • $timeLabel",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        IconButton(
-                            onClick = onOpenBuddyChat,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("header_buddy_button")
-                        ) {
-                            Icon(
-                                imageVector = LucideIcons.MessageCircle,
-                                contentDescription = "Open LifeBuddy chat",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        FilledTonalButton(
-                            onClick = onOpenGuardianPin,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("guardian_mode_button")
-                        ) {
-                            Icon(
-                                imageVector = LucideIcons.Lock,
-                                contentDescription = "Guardian Mode",
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text("Parent", style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
+                HomeDashboardHeaderRow(
+                    profile = profile,
+                    dateLabel = dateLabel,
+                    timeLabel = timeLabel,
+                    onOpenBuddyChat = onOpenBuddyChat,
+                    onOpenGuardianPin = onOpenGuardianPin
+                )
             }
+
 
             if (familyRegistry.kids.size > 1) {
                 item(key = "kid_switcher_row") {
@@ -510,6 +603,38 @@ fun HomeDashboardScreen(
                     onOpenCustomizer = onOpenMascotStudio,
                     onOpenBoutique = onOpenMascotBoutique,
                     onOpenCozyRoom = onOpenCozyRoom
+                )
+            }
+
+            item(key = "today_adventure_path_card") {
+                TodayAdventurePathCard(
+                    waterCount = todayLog.waterCompletedCount.toInt(),
+                    waterTarget = waterTarget,
+                    movementCount = todayLog.movementCount.toInt(),
+                    routinesDone = completedTodayCount,
+                    routinesTotal = enabledRoutines.size,
+                    bedtimeDone = todayLog.bedtimeRoutineDone,
+                    streakDays = streakState.currentStreakDays,
+                    onWaterClick = onOpenWaterCheckIn,
+                    onMoveClick = onQuickLogMovement,
+                    onRoutinesClick = onOpenRoutines,
+                    onBedtimeClick = onOpenBedtime
+                )
+            }
+
+            item(key = "today_adventure_path_card") {
+                TodayAdventurePathCard(
+                    waterCount = todayLog.waterCompletedCount.toInt(),
+                    waterTarget = waterTarget,
+                    movementCount = todayLog.movementCount.toInt(),
+                    routinesDone = completedTodayCount,
+                    routinesTotal = enabledRoutines.size,
+                    bedtimeDone = todayLog.bedtimeRoutineDone,
+                    streakDays = streakState.currentStreakDays,
+                    onWaterClick = onOpenWaterCheckIn,
+                    onMoveClick = onQuickLogMovement,
+                    onRoutinesClick = onOpenRoutines,
+                    onBedtimeClick = onOpenBedtime
                 )
             }
 
@@ -771,6 +896,100 @@ fun HomeDashboardScreen(
             }
 
             item { Spacer(Modifier.height(16.dp)) }
+        }
+        }
+    }
+}
+
+@Composable
+private fun HomeDashboardHeaderRow(
+    profile: UserProfile,
+    dateLabel: String,
+    timeLabel: String,
+    onOpenBuddyChat: () -> Unit,
+    onOpenGuardianPin: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(54.dp)
+            ) {
+                if (profile.avatarPhotoUri.isNotBlank()) {
+                    AsyncImage(
+                        model = Uri.parse(profile.avatarPhotoUri),
+                        contentDescription = "Profile photo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                    )
+                } else {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = profile.avatarEmoji,
+                            style = MaterialTheme.typography.headlineMedium
+                        )
+                    }
+                }
+            }
+            Column {
+                Text(
+                    text = profile.dashboardTitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "${profile.greetingText}, ${profile.childName}! ${profile.avatarEmoji}",
+                    style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "$dateLabel • $timeLabel",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            IconButton(
+                onClick = onOpenBuddyChat,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("header_buddy_button")
+            ) {
+                Icon(
+                    imageVector = LucideIcons.MessageCircle,
+                    contentDescription = "Open LifeBuddy chat",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+            FilledTonalButton(
+                onClick = onOpenGuardianPin,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("guardian_mode_button")
+            ) {
+                Icon(
+                    imageVector = LucideIcons.Lock,
+                    contentDescription = "Guardian Mode",
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Parent", style = MaterialTheme.typography.labelLarge)
+            }
         }
     }
 }

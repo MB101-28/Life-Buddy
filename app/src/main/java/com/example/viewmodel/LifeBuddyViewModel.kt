@@ -14,14 +14,21 @@ import com.example.audio.SleepAudioPlaybackState
 import com.example.background.AlarmScheduler
 import com.example.background.MaintenanceWorker
 import com.example.background.NotificationHelper
+import com.example.compat.AndroidCompat
+import com.example.data.BackupParseResult
 import com.example.data.ConnectivityStatus
+import com.example.data.FamilyBackupCodec
+import com.example.data.FamilyBackupPreview
 import com.example.data.LifeBuddyRepository
 import com.example.data.LocalPreferencesStore
 import com.example.data.NetworkMonitor
 import com.example.data.PhotoPrivacyManager
 import com.example.data.StorybookStorageAndPdf
+import com.example.performance.LiteModeOverride
+import com.example.performance.PerformanceRuntime
 import com.example.email.EmailSendResult
 import com.example.email.GuardianEmailSender
+import com.example.email.GuardianEmailSnapshot
 import com.example.guard.AppGuardManager
 import com.example.ui.motion.CelebrationEventBus
 import com.example.ui.motion.CelebrationStyle
@@ -30,6 +37,7 @@ import com.example.guard.InstalledLaunchableApp
 import com.example.model.AchievementBadge
 import com.example.model.AppGuardConfig
 import com.example.model.AppGuardPermissionStatus
+import com.example.model.AutoDigestFrequency
 import com.example.model.BedtimeStory
 import com.example.model.BuddyRewardItem
 import com.example.model.BuddyVoicePersona
@@ -61,6 +69,7 @@ import com.example.model.QuickHabitKind
 import com.example.model.evaluateHabitClockIntegrity
 import com.example.model.evaluateHydrationStreak
 import com.example.model.evaluateQuickHabitClaim
+import com.example.model.computeWeeklyWellnessReport
 import com.example.model.MAX_DAILY_SCREEN_TIME_MINUTES
 import com.example.model.MascotAccessory
 import com.example.model.MascotBondState
@@ -339,6 +348,19 @@ class LifeBuddyViewModel(
 
     val reducedMotionEnabled: StateFlow<Boolean> = localStore.reducedMotionFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), false)
+
+    val liteModeOverride: StateFlow<LiteModeOverride> = localStore.liteModeOverrideFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), LiteModeOverride.AUTO)
+
+    val lastBackupExportMillis: StateFlow<Long> = localStore.lastBackupExportMillisFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0L)
+
+    fun setLiteModeOverride(override: LiteModeOverride) {
+        PerformanceRuntime.applyLiteModeOverride(override)
+        viewModelScope.launch {
+            localStore.setLiteModeOverride(override)
+        }
+    }
 
     private val sleepAudioEngine = SleepAudioEngine(appContext)
     val sleepAudioState: StateFlow<SleepAudioPlaybackState> = sleepAudioEngine.state
@@ -2143,6 +2165,10 @@ class LifeBuddyViewModel(
         viewModelScope.launch {
             refreshAppGuardPermissions()
             val perms = _appGuardPermissions.value
+            if (!perms.isAllShieldsLiveReady) {
+                _statusBanner.value = "🛡️ Turn on all 3 Android shields (${perms.coreReadyCount}/3 active) before starting Sleep Lock."
+                return@launch
+            }
             val nowWall = System.currentTimeMillis()
             val nowElapsed = SystemClock.elapsedRealtime()
             val updated = localStore.startManualSleepLock(nowWall, durationHours)
@@ -2164,11 +2190,7 @@ class LifeBuddyViewModel(
             } else {
                 "Email status: ${finalized.lastEmailStatus}"
             }
-            _statusBanner.value = if (perms.canBlockOtherAppsReliably) {
-                "🌙 8h Sleep Lock active until ${eval.unlockTimeFormatted}! $emailSummary"
-            } else {
-                "🌙 In-app Sleep Lock active until ${eval.unlockTimeFormatted} (enable Overlay & Accessibility to block other apps). $emailSummary"
-            }
+            _statusBanner.value = "🌙 8h Sleep Lock active until ${eval.unlockTimeFormatted}! $emailSummary"
         }
     }
 
@@ -2536,16 +2558,225 @@ class LifeBuddyViewModel(
         }
     }
 
+    fun updateParentPasscodeEmail(rawEmail: String, sendStandbyCodeNow: Boolean = false) {
+        viewModelScope.launch {
+            val cleanEmail = rawEmail.trim()
+            if (!isValidEmailFormat(cleanEmail)) {
+                _statusBanner.value = "Please enter a valid parent email address."
+                return@launch
+            }
+            val currentCfg = localStore.getHabitLockdownConfig()
+            localStore.saveHabitLockdownConfig(currentCfg.copy(guardianEmail = cleanEmail))
+            val curPass = localStore.getRotatingPasscodeState()
+            localStore.saveRotatingPasscodeState(
+                curPass.copy(
+                    recipientEmail = cleanEmail,
+                    lastEmailSentTo = cleanEmail
+                )
+            )
+            AppGuardManager.invalidateCachedSnapshot()
+            AppGuardManager.evaluateActiveSnapshot(appContext, localStore)
+            if (sendStandbyCodeNow || !curPass.isEmailDeliveredForCurrentCode) {
+                val scopeTitle = if (curPass.lockScope == LockScope.NONE) {
+                    "Parent Standby Passcode"
+                } else {
+                    curPass.lockScope.label
+                }
+                val delivered = rotateAndDeliverPasscode(
+                    reason = PasscodeRotationReason.MANUAL_ROTATE,
+                    lockScope = curPass.lockScope,
+                    lockTitle = scopeTitle,
+                    details = "Parent passcode email updated to ${maskEmailAddress(cleanEmail)}."
+                )
+                _statusBanner.value = if (delivered.isEmailDeliveredForCurrentCode) {
+                    "✅ Saved $cleanEmail & emailed standby code #${delivered.rotationSequence}!"
+                } else {
+                    "📧 Saved $cleanEmail (${delivered.lastEmailStatus})"
+                }
+            } else {
+                _statusBanner.value = "📧 Passcode email saved: $cleanEmail"
+            }
+        }
+    }
+
     fun saveHabitLockdownConfig(config: HabitLockdownConfig) {
         viewModelScope.launch {
             val cleanEmail = config.guardianEmail.trim().ifBlank { DEFAULT_PARENT_GUARDIAN_EMAIL }
             localStore.saveHabitLockdownConfig(config.copy(guardianEmail = cleanEmail))
             val curPass = localStore.getRotatingPasscodeState()
             if (isValidEmailFormat(cleanEmail) && curPass.recipientEmail != cleanEmail) {
-                localStore.saveRotatingPasscodeState(curPass.copy(recipientEmail = cleanEmail))
+                localStore.saveRotatingPasscodeState(curPass.copy(recipientEmail = cleanEmail, lastEmailSentTo = cleanEmail))
             }
+            AppGuardManager.invalidateCachedSnapshot()
             _statusBanner.value = "Habit Lockdown & parent email saved"
         }
+    }
+
+    fun updateAutoDigestFrequency(frequency: AutoDigestFrequency) {
+        viewModelScope.launch {
+            val curCfg = localStore.getHabitLockdownConfig()
+            localStore.saveHabitLockdownConfig(curCfg.copy(autoDigestFrequency = frequency))
+            _statusBanner.value = when (frequency) {
+                AutoDigestFrequency.OFF -> "📊 Auto wellness digests paused"
+                else -> "📊 Auto ${frequency.label} wellness digests enabled"
+            }
+        }
+    }
+
+    fun sendParentTestEmail(
+        rawEmail: String,
+        onResult: ((Boolean, String) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val cleanEmail = rawEmail.trim()
+            if (!isValidEmailFormat(cleanEmail)) {
+                val msg = "Please enter a valid parent email address first."
+                _statusBanner.value = msg
+                onResult?.invoke(false, msg)
+                return@launch
+            }
+            val currentCfg = localStore.getHabitLockdownConfig()
+            if (currentCfg.guardianEmail.trim() != cleanEmail) {
+                localStore.saveHabitLockdownConfig(currentCfg.copy(guardianEmail = cleanEmail))
+            }
+            val curPass = localStore.getRotatingPasscodeState()
+            if (curPass.recipientEmail.trim() != cleanEmail) {
+                localStore.saveRotatingPasscodeState(
+                    curPass.copy(recipientEmail = cleanEmail, lastEmailSentTo = cleanEmail)
+                )
+            }
+            val kidId = localStore.getActiveKidId()
+            val childName = familyRegistry.value.kids.firstOrNull { it.id == kidId }?.name
+                ?: currentProfileOrDefault().childName
+            val snapshot = buildLiveEmailSnapshot()
+            when (
+                val res = GuardianEmailSender.sendDiagnosticTestEmail(
+                    context = appContext,
+                    recipientEmail = cleanEmail,
+                    childName = childName,
+                    snapshot = snapshot
+                )
+            ) {
+                is EmailSendResult.Sent -> {
+                    val okMsg = "✅ Test email delivered to ${maskEmail(cleanEmail)} via ${res.viaChannel}!"
+                    _statusBanner.value = okMsg
+                    onResult?.invoke(true, okMsg)
+                }
+                is EmailSendResult.NeedsConsent -> {
+                    _pendingEmailConsentIntent.value = res.pendingIntent
+                    _statusBanner.value = res.message
+                    onResult?.invoke(false, res.message)
+                }
+                is EmailSendResult.Failed -> {
+                    _statusBanner.value = res.message
+                    onResult?.invoke(false, res.message)
+                }
+            }
+        }
+    }
+
+    fun sendWellnessDigestNow(
+        periodLabel: String = "Weekly",
+        onResult: ((Boolean, String) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val cfg = localStore.getHabitLockdownConfig()
+            val curPass = localStore.getRotatingPasscodeState()
+            val recipient = cfg.guardianEmail.trim()
+                .takeIf { isValidEmailFormat(it) }
+                ?: curPass.resolvedRecipientEmail
+            if (!isValidEmailFormat(recipient)) {
+                val msg = "Please save a valid parent email first to send wellness digests."
+                _statusBanner.value = msg
+                onResult?.invoke(false, msg)
+                return@launch
+            }
+            val kidId = localStore.getActiveKidId()
+            val childName = familyRegistry.value.kids.firstOrNull { it.id == kidId }?.name
+                ?: currentProfileOrDefault().childName
+            val liveLogs = (habitLogsState.value as? UiState.Success)?.data ?: emptyList()
+            val liveRoutines = (routinesState.value as? UiState.Success)?.data ?: emptyList()
+            val todayKey = LifeBuddyRepository.todayDateKey()
+            val doneToday = liveRoutines.count { it.enabled && it.isCompletedOn(todayKey) }
+            val report = computeWeeklyWellnessReport(
+                logs = liveLogs,
+                routinesCompletedToday = doneToday,
+                starHistory = starRewardsState.value.history,
+                tamperEvents = tamperEvents.value
+            )
+            val snapshot = buildLiveEmailSnapshot()
+            val screenState = screenTimeState.value
+            when (
+                val res = GuardianEmailSender.sendWellnessDigestEmail(
+                    context = appContext,
+                    recipientEmail = recipient,
+                    childName = childName,
+                    digestPeriodLabel = periodLabel,
+                    report = report,
+                    snapshot = snapshot,
+                    screenUsedMinutesToday = screenState.usedMinutes,
+                    screenLimitMinutes = screenState.clampedLimitMinutes
+                )
+            ) {
+                is EmailSendResult.Sent -> {
+                    val statusMsg = "📊 $periodLabel digest sent to ${maskEmail(recipient)} via ${res.viaChannel}"
+                    localStore.saveHabitLockdownConfig(
+                        cfg.copy(
+                            lastDigestSentMillis = System.currentTimeMillis(),
+                            lastDigestStatus = statusMsg
+                        )
+                    )
+                    _statusBanner.value = statusMsg
+                    onResult?.invoke(true, statusMsg)
+                }
+                is EmailSendResult.NeedsConsent -> {
+                    _pendingEmailConsentIntent.value = res.pendingIntent
+                    _statusBanner.value = res.message
+                    onResult?.invoke(false, res.message)
+                }
+                is EmailSendResult.Failed -> {
+                    localStore.saveHabitLockdownConfig(cfg.copy(lastDigestStatus = res.message))
+                    _statusBanner.value = res.message
+                    onResult?.invoke(false, res.message)
+                }
+            }
+        }
+    }
+
+    private suspend fun buildLiveEmailSnapshot(): GuardianEmailSnapshot {
+        val baseSnapshot = AppGuardManager.buildEmailSnapshot(appContext, localStore)
+        val todayKey = LifeBuddyRepository.todayDateKey()
+        val liveLogs = (habitLogsState.value as? UiState.Success)?.data
+        val liveSchedules = (schedulesState.value as? UiState.Success)?.data
+        val liveRoutines = (routinesState.value as? UiState.Success)?.data
+        val livePerms = AppGuardManager.getPermissionStatus(appContext).also {
+            _appGuardPermissions.value = it
+        }
+        val liveMascot = mascotConfig.value
+        val liveStreak = streakState.value.currentStreakDays.coerceAtLeast(baseSnapshot.streakDays)
+        val liveWaterCompleted = liveLogs?.firstOrNull { it.dateKey == todayKey }
+            ?.waterCompletedCount?.toInt()?.coerceAtLeast(0)
+            ?: baseSnapshot.waterCompleted
+        val liveWaterGoal = liveSchedules?.count {
+            it.resolvedType() == ScheduleType.HYDRATION && it.enabled
+        }?.coerceAtLeast(3) ?: baseSnapshot.waterGoal
+        val enabledLiveRoutines = liveRoutines?.filter { it.enabled }
+        val liveRoutinesTotal = enabledLiveRoutines?.size?.coerceAtLeast(1) ?: baseSnapshot.routinesTotal
+        val liveRoutinesCompleted = enabledLiveRoutines?.count { it.isCompletedOn(todayKey) }
+            ?: baseSnapshot.routinesCompleted
+        return baseSnapshot.copy(
+            activeShieldsCount = livePerms.coreReadyCount,
+            overlayReady = livePerms.overlayGranted,
+            accessibilityReady = livePerms.accessibilityEnabled && livePerms.accessibilityBoundLive,
+            usageAccessReady = livePerms.usageStatsGranted,
+            waterCompleted = liveWaterCompleted,
+            waterGoal = liveWaterGoal,
+            routinesCompleted = liveRoutinesCompleted,
+            routinesTotal = liveRoutinesTotal,
+            streakDays = liveStreak,
+            mascotEmoji = liveMascot.species.emoji,
+            mascotName = liveMascot.name.ifBlank { baseSnapshot.mascotName }
+        )
     }
 
     fun refreshAppGuardPermissions() {
@@ -3166,8 +3397,7 @@ class LifeBuddyViewModel(
             val activeList = schedules ?: (schedulesState.value as? UiState.Success)?.data ?: emptyList()
             val next = AlarmScheduler.findNextAlarm(activeList)
             val telemetry = localStore.getSnapshotTelemetry()
-            val pm = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
-            val ignoringBattery = pm?.isIgnoringBatteryOptimizations(appContext.packageName) ?: true
+            val ignoringBattery = AndroidCompat.isIgnoringBatteryOptimizations(appContext)
             _systemHealth.value = SystemHealthSnapshot(
                 notificationsGranted = NotificationHelper.hasNotificationPermission(appContext),
                 exactAlarmAllowed = alarmScheduler.canScheduleExactAlarms(),
@@ -3187,7 +3417,125 @@ class LifeBuddyViewModel(
         val schedules = (schedulesState.value as? UiState.Success)?.data ?: emptyList()
         val routines = (routinesState.value as? UiState.Success)?.data ?: emptyList()
         val badges = (achievementsState.value as? UiState.Success)?.data ?: emptyList()
-        return localStore.exportSettingsJson(profile, schedules, routines, badges)
+        val logs = (habitLogsState.value as? UiState.Success)?.data ?: emptyList()
+        val nowMillis = System.currentTimeMillis()
+        viewModelScope.launch {
+            localStore.setLastBackupExportMillis(nowMillis)
+        }
+        return FamilyBackupCodec.encode(
+            profile = profile,
+            schedules = schedules,
+            routines = routines,
+            achievements = badges,
+            habitLogs = logs,
+            screenTime = screenTimeState.value,
+            liteModeOverrideRaw = liteModeOverride.value.name,
+            reducedMotionEnabled = reducedMotionEnabled.value,
+            exportedAtMillis = nowMillis
+        )
+    }
+
+    fun restoreBackupPreview(preview: FamilyBackupPreview) {
+        viewModelScope.launch {
+            try {
+                val payload = preview.payload
+                val current = currentProfileOrDefault()
+                payload.profilePatch?.let { patch ->
+                    val updatedProfile = current.copy(
+                        childName = patch.childName ?: current.childName,
+                        ageGroup = patch.ageGroup ?: current.ageGroup,
+                        avatarEmoji = patch.avatarEmoji ?: current.avatarEmoji,
+                        dashboardTitle = patch.dashboardTitle ?: current.dashboardTitle,
+                        greetingText = patch.greetingText ?: current.greetingText,
+                        themeId = patch.themeId ?: current.themeId,
+                        themeMode = patch.themeMode ?: current.themeMode,
+                        fontScaleLevel = patch.fontScaleLevel ?: current.fontScaleLevel,
+                        layoutDensity = patch.layoutDensity ?: current.layoutDensity,
+                        cardOrder = patch.cardOrder ?: current.cardOrder,
+                        hiddenCards = patch.hiddenCards ?: current.hiddenCards,
+                        visibleStats = patch.visibleStats ?: current.visibleStats,
+                        allowChildThemeChange = patch.allowChildThemeChange ?: current.allowChildThemeChange,
+                        requireWaterPhoto = patch.requireWaterPhoto ?: current.requireWaterPhoto,
+                        autoDeleteApprovedPhotos = patch.autoDeleteApprovedPhotos ?: current.autoDeleteApprovedPhotos,
+                        weeklyGoalDays = patch.weeklyGoalDays ?: current.weeklyGoalDays,
+                        soundEffectsEnabled = patch.soundEffectsEnabled ?: current.soundEffectsEnabled,
+                        voiceCheerEnabled = patch.voiceCheerEnabled ?: current.voiceCheerEnabled,
+                        positiveMessage = patch.positiveMessage ?: current.positiveMessage,
+                        familyRewardText = patch.familyRewardText ?: current.familyRewardText
+                    )
+                    saveProfile(updatedProfile)
+                }
+
+                payload.schedules.forEach { s ->
+                    saveSchedule(
+                        ScheduleItem(
+                            id = s.id,
+                            userId = currentUserId,
+                            type = s.type,
+                            label = s.label,
+                            message = s.message,
+                            hour = s.hour,
+                            minute = s.minute,
+                            weekdays = s.weekdays,
+                            enabled = s.enabled,
+                            snoozeMinutes = s.snoozeMinutes,
+                            soundType = s.soundType,
+                            vibrate = s.vibrate
+                        )
+                    )
+                }
+
+                payload.routines.forEach { r ->
+                    saveRoutineTask(
+                        RoutineTask(
+                            id = r.id,
+                            userId = currentUserId,
+                            category = r.category,
+                            title = r.title,
+                            emoji = r.emoji,
+                            reminderHour = r.reminderHour ?: -1L,
+                            reminderMinute = r.reminderMinute ?: 0L,
+                            sortOrder = r.sortOrder,
+                            enabled = r.enabled
+                        )
+                    )
+                }
+
+                payload.achievements.forEach { a ->
+                    saveAchievement(
+                        AchievementBadge(
+                            id = a.id,
+                            userId = currentUserId,
+                            title = a.title,
+                            description = a.description,
+                            emoji = a.emoji,
+                            targetCount = a.targetDays,
+                            metricType = a.metricType,
+                            unlocked = a.unlockedAtMillis != null
+                        )
+                    )
+                }
+
+                if (payload.habitLogs.isNotEmpty()) {
+                    localStore.mergeRestoredHabitLogs(currentUserId, payload.habitLogs)
+                }
+                payload.screenTimeLimitMinutes?.let { limit ->
+                    localStore.setScreenTimeLimitMinutes(limit)
+                }
+                payload.liteModeOverrideRaw?.let { raw ->
+                    val parsed = LiteModeOverride.fromRaw(raw)
+                    PerformanceRuntime.applyLiteModeOverride(parsed)
+                    localStore.setLiteModeOverride(parsed)
+                }
+                payload.reducedMotionEnabled?.let { reduced ->
+                    localStore.setReducedMotionEnabled(reduced)
+                }
+                refreshSystemHealth()
+                _statusBanner.value = "Family backup restored and alarms rescheduled ✅"
+            } catch (e: Exception) {
+                _statusBanner.value = "Could not restore backup: ${e.localizedMessage ?: "unknown error"}"
+            }
+        }
     }
 
     fun importBackupJson(jsonText: String) {

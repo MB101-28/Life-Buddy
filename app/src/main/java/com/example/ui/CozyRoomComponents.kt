@@ -48,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +76,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.gl3d.GlCozyRoomStage
 import com.example.model.CozyRoomState
+import com.example.performance.PerformanceRuntime
 import com.example.model.MascotBondState
 import com.example.model.MascotConfig
 import com.example.model.MascotMood
@@ -138,7 +140,9 @@ fun CozyRoomDecoratorSection(
     var selectedPlacedInstanceId by remember(roomState.placedItems.size) {
         mutableStateOf<String?>(null)
     }
-    val is3D = roomState.viewMode == RoomViewMode.VIEW_3D
+    val perfProfile by PerformanceRuntime.profileFlow.collectAsState()
+    val force2dForOldHardware = perfProfile.use2dCozyMascotOnly
+    val is3D = !force2dForOldHardware && roomState.viewMode == RoomViewMode.VIEW_3D
 
     val itemLookup = remember(catalogItems) { catalogItems.associateBy { it.id } }
     val filteredCatalog = remember(catalogItems, selectedCategory) {
@@ -256,18 +260,27 @@ fun CozyRoomDecoratorSection(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         FilterChip(
-                            selected = roomState.viewMode == RoomViewMode.VIEW_2D,
+                            selected = !is3D,
                             onClick = { onSetRoomViewMode(RoomViewMode.VIEW_2D) },
                             leadingIcon = { Icon(LucideIcons.Armchair, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             label = { Text("2D Room") },
                             modifier = Modifier.testTag("cozy_room_mode_2d")
                         )
                         FilterChip(
-                            selected = roomState.viewMode == RoomViewMode.VIEW_3D,
+                            selected = is3D,
+                            enabled = !force2dForOldHardware,
                             onClick = { onSetRoomViewMode(RoomViewMode.VIEW_3D) },
                             leadingIcon = { Icon(LucideIcons.Cube, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            label = { Text("3D OpenGL") },
+                            label = { Text(if (force2dForOldHardware) "3D (Lite 2D On)" else "3D OpenGL") },
                             modifier = Modifier.testTag("cozy_room_mode_3d")
+                        )
+                    }
+                    if (force2dForOldHardware) {
+                        Text(
+                            text = "🌿 2D Cozy Mode is active for smooth speed and battery life on this device. Parents can change this in Settings → Old Hardware & Speed Mode.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("cozy_room_ultra_lite_note")
                         )
                     }
                 }

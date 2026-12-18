@@ -18,6 +18,7 @@ import com.example.ui.theme.LucideIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -40,7 +41,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.LifeBuddyRepository
+import com.example.model.AutoDigestFrequency
 import com.example.model.BuddyRewardItem
+import com.example.model.DailyHabitLog
+import com.example.model.DailyScreenTimeState
 import com.example.model.FamilyLeaderboardEntry
 import com.example.model.FamilyRegistry
 import com.example.model.GuardianPasscodeVaultRecord
@@ -79,6 +84,12 @@ fun GuardianReportsAndRewardsTab(
     onManualRotatePasscode: () -> Unit = {},
     onTriggerMissedHabitTest: () -> Unit = {},
     onUnlockHabitLockdown: () -> Unit = {},
+    habitLogs: List<DailyHabitLog> = emptyList(),
+    screenTime: DailyScreenTimeState = DailyScreenTimeState(),
+    todayKey: String = LifeBuddyRepository.todayDateKey(),
+    onSendTestEmail: ((String, (Boolean, String) -> Unit) -> Unit)? = null,
+    onSendDigestNow: ((Boolean, String) -> Unit) -> Unit = { _ -> },
+    onUpdateAutoDigestFrequency: (AutoDigestFrequency) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWellnessPalette.current
@@ -98,9 +109,11 @@ fun GuardianReportsAndRewardsTab(
     var guardianEmailDraft by remember(habitLockdownConfig.guardianEmail) {
         mutableStateOf(habitLockdownConfig.guardianEmail)
     }
+    var isSendingDigestNow by remember { mutableStateOf(false) }
+    var digestSendFeedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
     LazyColumn(
-        modifier = modifier,
+        modifier = modifier.testTag("guardian_reports_lazy_column"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -153,8 +166,85 @@ fun GuardianReportsAndRewardsTab(
                         DigestMetricBox(LucideIcons.Star, "${report.starsEarnedThisWeek}", "Stars/Wk", Modifier.weight(1f))
                         DigestMetricBox(LucideIcons.Shield, "${report.tamperAlertCount}", "Alerts/Wk", Modifier.weight(1f))
                     }
+
+                    Text(
+                        text = "📬 Auto-Digest Email Schedule",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(AutoDigestFrequency.entries) { freq ->
+                            FilterChip(
+                                selected = habitLockdownConfig.autoDigestFrequency == freq,
+                                onClick = { onUpdateAutoDigestFrequency(freq) },
+                                label = {
+                                    Text(
+                                        when (freq) {
+                                            AutoDigestFrequency.OFF -> "Off"
+                                            AutoDigestFrequency.DAILY -> "Daily"
+                                            AutoDigestFrequency.WEEKLY -> "Weekly"
+                                        }
+                                    )
+                                },
+                                modifier = Modifier.testTag("digest_freq_${freq.name.lowercase()}")
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            if (!isSendingDigestNow) {
+                                isSendingDigestNow = true
+                                digestSendFeedback = null
+                                onSendDigestNow { ok, msg ->
+                                    isSendingDigestNow = false
+                                    digestSendFeedback = ok to msg
+                                }
+                            }
+                        },
+                        enabled = !isSendingDigestNow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("guardian_send_digest_button")
+                    ) {
+                        if (isSendingDigestNow) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Sending Digest...")
+                        } else {
+                            Icon(LucideIcons.Mail, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("📊 Send Digest Now")
+                        }
+                    }
+
+                    val feedback = digestSendFeedback
+                    if (feedback != null) {
+                        Text(
+                            text = "${if (feedback.first) "✅" else "⚠️"} ${feedback.second}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (feedback.first) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.testTag("guardian_digest_feedback")
+                        )
+                    } else if (habitLockdownConfig.lastDigestStatus.isNotBlank()) {
+                        Text(
+                            text = habitLockdownConfig.lastDigestStatus,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
+        }
+
+        // 1a-2. Interactive 7-Day Wellness Charts
+        item {
+            InteractiveWellnessChartCard(
+                logs = habitLogs,
+                screenTime = screenTime,
+                todayKey = todayKey
+            )
         }
 
         // 1b. Family Star Leaderboard
@@ -274,7 +364,8 @@ fun GuardianReportsAndRewardsTab(
                     )
                 },
                 onConnectGmail = onConnectGmailAutoSend,
-                onRotateAndEmailNow = onManualRotatePasscode
+                onRotateAndEmailNow = onManualRotatePasscode,
+                onSendTestEmail = onSendTestEmail
             )
         }
 

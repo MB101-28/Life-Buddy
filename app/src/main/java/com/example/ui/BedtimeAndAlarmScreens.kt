@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -535,8 +536,8 @@ fun SleepShieldStatusBar(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWellnessPalette.current
-    val allCoreReady = permissions.isFullHardenedGuardReady
-    val liveHealthy = allCoreReady && permissions.accessibilityBoundLive
+    val allCoreReady = permissions.isAllShieldsLiveReady
+    val liveHealthy = allCoreReady
     val containerColor = if (compactNightStyle) {
         palette.nightCardSurface.copy(alpha = 0.72f)
     } else {
@@ -544,24 +545,22 @@ fun SleepShieldStatusBar(
     }
     val borderColor = when {
         liveHealthy && permissions.batteryOptimizationIgnored -> palette.waterAccent.copy(alpha = 0.55f)
-        allCoreReady || permissions.isLockTaskPinned -> palette.nightMoonGold.copy(alpha = 0.55f)
+        liveHealthy || permissions.isLockTaskPinned -> palette.nightMoonGold.copy(alpha = 0.55f)
         else -> palette.sunAccent.copy(alpha = 0.7f)
     }
     val titleColor = if (compactNightStyle) palette.nightTextPrimary else MaterialTheme.colorScheme.onSurface
     val mutedColor = if (compactNightStyle) palette.nightTextMuted else MaterialTheme.colorScheme.onSurfaceVariant
     val statusHeadline = when {
         liveHealthy && permissions.batteryOptimizationIgnored ->
-            "🛡️ Strict Sleep Shield • Apps, Home & Shade Locked"
+            "🛡️ Strict Sleep Shield (3/3) • Apps, Home & Recents Locked"
         liveHealthy ->
-            "🛡️ 3/3 Core Shields Live • Unrestricted Battery Advised"
-        permissions.canBlockOtherAppsReliably ->
-            "🛡️ App Shield Live (${permissions.coreReadyCount}/3) • Home & Apps Blocked"
+            "🛡️ 3/3 Core Shields Live • Ready to Lock Phone"
         permissions.needsAccessibilityRebind ->
             "⚠️ Accessibility Sleeping • Toggle Off/On to Rebind"
         permissions.isLockTaskPinned ->
             "📌 Screen Pinning Active • ${permissions.coreReadyCount}/3 Shields Ready"
         else ->
-            "⚠️ ${permissions.coreReadyCount}/3 Shields Ready • Screen Pinning Unpinned"
+            "⚠️ ${permissions.coreReadyCount}/3 Shields Ready • Enable All 3 to Lock"
     }
 
     if (compactNightStyle) {
@@ -840,7 +839,10 @@ fun BedtimeScreen(
     habitLogs: List<DailyHabitLog>,
     sleepLockConfig: SleepLockConfig = SleepLockConfig(),
     appGuardPermissions: AppGuardPermissionStatus = AppGuardPermissionStatus(),
+    rotatingPasscodeState: RotatingPasscodeState = RotatingPasscodeState(),
     sleepAudioState: SleepAudioPlaybackState = SleepAudioPlaybackState(),
+    onSaveParentEmail: (String, Boolean) -> Unit = { _, _ -> },
+    onSendTestEmail: ((String, (Boolean, String) -> Unit) -> Unit)? = null,
     onStartSleepLockNow: () -> Unit = {},
     onSelectAmbientTrack: (SleepAmbientTrack) -> Unit = {},
     onToggleAmbientAudio: () -> Unit = {},
@@ -914,7 +916,7 @@ fun BedtimeScreen(
             )
         }
     ) { innerPadding ->
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
@@ -925,6 +927,184 @@ fun BedtimeScreen(
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
+            val isWideTablet = maxWidth >= 700.dp
+            if (isWideTablet) {
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = 1040.dp)
+                        .fillMaxSize()
+                        .padding(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Card(
+                            shape = RoundedCornerShape(28.dp),
+                            colors = CardDefaults.cardColors(containerColor = palette.nightSkyTop),
+                            border = BorderStroke(1.dp, palette.sleepAccent.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                AuroraNightSkyBackdrop(
+                                    isLowRam = isLowRam,
+                                    modifier = Modifier.matchParentSize()
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    AnimatedCrescentMoonOrb(size = 86.dp, isLowRam = isLowRam)
+                                    Text(
+                                        text = if (nextBedMillis != null) "TIME UNTIL BEDTIME" else "SLEEP SCHEDULE",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        letterSpacing = 1.3.sp,
+                                        color = palette.nightTextMuted
+                                    )
+                                    Text(
+                                        text = countdownText,
+                                        style = MaterialTheme.typography.displayMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.nightMoonGold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Text(
+                                        text = "Wind-down ${windDown?.formattedTime() ?: "10:30 PM"} • Bedtime ${bedtime?.formattedTime() ?: "11:00 PM"} • Wake ${wakeAlarm?.formattedTime() ?: "6:00 AM"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.nightTextMuted,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Button(
+                                        onClick = {
+                                            onRefreshPermissions()
+                                            if (appGuardPermissions.isAllShieldsLiveReady) {
+                                                showLockNowConfirm = true
+                                            } else {
+                                                showShieldWizardDialog = true
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = palette.nightMoonGold,
+                                            contentColor = palette.nightSkyTop
+                                        ),
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(52.dp)
+                                            .testTag("bedtime_lock_now_button")
+                                    ) {
+                                        Icon(LucideIcons.Moon, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "🌙 Lock Phone Now (${DEFAULT_SLEEP_LOCK_DURATION_HOURS}h)",
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        SleepShieldStatusBar(
+                            permissions = appGuardPermissions,
+                            compactNightStyle = false,
+                            onActionClick = {
+                                onRefreshPermissions()
+                                showShieldWizardDialog = true
+                            },
+                            modifier = Modifier.testTag("bedtime_shield_status_bar")
+                        )
+                        ParentPasscodeEmailCard(
+                            currentEmail = rotatingPasscodeState.resolvedRecipientEmail,
+                            isEmailDelivered = rotatingPasscodeState.isEmailDeliveredForCurrentCode,
+                            lastEmailStatus = rotatingPasscodeState.lastEmailStatus,
+                            testTagPrefix = "bedtime_parent_email",
+                            subtitle = "Unlock codes and Sleep Lock alerts go to this email before locking.",
+                            onSaveEmail = { newEmail -> onSaveParentEmail(newEmail, false) },
+                            onSaveAndSendCode = { newEmail -> onSaveParentEmail(newEmail, true) },
+                            onSendTestEmail = onSendTestEmail
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Card(
+                            shape = RoundedCornerShape(24.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = bedtimeTab == 0,
+                                        onClick = { bedtimeTab = 0 },
+                                        label = { Text("✅ Routine Checklist") },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    FilterChip(
+                                        selected = bedtimeTab == 1,
+                                        onClick = { bedtimeTab = 1 },
+                                        label = { Text("🎵 Sounds & Stories") },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (bedtimeTab == 0) {
+                                    Text("Cozy Wind-Down Steps", style = MaterialTheme.typography.titleMedium)
+                                    defaultSleepChecklist.forEach { (id, label) ->
+                                        val checked = id in todayLog.sleepChecklistIds
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = if (checked) MaterialTheme.colorScheme.secondaryContainer else palette.creamSurface,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable { onToggleSleepItem(id, todayLog.sleepChecklistIds) }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(14.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(label, style = MaterialTheme.typography.bodyLarge)
+                                                Icon(
+                                                    imageVector = if (checked) LucideIcons.CircleCheck else LucideIcons.Circle,
+                                                    contentDescription = if (checked) "Checked" else "Unchecked",
+                                                    tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    SleepAudioPlayerCard(
+                                        state = sleepAudioState,
+                                        nightMode = false,
+                                        onSelectTrack = onSelectAmbientTrack,
+                                        onToggleAmbient = onToggleAmbientAudio,
+                                        onSelectStory = onSelectBedtimeStory,
+                                        onToggleStory = onToggleBedtimeStory,
+                                        onSelectTimer = onSelectSleepTimer,
+                                        onStopAll = onStopSleepAudio,
+                                        onOpenStoryTheater = { showStoryTheater = true }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
             Column(
                 modifier = Modifier
                     .widthIn(max = 600.dp)
@@ -1005,7 +1185,7 @@ fun BedtimeScreen(
                             Button(
                                 onClick = {
                                     onRefreshPermissions()
-                                    if (appGuardPermissions.canBlockOtherAppsReliably) {
+                                    if (appGuardPermissions.isAllShieldsLiveReady) {
                                         showLockNowConfirm = true
                                     } else {
                                         showShieldWizardDialog = true
@@ -1041,6 +1221,17 @@ fun BedtimeScreen(
                         showShieldWizardDialog = true
                     },
                     modifier = Modifier.testTag("bedtime_shield_status_bar")
+                )
+
+                ParentPasscodeEmailCard(
+                    currentEmail = rotatingPasscodeState.resolvedRecipientEmail,
+                    isEmailDelivered = rotatingPasscodeState.isEmailDeliveredForCurrentCode,
+                    lastEmailStatus = rotatingPasscodeState.lastEmailStatus,
+                    testTagPrefix = "bedtime_parent_email",
+                    subtitle = "Unlock codes and Sleep Lock alerts go to this email before locking.",
+                    onSaveEmail = { newEmail -> onSaveParentEmail(newEmail, false) },
+                    onSaveAndSendCode = { newEmail -> onSaveParentEmail(newEmail, true) },
+                    onSendTestEmail = onSendTestEmail
                 )
 
                 // Consolidated Bedtime Sanctuary Card (Checklist + Sounds & Stories switcher)
@@ -1140,22 +1331,24 @@ fun BedtimeScreen(
                     }
                 }
             }
+            }
         }
     }
 
     if (showShieldWizardDialog) {
         val overlayOk = appGuardPermissions.overlayGranted
         val a11yOk = appGuardPermissions.accessibilityEnabled && appGuardPermissions.accessibilityBoundLive
-        val requiredCount = (if (overlayOk) 1 else 0) + (if (a11yOk) 1 else 0)
-        val canLockPhone = appGuardPermissions.canBlockOtherAppsReliably
+        val usageOk = appGuardPermissions.usageStatsGranted
+        val requiredCount = (if (overlayOk) 1 else 0) + (if (a11yOk) 1 else 0) + (if (usageOk) 1 else 0)
+        val canLockPhone = appGuardPermissions.isAllShieldsLiveReady
         AlertDialog(
             onDismissRequest = { showShieldWizardDialog = false },
             title = {
                 Text(
                     text = if (canLockPhone) {
-                        "🛡️ Phone Shields Ready (2/2)"
+                        "🛡️ All 3 Phone Shields Ready (3/3)"
                     } else {
-                        "🛡️ Turn On Phone Shields First ($requiredCount/2)"
+                        "🛡️ Enable All 3 Shields First ($requiredCount/3)"
                     }
                 )
             },
@@ -1167,7 +1360,7 @@ fun BedtimeScreen(
                         .testTag("bedtime_shield_wizard_dialog")
                 ) {
                     LinearProgressIndicator(
-                        progress = { requiredCount / 2f },
+                        progress = { requiredCount / 3f },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)
@@ -1175,9 +1368,9 @@ fun BedtimeScreen(
                     )
                     Text(
                         text = if (canLockPhone) {
-                            "Display Over Apps and App Guard Accessibility are active! Home, Recents, Notifications, and other apps will stay locked during Sleep Lock."
+                            "All 3 shields are active! Home, Recents, Notifications, and other apps stay blocked until a parent enters the rotating passcode."
                         } else {
-                            "Android lets Home, Recents, and other apps open unless Steps 1 & 2 are ON. Tap Enable below — checkmarks update automatically when you come back:"
+                            "All 3 shields below are required before Sleep Lock can start so Home, Recents, and other apps cannot open:"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1186,7 +1379,7 @@ fun BedtimeScreen(
                     ShieldWizardStepRow(
                         stepNumber = "1",
                         title = "Display Over Other Apps (Required)",
-                        subtitle = "Covers other apps immediately with the Sleep Lock wall",
+                        subtitle = "Covers Home, Recents, and other apps with the Sleep Lock wall",
                         isGranted = overlayOk,
                         buttonLabel = "Enable",
                         buttonTag = "wizard_enable_overlay_button",
@@ -1203,7 +1396,7 @@ fun BedtimeScreen(
                         subtitle = if (appGuardPermissions.needsAccessibilityRebind) {
                             "Open Accessibility → toggle LifeBuddy OFF then ON to wake it"
                         } else {
-                            "Intercepts Home, Recents, Notifications & app launches"
+                            "Intercepts Home, Recents, Notifications & app switches instantly"
                         },
                         isGranted = a11yOk,
                         buttonLabel = if (appGuardPermissions.needsAccessibilityRebind) "Re-enable" else "Enable",
@@ -1213,9 +1406,9 @@ fun BedtimeScreen(
 
                     ShieldWizardStepRow(
                         stepNumber = "3",
-                        title = "Usage Access Monitor (Recommended)",
-                        subtitle = "Extra background app detector across long nights",
-                        isGranted = appGuardPermissions.usageStatsGranted,
+                        title = "Usage Access Monitor (Required)",
+                        subtitle = "Keeps continuous app detection active across 8 hours",
+                        isGranted = usageOk,
                         buttonLabel = "Enable",
                         buttonTag = "wizard_enable_usage_button",
                         onClick = onOpenUsageSettings
@@ -1251,7 +1444,7 @@ fun BedtimeScreen(
                     Button(
                         onClick = {
                             showShieldWizardDialog = false
-                            onStartSleepLockNow()
+                            showLockNowConfirm = true
                         },
                         enabled = canLockPhone,
                         modifier = Modifier
@@ -1263,28 +1456,9 @@ fun BedtimeScreen(
                             if (canLockPhone) {
                                 "🌙 Activate Full ${DEFAULT_SLEEP_LOCK_DURATION_HOURS}h Sleep Lock"
                             } else {
-                                "Turn On Steps 1 & 2 to Lock Phone"
+                                "Enable All 3 Shields to Lock ($requiredCount/3)"
                             }
                         )
-                    }
-
-                    if (!canLockPhone) {
-                        TextButton(
-                            onClick = {
-                                showShieldWizardDialog = false
-                                showLockNowConfirm = true
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("wizard_in_app_only_fallback_button")
-                        ) {
-                            Text(
-                                text = "Lock Inside App Only (Won't Block Other Apps)",
-                                style = MaterialTheme.typography.labelMedium,
-                                textAlign = TextAlign.Center
-                            )
-                        }
                     }
                 }
             },
@@ -1311,21 +1485,11 @@ fun BedtimeScreen(
         AlertDialog(
             onDismissRequest = { showLockNowConfirm = false },
             title = {
-                Text(
-                    if (appGuardPermissions.canBlockOtherAppsReliably) {
-                        "🌙 Start ${DEFAULT_SLEEP_LOCK_DURATION_HOURS}-Hour Sleep Lock?"
-                    } else {
-                        "⚠️ Start In-App Sleep Lock Only?"
-                    }
-                )
+                Text("🌙 Start ${DEFAULT_SLEEP_LOCK_DURATION_HOURS}-Hour Sleep Lock?")
             },
             text = {
                 Text(
-                    text = if (appGuardPermissions.canBlockOtherAppsReliably) {
-                        "Other apps, Home, Recents, Notifications, and Settings will stay locked until $unlockPreview. Only LifeBuddy, Emergency Call, and parent-picked apps remain open."
-                    } else {
-                        "Required Android shields are still OFF (${appGuardPermissions.coreReadyCount}/3). Sleep Lock will run inside LifeBuddy until $unlockPreview, but pressing Home on this emulator will still open other apps until Display Over Apps and Accessibility are ON."
-                    },
+                    text = "All 3 shields are active! Other apps, Home, Recents, Notifications, and Settings stay locked until $unlockPreview. Unlock code will go to ${rotatingPasscodeState.resolvedRecipientEmail}.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             },
@@ -1337,13 +1501,7 @@ fun BedtimeScreen(
                     },
                     modifier = Modifier.testTag("bedtime_lock_now_confirm")
                 ) {
-                    Text(
-                        if (appGuardPermissions.canBlockOtherAppsReliably) {
-                            "Lock Now (${DEFAULT_SLEEP_LOCK_DURATION_HOURS}h)"
-                        } else {
-                            "Start In-App Lock (${DEFAULT_SLEEP_LOCK_DURATION_HOURS}h)"
-                        }
-                    )
+                    Text("Lock Now (${DEFAULT_SLEEP_LOCK_DURATION_HOURS}h)")
                 }
             },
             dismissButton = {

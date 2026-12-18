@@ -43,13 +43,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.ConnectivityStatus
+import com.example.data.FamilyBackupPreview
+import com.example.performance.LiteModeOverride
+import com.example.performance.PerformanceRuntime
+import androidx.compose.runtime.collectAsState
 import com.example.model.BuddyVoicePersona
 import com.example.model.CustomVoiceSlot
 import com.example.model.DailyHealthAssessment
 import com.example.model.FontScaleLevel
+import com.example.model.RotatingPasscodeState
 import com.example.model.STRICT_DAILY_HEALTH_THRESHOLD
 import com.example.model.StreakState
 import com.example.model.SystemHealthSnapshot
@@ -74,7 +81,16 @@ fun ChildSettingsScreen(
     streakState: StreakState = StreakState(),
     healthAssessment: DailyHealthAssessment? = null,
     reducedMotionEnabled: Boolean = false,
+    liteModeOverride: LiteModeOverride = LiteModeOverride.AUTO,
+    lastBackupExportMillis: Long = 0L,
+    parentEmail: String = "",
+    rotatingPasscodeState: RotatingPasscodeState = RotatingPasscodeState(),
+    onSaveParentEmail: (String, Boolean) -> Unit = { _, _ -> },
+    onSendTestEmail: ((String, (Boolean, String) -> Unit) -> Unit)? = null,
     onToggleReducedMotion: (Boolean) -> Unit = {},
+    onSelectLiteModeOverride: (LiteModeOverride) -> Unit = {},
+    onBuildBackupJson: (() -> String)? = null,
+    onRestoreBackupPreview: ((FamilyBackupPreview) -> Unit)? = null,
     onToggleVoiceCheer: (Boolean) -> Unit = {},
     onSelectVoicePersona: (BuddyVoicePersona) -> Unit = {},
     onPreviewVoicePersona: (BuddyVoicePersona) -> Unit = {},
@@ -92,6 +108,7 @@ fun ChildSettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWellnessPalette.current
+    val perfProfile by PerformanceRuntime.profileFlow.collectAsState()
     var syncError by remember { mutableStateOf<String?>(null) }
     var showVoiceDrawer by remember { mutableStateOf(false) }
     var showExtrasDrawer by remember { mutableStateOf(false) }
@@ -100,7 +117,8 @@ fun ChildSettingsScreen(
         LazyColumn(
             modifier = Modifier
                 .widthIn(max = 640.dp)
-                .fillMaxSize(),
+                .fillMaxSize()
+                .testTag("settings_lazy_column"),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -113,7 +131,8 @@ fun ChildSettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp),
+                            .padding(18.dp)
+                            .semantics(mergeDescendants = true) {},
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
@@ -166,7 +185,8 @@ fun ChildSettingsScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.semantics { heading() }
                         ) {
                             Icon(
                                 imageVector = LucideIcons.ShieldCheck,
@@ -325,33 +345,42 @@ fun ChildSettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                Text(
-                                    text = "Reduced Motion",
-                                    style = MaterialTheme.typography.bodyLarge
-                                )
-                                Text(
-                                    text = "Calm, gentle fades with fewer sparkles and particles",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = reducedMotionEnabled,
-                                onCheckedChange = onToggleReducedMotion,
-                                modifier = Modifier.testTag("settings_reduced_motion_toggle")
-                            )
-                        }
                     }
                 }
+            }
+
+            item(key = "settings_performance_mode_card") {
+                PerformanceModeSettingsCard(
+                    profile = perfProfile,
+                    liteModeOverride = liteModeOverride,
+                    reducedMotionEnabled = reducedMotionEnabled,
+                    onSelectLiteModeOverride = onSelectLiteModeOverride,
+                    onToggleReducedMotion = onToggleReducedMotion
+                )
+            }
+
+            if (onBuildBackupJson != null && onRestoreBackupPreview != null) {
+                item(key = "settings_offline_backup_card") {
+                    OfflineFamilyBackupCard(
+                        lastBackupExportMillis = lastBackupExportMillis,
+                        onBuildBackupJson = onBuildBackupJson,
+                        onRestoreBackupPreview = onRestoreBackupPreview,
+                        testTagPrefix = "settings_offline_backup"
+                    )
+                }
+            }
+
+            item(key = "settings_parent_passcode_email_card") {
+                ParentPasscodeEmailCard(
+                    currentEmail = parentEmail.ifBlank { rotatingPasscodeState.resolvedRecipientEmail },
+                    isEmailDelivered = rotatingPasscodeState.isEmailDeliveredForCurrentCode,
+                    lastEmailStatus = rotatingPasscodeState.lastEmailStatus,
+                    testTagPrefix = "settings_parent_email",
+                    subtitle = "Choose the parent email where 6-digit unlock passcodes and bedtime alerts are delivered.",
+                    onSaveEmail = { newEmail -> onSaveParentEmail(newEmail, false) },
+                    onSaveAndSendCode = { newEmail -> onSaveParentEmail(newEmail, true) },
+                    onSendTestEmail = onSendTestEmail
+                )
             }
 
             item {

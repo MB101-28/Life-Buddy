@@ -19,6 +19,7 @@ import com.example.model.evaluateSleepLockSecure
 import com.example.model.evaluateSleepLockWindow
 import com.example.model.formatChildPasscodeStatusBadge
 import com.example.model.isExpandedSystemUiOverlay
+import com.example.model.isOverviewOrRecentsDescriptor
 import com.example.model.maskEmailAddress
 import com.example.model.rotatePasscodeState
 import com.example.model.sha256Hex
@@ -379,11 +380,18 @@ class GuardAndHydrationTest {
             usageStatsGranted = true
         )
         assertTrue(sleeping.needsAccessibilityRebind)
+        assertFalse(sleeping.isAllShieldsLiveReady)
         assertEquals(3, sleeping.coreReadyCount)
 
         val live = sleeping.copy(accessibilityBoundLive = true)
         assertFalse(live.needsAccessibilityRebind)
+        assertTrue(live.isAllShieldsLiveReady)
         assertEquals(3, live.coreReadyCount)
+
+        assertTrue(isOverviewOrRecentsDescriptor("Recents Overview"))
+        assertTrue(isOverviewOrRecentsDescriptor("com.google.android.apps.nexuslauncher.OverviewActivity"))
+        assertTrue(isOverviewOrRecentsDescriptor("App Switcher"))
+        assertFalse(isOverviewOrRecentsDescriptor("Notification shade"))
     }
 
     @Test

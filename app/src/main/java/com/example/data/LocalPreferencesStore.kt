@@ -74,6 +74,9 @@ import com.example.model.applyStarEarn
 import com.example.model.applyStarRedeem
 import com.example.model.defaultRewardsCatalog
 import com.example.model.generateDailyQuests
+import com.example.model.isValidEmailFormat
+import com.example.model.presetForAgeGroup
+import com.example.performance.LiteModeOverride
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -129,6 +132,8 @@ class LocalPreferencesStore(private val context: Context) {
         val CACHED_ROOM_CATALOG_JSON = stringPreferencesKey("cached_room_catalog_json")
         val ALLOW_MOBILE_DATA_FOR_AI = booleanPreferencesKey("allow_mobile_data_for_ai")
         val REDUCED_MOTION_ENABLED = booleanPreferencesKey("reduced_motion_enabled")
+        val LITE_MODE_OVERRIDE = stringPreferencesKey("lite_mode_override")
+        val LAST_BACKUP_EXPORT_MILLIS = longPreferencesKey("last_backup_export_millis")
         val ACTIVITY_CLIP_FINGERPRINTS_JSON = stringPreferencesKey("activity_clip_fingerprints_json")
         val WATER_PHOTO_FINGERPRINTS_JSON = stringPreferencesKey("water_photo_fingerprints_json")
 
@@ -569,6 +574,79 @@ class LocalPreferencesStore(private val context: Context) {
         }
     }
 
+    suspend fun applyOnboardingSetup(
+        childName: String,
+        avatarEmoji: String,
+        ageGroup: AgeGroup,
+        parentEmail: String
+    ) {
+        val cleanName = childName.trim().take(28).ifBlank { "Buddy" }
+        val cleanEmoji = avatarEmoji.trim().take(4).ifBlank { "🌿" }
+        val preset = presetForAgeGroup(ageGroup)
+        val cleanEmail = parentEmail.trim()
+
+        ensureGuestSeeded()
+        context.lifeBuddyDataStore.edit { prefs ->
+            val currentPrimary = readKidProfile(prefs, DEFAULT_KID_ID, GUEST_UID, cleanName)
+            val updatedProfile = currentPrimary.copy(
+                childName = cleanName,
+                avatarEmoji = cleanEmoji,
+                ageGroup = ageGroup.name
+            )
+            val encodedProfile = encodeProfileJson(updatedProfile)
+            prefs[Keys.kidKey(DEFAULT_KID_ID, "profile")] = encodedProfile
+            prefs[Keys.GUEST_PROFILE_JSON] = encodedProfile
+            prefs[Keys.CACHED_PROFILE_JSON] = encodedProfile
+
+            val reg = resolveFamilyRegistry(prefs)
+            val updatedKids = reg.kids.map {
+                if (it.id == DEFAULT_KID_ID) it.copy(name = cleanName, avatarEmoji = cleanEmoji) else it
+            }
+            prefs[Keys.FAMILY_REGISTRY_JSON] = FamilyDataCodecs.encodeFamilyRegistryJson(reg.copy(kids = updatedKids))
+
+            val existingSleep = decodeSleepLockConfigJson(prefs[Keys.SLEEP_LOCK_CONFIG_JSON]) ?: SleepLockConfig()
+            prefs[Keys.SLEEP_LOCK_CONFIG_JSON] = encodeSleepLockConfigJson(
+                existingSleep.copy(
+                    startHour = preset.bedtimeHour,
+                    startMinute = preset.bedtimeMinute,
+                    durationHours = preset.sleepDurationHours
+                )
+            )
+            prefs[Keys.SCREEN_TIME_LIMIT_MINUTES] = preset.screenLimitMinutes
+
+            val schedules = readKidSchedules(prefs, DEFAULT_KID_ID, GUEST_UID).map { item ->
+                when (item.resolvedType()) {
+                    ScheduleType.BEDTIME -> item.copy(
+                        hour = preset.bedtimeHour.toLong(),
+                        minute = preset.bedtimeMinute.toLong()
+                    )
+                    ScheduleType.ALARM -> item.copy(
+                        hour = preset.wakeHour.toLong(),
+                        minute = preset.wakeMinute.toLong()
+                    )
+                    else -> item
+                }
+            }
+            val encodedSchedules = encodeSchedulesJson(schedules)
+            prefs[Keys.kidKey(DEFAULT_KID_ID, "schedules")] = encodedSchedules
+            prefs[Keys.GUEST_SCHEDULES_JSON] = encodedSchedules
+            prefs[Keys.CACHED_SCHEDULES_JSON] = encodedSchedules
+
+            if (isValidEmailFormat(cleanEmail)) {
+                val curCfg = FamilyDataCodecs.decodeHabitLockdownConfigJson(prefs[Keys.HABIT_LOCKDOWN_CONFIG_JSON])
+                    ?: HabitLockdownConfig()
+                prefs[Keys.HABIT_LOCKDOWN_CONFIG_JSON] = FamilyDataCodecs.encodeHabitLockdownConfigJson(
+                    curCfg.copy(guardianEmail = cleanEmail)
+                )
+                val curPass = FamilyDataCodecs.decodeRotatingPasscodeStateJson(prefs[Keys.ROTATING_PASSCODE_STATE_JSON])
+                    ?: RotatingPasscodeState()
+                prefs[Keys.ROTATING_PASSCODE_STATE_JSON] = FamilyDataCodecs.encodeRotatingPasscodeStateJson(
+                    curPass.copy(recipientEmail = cleanEmail, lastEmailSentTo = cleanEmail)
+                )
+            }
+        }
+    }
+
     suspend fun saveGuestProfile(profile: UserProfile) {
         context.lifeBuddyDataStore.edit {
             it[Keys.GUEST_PROFILE_JSON] = encodeProfileJson(profile)
@@ -666,6 +744,50 @@ class LocalPreferencesStore(private val context: Context) {
     suspend fun setReducedMotionEnabled(enabled: Boolean) {
         context.lifeBuddyDataStore.edit { prefs ->
             prefs[Keys.REDUCED_MOTION_ENABLED] = enabled
+        }
+    }
+
+    val liteModeOverrideFlow: Flow<LiteModeOverride> = context.lifeBuddyDataStore.data.map { prefs ->
+        LiteModeOverride.fromRaw(prefs[Keys.LITE_MODE_OVERRIDE])
+    }
+
+    suspend fun setLiteModeOverride(override: LiteModeOverride) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.LITE_MODE_OVERRIDE] = override.name
+        }
+    }
+
+    val lastBackupExportMillisFlow: Flow<Long> = context.lifeBuddyDataStore.data.map { prefs ->
+        prefs[Keys.LAST_BACKUP_EXPORT_MILLIS] ?: 0L
+    }
+
+    suspend fun setLastBackupExportMillis(timestampMillis: Long) {
+        context.lifeBuddyDataStore.edit { prefs ->
+            prefs[Keys.LAST_BACKUP_EXPORT_MILLIS] = timestampMillis
+        }
+    }
+
+    suspend fun mergeRestoredHabitLogs(
+        uid: String,
+        entries: List<HabitLogBackupEntry>
+    ) {
+        if (entries.isEmpty()) return
+        context.lifeBuddyDataStore.edit { prefs ->
+            val key = if (uid == GUEST_UID) Keys.GUEST_HABIT_LOGS_JSON else Keys.CACHED_HABIT_LOGS_JSON
+            val existing = decodeHabitLogsJson(prefs[key]).orEmpty().associateBy { it.dateKey }.toMutableMap()
+            entries.forEach { entry ->
+                existing[entry.dateKey] = DailyHabitLog(
+                    id = entry.dateKey,
+                    userId = uid,
+                    dateKey = entry.dateKey,
+                    waterCompletedCount = entry.waterCompletedCount,
+                    movementCount = entry.movementCount,
+                    morningRoutineDone = entry.morningRoutineDone,
+                    bedtimeRoutineDone = entry.bedtimeRoutineDone
+                )
+            }
+            val merged = existing.values.sortedByDescending { it.dateKey }.take(90)
+            prefs[key] = encodeHabitLogsJson(merged)
         }
     }
 

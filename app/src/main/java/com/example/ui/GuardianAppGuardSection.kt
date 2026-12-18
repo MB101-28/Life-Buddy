@@ -75,7 +75,7 @@ fun GuardianAppGuardCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(
             width = 1.dp,
-            color = if (permissions.isFullHardenedGuardReady && appGuardConfig.enabled) {
+            color = if (permissions.isAllShieldsLiveReady && appGuardConfig.enabled) {
                 palette.waterAccent.copy(alpha = 0.55f)
             } else if (permissions.isWholePhoneGuardReady && appGuardConfig.enabled) {
                 palette.sunAccent.copy(alpha = 0.55f)
@@ -102,14 +102,14 @@ fun GuardianAppGuardCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = if (permissions.isFullHardenedGuardReady) {
+                        imageVector = if (permissions.isAllShieldsLiveReady) {
                             LucideIcons.ShieldCheck
                         } else {
                             LucideIcons.AlertTriangle
                         },
                         contentDescription = null,
                         tint = when {
-                            permissions.isFullHardenedGuardReady -> MaterialTheme.colorScheme.primary
+                            permissions.isAllShieldsLiveReady -> MaterialTheme.colorScheme.primary
                             permissions.isWholePhoneGuardReady -> palette.sunAccent
                             else -> MaterialTheme.colorScheme.error
                         },
@@ -125,7 +125,7 @@ fun GuardianAppGuardCard(
                             text = when {
                                 permissions.needsAccessibilityRebind ->
                                     "Accessibility is ON in Settings, but Android put it to sleep — toggle OFF then ON below ⚠️"
-                                permissions.isFullHardenedGuardReady ->
+                                permissions.isAllShieldsLiveReady ->
                                     "All 3 core shields active — Settings & other apps stay blocked during Sleep Lock ✅"
                                 permissions.isWholePhoneGuardReady ->
                                     "Partially active — enable remaining ${permissions.missingCoreCount} shield so apps cannot bypass lock"
@@ -133,7 +133,7 @@ fun GuardianAppGuardCard(
                                     "Setup required (${permissions.missingCoreCount}/3 shields off) — follow checklist below"
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (permissions.isFullHardenedGuardReady && !permissions.needsAccessibilityRebind) {
+                            color = if (permissions.isAllShieldsLiveReady) {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             } else {
                                 MaterialTheme.colorScheme.error
@@ -201,7 +201,7 @@ fun GuardianAppGuardCard(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = if (permissions.isFullHardenedGuardReady) {
+                                    text = if (permissions.isAllShieldsLiveReady) {
                                         "Phone-wide 8-hour blocking is fully armed 🔒"
                                     } else {
                                         "Tap Enable on each missing step so Sleep Lock blocks every app"
@@ -635,10 +635,13 @@ fun GuardianPasscodeVaultCard(
     onSaveRecipientEmail: (String) -> Unit,
     onConnectGmail: () -> Unit,
     onRotateAndEmailNow: () -> Unit,
+    onSendTestEmail: ((String, (Boolean, String) -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWellnessPalette.current
     var revealCode by remember { mutableStateOf(false) }
+    var testEmailFeedback by remember { mutableStateOf<String?>(null) }
+    var isTestingEmail by remember { mutableStateOf(false) }
     var emailDraft by remember(guardianEmail, rotatingPasscodeState.recipientEmail) {
         mutableStateOf(
             guardianEmail.trim().takeIf { isValidEmailFormat(it) }
@@ -840,6 +843,39 @@ fun GuardianPasscodeVaultCard(
                     Icon(LucideIcons.Mail, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(if (gmailConnected) "Gmail Ready" else "Enable Auto-Email")
+                }
+            }
+
+            if (onSendTestEmail != null) {
+                OutlinedButton(
+                    onClick = {
+                        val target = emailDraft.trim()
+                        if (isValidEmailFormat(target)) {
+                            isTestingEmail = true
+                            testEmailFeedback = "Sending test email…"
+                            onSendTestEmail(target) { _, msg ->
+                                isTestingEmail = false
+                                testEmailFeedback = msg
+                            }
+                        }
+                    },
+                    enabled = isValidEmailFormat(emailDraft) && !isTestingEmail,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("vault_test_email_button")
+                ) {
+                    Icon(LucideIcons.Sparkles, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (isTestingEmail) "Sending Test Email…" else "Send Test Email to Verify Inbox")
+                }
+                if (!testEmailFeedback.isNullOrBlank()) {
+                    Text(
+                        text = testEmailFeedback!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("vault_test_email_feedback")
+                    )
                 }
             }
 

@@ -15,10 +15,12 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.compat.AndroidCompat
 import com.example.data.LocalPreferencesStore
 import com.example.model.LockScope
 import com.example.model.PasscodeRotationReason
 import com.example.model.shouldAppGuardBlockPackage
+import com.example.performance.PerformanceRuntime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -154,6 +156,7 @@ class AppGuardForegroundService : Service() {
                 } else if (topPkg.isNullOrBlank()) {
                     // Default-deny when LifeBuddy lost focus during active lock (even if UsageStats/A11y is off/transitioning)
                     if (snapshot.isAnyLockActive && snapshot.appGuardConfig.enabled && isScreenOn && !isKeyguard && !externalGraceAll) {
+                        AppGuardManager.recordLockEscapeAttempt()
                         AppGuardOverlayController.show(
                             context = applicationContext,
                             blockedPackage = "",
@@ -184,6 +187,7 @@ class AppGuardForegroundService : Service() {
                         isOwnUiOrOverlayVisible = ownOrOverlayVisible
                     )
                     if (blocked && isScreenOn && !isKeyguard) {
+                        AppGuardManager.recordLockEscapeAttempt()
                         AppGuardOverlayController.show(
                             context = applicationContext,
                             blockedPackage = topPkg,
@@ -202,12 +206,20 @@ class AppGuardForegroundService : Service() {
                         topPkg in snapshot.appGuardConfig.allowlistedPackages ||
                         tempAllowed
                     ) {
-                        if (AppGuardOverlayController.isShowing()) {
+                        if (AppGuardOverlayController.isShowing() && (ownFocused && topPkg == packageName)) {
+                            AppGuardOverlayController.dismissOnlyIfOwnAppFocused(applicationContext)
+                        } else if (AppGuardOverlayController.isShowing() && topPkg != packageName) {
                             AppGuardOverlayController.dismiss(applicationContext)
                         }
                     }
                 }
-                delay(if (isScreenOn) 250L else 1_200L)
+                val profile = PerformanceRuntime.currentProfile
+                val pollDelayMs = when {
+                    !isScreenOn -> profile.appGuardScreenOffPollMs
+                    a11yInstance != null && profile.enableBatterySaverPolling -> profile.appGuardScreenOnPollMs
+                    else -> if (profile.isUltraLite) profile.appGuardScreenOnPollMs else 250L
+                }
+                delay(pollDelayMs)
             }
         }
     }
@@ -235,7 +247,7 @@ class AppGuardForegroundService : Service() {
             this,
             NOTIFICATION_ID,
             openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            AndroidCompat.updateCurrentImmutableFlags()
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_lifebuddy_icon)

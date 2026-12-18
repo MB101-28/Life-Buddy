@@ -23,6 +23,7 @@ import android.view.inputmethod.InputMethodManager
 import com.example.MainActivity
 import com.example.background.AlarmScheduler
 import com.example.background.NotificationHelper
+import com.example.compat.AndroidCompat
 import com.example.data.LifeBuddyRepository
 import com.example.data.LocalPreferencesStore
 import com.example.email.EmailSendResult
@@ -106,6 +107,12 @@ object AppGuardManager {
     private var ownAppFocused: Boolean = false
 
     @Volatile
+    private var ownAppFocusedAtElapsedMs: Long = 0L
+
+    @Volatile
+    private var lastLockEscapeAttemptElapsedMs: Long = 0L
+
+    @Volatile
     private var ownAppPausedAtWallMs: Long = 0L
 
     @Volatile
@@ -121,6 +128,18 @@ object AppGuardManager {
     private var cachedSnapshotAtElapsedMs: Long = 0L
 
     private const val DIALER_CACHE_TTL_MS = 60_000L
+
+    private val KNOWN_LAUNCHER_PACKAGES = setOf(
+        "com.google.android.apps.nexuslauncher",
+        "com.android.launcher",
+        "com.android.launcher3",
+        "com.sec.android.app.launcher",
+        "com.miui.home",
+        "com.oppo.launcher",
+        "com.oneplus.launcher",
+        "com.huawei.android.launcher",
+        "com.nothing.launcher"
+    )
 
     fun getCachedSnapshotFast(maxAgeMs: Long = 10_000L): ActiveGuardSnapshot? {
         val snap = cachedSnapshot ?: return null
@@ -155,10 +174,18 @@ object AppGuardManager {
     fun setOwnAppForegroundState(ownPackageName: String, resumed: Boolean, focused: Boolean) {
         ownAppResumed = resumed
         ownAppFocused = focused
-        if (resumed) {
+        if (resumed && focused) {
+            if (ownAppFocusedAtElapsedMs == 0L) {
+                ownAppFocusedAtElapsedMs = SystemClock.elapsedRealtime()
+            }
+            liveForegroundPackage = ownPackageName
+            liveForegroundAtElapsedMs = SystemClock.elapsedRealtime()
+        } else if (resumed) {
+            ownAppFocusedAtElapsedMs = 0L
             liveForegroundPackage = ownPackageName
             liveForegroundAtElapsedMs = SystemClock.elapsedRealtime()
         } else {
+            ownAppFocusedAtElapsedMs = 0L
             ownAppPausedAtWallMs = System.currentTimeMillis()
             if (liveForegroundPackage == ownPackageName) {
                 liveForegroundPackage = ""
@@ -167,9 +194,33 @@ object AppGuardManager {
         }
     }
 
+    fun recordLockEscapeAttempt() {
+        lastLockEscapeAttemptElapsedMs = SystemClock.elapsedRealtime()
+    }
+
+    fun canSafelyDismissOverlay(
+        ownPackageName: String,
+        topVisiblePkg: String? = null,
+        hasBlockedWindow: Boolean = false
+    ): Boolean {
+        if (!ownAppResumed || !ownAppFocused) return false
+        if (hasBlockedWindow) return false
+        if (!topVisiblePkg.isNullOrBlank() && topVisiblePkg != ownPackageName) return false
+        val now = SystemClock.elapsedRealtime()
+        val focusedDuration = if (ownAppFocusedAtElapsedMs > 0L) now - ownAppFocusedAtElapsedMs else 0L
+        val sinceEscape = now - lastLockEscapeAttemptElapsedMs
+        return focusedDuration >= 220L && (lastLockEscapeAttemptElapsedMs == 0L || sinceEscape >= 320L)
+    }
+
     fun isOwnAppActivelyInForeground(): Boolean = ownAppResumed
 
     fun isOwnAppFocusedInForeground(): Boolean = ownAppResumed && ownAppFocused
+
+    fun isLauncherPackage(context: Context, packageName: String): Boolean {
+        val clean = packageName.trim()
+        if (clean.isBlank()) return false
+        return clean in KNOWN_LAUNCHER_PACKAGES || clean in resolveLauncherPackages(context)
+    }
 
     fun markApprovedExternalLaunch(targetPackage: String = "", graceMs: Long = 2_000L) {
         approvedExternalPackage = targetPackage.trim()
@@ -219,7 +270,7 @@ object AppGuardManager {
     }
 
     fun getPermissionStatus(context: Context): AppGuardPermissionStatus {
-        val overlay = Settings.canDrawOverlays(context)
+        val overlay = AndroidCompat.canDrawOverlays(context)
         val usage = hasUsageStatsPermission(context)
         val accessibility = isAccessibilityServiceEnabled(context)
         val notifications = NotificationHelper.hasNotificationPermission(context)
@@ -241,20 +292,12 @@ object AppGuardManager {
     }
 
     fun isLockTaskPinned(context: Context): Boolean {
-        return runCatching {
-            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
-                ?: return@runCatching false
-            am.lockTaskModeState != android.app.ActivityManager.LOCK_TASK_MODE_NONE
-        }.getOrDefault(false)
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        return AndroidCompat.isLockTaskPinned(am)
     }
 
     fun isBatteryOptimizationIgnored(context: Context): Boolean {
-        return try {
-            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
-            pm.isIgnoringBatteryOptimizations(context.packageName)
-        } catch (_: Exception) {
-            true
-        }
+        return AndroidCompat.isIgnoringBatteryOptimizations(context)
     }
 
     @Suppress("DEPRECATION")
@@ -306,10 +349,7 @@ object AppGuardManager {
     }
 
     fun openOverlaySettings(context: Context) {
-        val intent = Intent(
-            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-            "package:${context.packageName}".toUri()
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val intent = AndroidCompat.createOverlaySettingsIntent(context)
         runCatching { context.startActivity(intent) }
     }
 
@@ -371,14 +411,18 @@ object AppGuardManager {
     }
 
     fun openBatteryOptimizationSettings(context: Context) {
-        val settingsList = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val appDetails = Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             "package:${context.packageName}".toUri()
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(settingsList) }
-            .onFailure { runCatching { context.startActivity(appDetails) } }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val settingsList = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(settingsList) }
+                .onFailure { runCatching { context.startActivity(appDetails) } }
+        } else {
+            runCatching { context.startActivity(appDetails) }
+        }
     }
 
     fun openAppPinningSettings(context: Context) {
@@ -851,32 +895,6 @@ object AppGuardManager {
                 Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
             putExtra(MainActivity.EXTRA_NAV_ROUTE, route)
         }
-        val a11y = AppGuardAccessibilityService.activeInstanceOrNull()
-        if (a11y != null) {
-            val launchedByA11y = runCatching {
-                a11y.startActivity(intent)
-                true
-            }.getOrDefault(false)
-            if (launchedByA11y) return
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val pi = PendingIntent.getActivity(
-                appContext,
-                94109,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            @Suppress("DEPRECATION")
-            val opts = ActivityOptions.makeBasic().apply {
-                pendingIntentBackgroundActivityStartMode =
-                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-            }
-            val sent = runCatching {
-                pi.send(appContext, 0, null, null, null, null, opts.toBundle())
-                true
-            }.getOrDefault(false)
-            if (sent) return
-        }
         val movedTask = runCatching {
             val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
             val appTask = am?.appTasks?.firstOrNull()
@@ -887,6 +905,40 @@ object AppGuardManager {
                 false
             }
         }.getOrDefault(false)
+
+        val a11y = AppGuardAccessibilityService.activeInstanceOrNull()
+        if (a11y != null) {
+            runCatching { a11y.startActivity(intent) }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            @Suppress("DEPRECATION")
+            val bgStartMode = if (Build.VERSION.SDK_INT >= 36) {
+                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
+            } else {
+                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+            }
+            val creatorBundle = ActivityOptions.makeBasic().apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    pendingIntentCreatorBackgroundActivityStartMode = bgStartMode
+                }
+            }.toBundle()
+            val pi = PendingIntent.getActivity(
+                appContext,
+                94109,
+                intent,
+                AndroidCompat.updateCurrentImmutableFlags(),
+                creatorBundle
+            )
+            @Suppress("DEPRECATION")
+            val opts = ActivityOptions.makeBasic().apply {
+                pendingIntentBackgroundActivityStartMode = bgStartMode
+            }
+            val sent = runCatching {
+                pi.send(appContext, 0, null, null, null, null, opts.toBundle())
+                true
+            }.getOrDefault(false)
+            if (sent || movedTask) return
+        }
         if (movedTask) return
 
         runCatching { appContext.startActivity(intent) }

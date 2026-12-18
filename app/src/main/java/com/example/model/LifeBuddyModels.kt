@@ -65,6 +65,60 @@ enum class AgeGroup(val label: String, val minRecommendedHours: Int, val maxReco
     }
 }
 
+data class AgeGroupPreset(
+    val ageGroup: AgeGroup,
+    val emoji: String,
+    val waterCupsTarget: Int,
+    val sleepDurationHours: Int,
+    val bedtimeHour: Int,
+    val bedtimeMinute: Int,
+    val wakeHour: Int,
+    val wakeMinute: Int,
+    val screenLimitMinutes: Int,
+    val badgeNote: String
+)
+
+fun presetForAgeGroup(ageGroup: AgeGroup): AgeGroupPreset = when (ageGroup) {
+    AgeGroup.AGE_6_8 -> AgeGroupPreset(
+        ageGroup = AgeGroup.AGE_6_8,
+        emoji = "🌱",
+        waterCupsTarget = 4,
+        sleepDurationHours = 10,
+        bedtimeHour = 20,
+        bedtimeMinute = 30,
+        wakeHour = 6,
+        wakeMinute = 30,
+        screenLimitMinutes = 120,
+        badgeNote = "4 cups/day • 10h sleep • 2h screen balance"
+    )
+    AgeGroup.AGE_9_11 -> AgeGroupPreset(
+        ageGroup = AgeGroup.AGE_9_11,
+        emoji = "🌿",
+        waterCupsTarget = 6,
+        sleepDurationHours = 9,
+        bedtimeHour = 21,
+        bedtimeMinute = 30,
+        wakeHour = 6,
+        wakeMinute = 30,
+        screenLimitMinutes = 180,
+        badgeNote = "6 cups/day • 9h sleep • 3h screen balance"
+    )
+    AgeGroup.AGE_12_13 -> AgeGroupPreset(
+        ageGroup = AgeGroup.AGE_12_13,
+        emoji = "🚀",
+        waterCupsTarget = 8,
+        sleepDurationHours = 9,
+        bedtimeHour = 22,
+        bedtimeMinute = 30,
+        wakeHour = 7,
+        wakeMinute = 0,
+        screenLimitMinutes = 240,
+        badgeNote = "8 cups/day • 9h sleep • 4h screen balance"
+    )
+}
+
+val onboardingAvatarOptions: List<String> = listOf("🌿", "🦊", "🐻", "🐰", "🦕", "🚀", "🌟", "🦋")
+
 enum class ScheduleType(val label: String, val emoji: String) {
     HYDRATION("Hydration", "💧"),
     ALARM("Morning Alarm", "⏰"),
@@ -2139,11 +2193,35 @@ data class FamilyLeaderboardEntry(
 
 const val DEFAULT_MISSED_LOCKDOWN_THRESHOLD = 2
 
+enum class AutoDigestFrequency(val label: String, val intervalMillis: Long) {
+    OFF("Off", Long.MAX_VALUE),
+    DAILY("Daily", 20L * 3_600_000L),
+    WEEKLY("Weekly", 6L * 86_400_000L);
+
+    companion object {
+        fun fromRaw(raw: String?): AutoDigestFrequency =
+            entries.firstOrNull { it.name == raw } ?: WEEKLY
+    }
+}
+
+fun isAutoDigestDue(
+    frequency: AutoDigestFrequency,
+    lastDigestSentMillis: Long,
+    nowMillis: Long = System.currentTimeMillis()
+): Boolean {
+    if (frequency == AutoDigestFrequency.OFF) return false
+    if (lastDigestSentMillis <= 0L) return true
+    return (nowMillis - lastDigestSentMillis).coerceAtLeast(0L) >= frequency.intervalMillis
+}
+
 data class HabitLockdownConfig(
     val enabled: Boolean = true,
     val missedThreshold: Int = DEFAULT_MISSED_LOCKDOWN_THRESHOLD,
     val guardianEmail: String = DEFAULT_PARENT_GUARDIAN_EMAIL,
-    val gmailConnected: Boolean = false
+    val gmailConnected: Boolean = false,
+    val autoDigestFrequency: AutoDigestFrequency = AutoDigestFrequency.WEEKLY,
+    val lastDigestSentMillis: Long = 0L,
+    val lastDigestStatus: String = ""
 ) {
     val clampedThreshold: Int get() = missedThreshold.coerceIn(1, 5)
 }

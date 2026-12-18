@@ -2,6 +2,7 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -52,11 +53,13 @@ import com.example.guard.InstalledLaunchableApp
 import com.example.model.AchievementBadge
 import com.example.model.AppGuardConfig
 import com.example.model.AppGuardPermissionStatus
+import com.example.model.AutoDigestFrequency
 import com.example.model.BuddyRewardItem
 import com.example.model.CheckInPhotoRecord
 import com.example.model.DEFAULT_SLEEP_LOCK_DURATION_HOURS
 import com.example.model.DEFAULT_SLEEP_LOCK_START_HOUR
 import com.example.model.DEFAULT_SLEEP_LOCK_START_MINUTE
+import com.example.model.DailyHabitLog
 import com.example.model.DailyScreenTimeState
 import com.example.model.FamilyLeaderboardEntry
 import com.example.model.FamilyRegistry
@@ -277,7 +280,11 @@ fun GuardianDashboardScreen(
     onResetCategory: (String) -> Unit,
     onDeleteAllData: () -> Unit,
     onSignOut: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    habitLogs: List<DailyHabitLog> = emptyList(),
+    onSendTestEmail: ((String, (Boolean, String) -> Unit) -> Unit)? = null,
+    onSendDigestNow: ((Boolean, String) -> Unit) -> Unit = { _ -> },
+    onUpdateAutoDigestFrequency: (AutoDigestFrequency) -> Unit = {}
 ) {
     BackHandler {
         onLivePreviewProfile(null)
@@ -305,133 +312,165 @@ fun GuardianDashboardScreen(
             )
         }
     ) { innerPadding ->
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            horizontalAlignment = Alignment.CenterHorizontally
+            contentAlignment = Alignment.TopCenter
         ) {
-            LazyRow(
-                modifier = Modifier
-                    .widthIn(max = 680.dp)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            val contentMaxWidth = if (maxWidth >= 700.dp) 1040.dp else 680.dp
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                items(tabs.size) { index ->
-                    FilterChip(
-                        selected = sectionTab == index,
-                        onClick = {
-                            if (index == 4) onRefreshHealth()
-                            sectionTab = index
-                        },
-                        label = { Text(tabs[index]) },
-                        modifier = Modifier.testTag("guardian_tab_$index")
+                if (familyRegistry.kids.size > 1) {
+                    LazyRow(
+                        modifier = Modifier
+                            .widthIn(max = contentMaxWidth)
+                            .fillMaxWidth()
+                            .testTag("guardian_quick_kid_switcher_row"),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(familyRegistry.kids, key = { it.id }) { kid ->
+                            val isActive = kid.id == familyRegistry.activeKidId
+                            FilterChip(
+                                selected = isActive,
+                                onClick = { if (!isActive) onSwitchKid(kid.id) },
+                                label = { Text("${kid.avatarEmoji} ${kid.name}") },
+                                modifier = Modifier.testTag("guardian_quick_kid_${kid.id}")
+                            )
+                        }
+                    }
+                }
+
+                LazyRow(
+                    modifier = Modifier
+                        .widthIn(max = contentMaxWidth)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(tabs.size) { index ->
+                        FilterChip(
+                            selected = sectionTab == index,
+                            onClick = {
+                                if (index == 4) onRefreshHealth()
+                                sectionTab = index
+                            },
+                            label = { Text(tabs[index]) },
+                            modifier = Modifier.testTag("guardian_tab_$index")
+                        )
+                    }
+                }
+
+                when (sectionTab) {
+                    0 -> GuardianSchedulesTab(
+                        userId = profile.userId,
+                        schedules = schedules,
+                        sleepLockConfig = sleepLockConfig,
+                        appGuardConfig = appGuardConfig,
+                        appGuardPermissions = appGuardPermissions,
+                        installedApps = installedApps,
+                        onUpdateSleepLockConfig = onUpdateSleepLockConfig,
+                        onStartManualSleepLockNow = onStartManualSleepLockNow,
+                        onRearmSleepLockTonight = onRearmSleepLockTonight,
+                        onSaveAppGuardConfig = onSaveAppGuardConfig,
+                        onOpenOverlaySettings = onOpenOverlaySettings,
+                        onOpenUsageSettings = onOpenUsageSettings,
+                        onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                        onOpenNotificationSettings = onOpenNotificationSettings,
+                        onOpenExactAlarmSettings = onOpenExactAlarmSettings,
+                        onOpenBatterySettings = onOpenBatterySettings,
+                        onRefreshAppGuardPermissions = onRefreshAppGuardPermissions,
+                        onSaveSchedule = onSaveSchedule,
+                        onDeleteSchedule = onDeleteSchedule,
+                        modifier = Modifier
+                            .widthIn(max = contentMaxWidth)
+                            .fillMaxSize()
+                    )
+                    1 -> GuardianRoutinesAndGoalsTab(
+                        profile = profile,
+                        routines = routines,
+                        achievements = achievements,
+                        screenTime = screenTime,
+                        onSaveProfile = onSaveProfile,
+                        onUpdateScreenTimeLimit = onUpdateScreenTimeLimit,
+                        onSaveRoutine = onSaveRoutine,
+                        onDeleteRoutine = onDeleteRoutine,
+                        onSaveAchievement = onSaveAchievement,
+                        onDeleteAchievement = onDeleteAchievement,
+                        modifier = Modifier
+                            .widthIn(max = contentMaxWidth)
+                            .fillMaxSize()
+                    )
+                    2 -> GuardianCustomizationTab(
+                        profile = profile,
+                        onLivePreview = onLivePreviewProfile,
+                        onSaveProfile = onSaveProfile,
+                        onResetCategory = onResetCategory,
+                        modifier = Modifier
+                            .widthIn(max = contentMaxWidth)
+                            .fillMaxSize()
+                    )
+                    3 -> GuardianPrivacyPhotosTab(
+                        profile = profile,
+                        photos = localPhotos,
+                        allowMobileDataForAi = allowMobileDataForAi,
+                        onSetAllowMobileDataForAi = onSetAllowMobileDataForAi,
+                        onSaveProfile = onSaveProfile,
+                        onApprovePhoto = onApprovePhoto,
+                        onDeletePhoto = onDeletePhoto,
+                        onDeleteAllPhotos = onDeleteAllPhotos,
+                        onUpdatePin = onUpdatePin,
+                        modifier = Modifier
+                            .widthIn(max = contentMaxWidth)
+                            .fillMaxSize()
+                    )
+                    4 -> GuardianHealthAndBackupTab(
+                        health = systemHealth,
+                        isGuestMode = isGuestMode,
+                        onRefreshHealth = onRefreshHealth,
+                        onBuildBackupJson = onBuildBackupJson,
+                        onImportBackupJson = onImportBackupJson,
+                        onResetCategory = onResetCategory,
+                        onDeleteAllData = onDeleteAllData,
+                        onSignOut = onSignOut,
+                        modifier = Modifier
+                            .widthIn(max = contentMaxWidth)
+                            .fillMaxSize()
+                    )
+                    else -> GuardianReportsAndRewardsTab(
+                        report = weeklyReport,
+                        tamperEvents = tamperEvents,
+                        starRewardsState = starRewardsState,
+                        familyRegistry = familyRegistry,
+                        familyLeaderboard = familyLeaderboard,
+                        habitLockdownConfig = habitLockdownConfig,
+                        habitLockdownState = habitLockdownState,
+                        rotatingPasscodeState = rotatingPasscodeState,
+                        parentVaultRecord = parentVaultRecord,
+                        onClearTamperEvents = onClearTamperEvents,
+                        onSaveRewardItem = onSaveRewardItem,
+                        onDeleteRewardItem = onDeleteRewardItem,
+                        onSwitchKid = onSwitchKid,
+                        onAddKid = onAddKid,
+                        onDeleteKid = onDeleteKid,
+                        onSaveHabitLockdownConfig = onSaveHabitLockdownConfig,
+                        onConnectGmailAutoSend = onConnectGmailAutoSend,
+                        onManualRotatePasscode = onManualRotatePasscode,
+                        onTriggerMissedHabitTest = onTriggerMissedHabitTest,
+                        onUnlockHabitLockdown = onUnlockHabitLockdown,
+                        habitLogs = habitLogs,
+                        screenTime = screenTime,
+                        onSendTestEmail = onSendTestEmail,
+                        onSendDigestNow = onSendDigestNow,
+                        onUpdateAutoDigestFrequency = onUpdateAutoDigestFrequency,
+                        modifier = Modifier
+                            .widthIn(max = contentMaxWidth)
+                            .fillMaxSize()
                     )
                 }
-            }
-
-            when (sectionTab) {
-                0 -> GuardianSchedulesTab(
-                    userId = profile.userId,
-                    schedules = schedules,
-                    sleepLockConfig = sleepLockConfig,
-                    appGuardConfig = appGuardConfig,
-                    appGuardPermissions = appGuardPermissions,
-                    installedApps = installedApps,
-                    onUpdateSleepLockConfig = onUpdateSleepLockConfig,
-                    onStartManualSleepLockNow = onStartManualSleepLockNow,
-                    onRearmSleepLockTonight = onRearmSleepLockTonight,
-                    onSaveAppGuardConfig = onSaveAppGuardConfig,
-                    onOpenOverlaySettings = onOpenOverlaySettings,
-                    onOpenUsageSettings = onOpenUsageSettings,
-                    onOpenAccessibilitySettings = onOpenAccessibilitySettings,
-                    onOpenNotificationSettings = onOpenNotificationSettings,
-                    onOpenExactAlarmSettings = onOpenExactAlarmSettings,
-                    onOpenBatterySettings = onOpenBatterySettings,
-                    onRefreshAppGuardPermissions = onRefreshAppGuardPermissions,
-                    onSaveSchedule = onSaveSchedule,
-                    onDeleteSchedule = onDeleteSchedule,
-                    modifier = Modifier
-                        .widthIn(max = 680.dp)
-                        .fillMaxSize()
-                )
-                1 -> GuardianRoutinesAndGoalsTab(
-                    profile = profile,
-                    routines = routines,
-                    achievements = achievements,
-                    screenTime = screenTime,
-                    onSaveProfile = onSaveProfile,
-                    onUpdateScreenTimeLimit = onUpdateScreenTimeLimit,
-                    onSaveRoutine = onSaveRoutine,
-                    onDeleteRoutine = onDeleteRoutine,
-                    onSaveAchievement = onSaveAchievement,
-                    onDeleteAchievement = onDeleteAchievement,
-                    modifier = Modifier
-                        .widthIn(max = 680.dp)
-                        .fillMaxSize()
-                )
-                2 -> GuardianCustomizationTab(
-                    profile = profile,
-                    onLivePreview = onLivePreviewProfile,
-                    onSaveProfile = onSaveProfile,
-                    onResetCategory = onResetCategory,
-                    modifier = Modifier
-                        .widthIn(max = 680.dp)
-                        .fillMaxSize()
-                )
-                3 -> GuardianPrivacyPhotosTab(
-                    profile = profile,
-                    photos = localPhotos,
-                    allowMobileDataForAi = allowMobileDataForAi,
-                    onSetAllowMobileDataForAi = onSetAllowMobileDataForAi,
-                    onSaveProfile = onSaveProfile,
-                    onApprovePhoto = onApprovePhoto,
-                    onDeletePhoto = onDeletePhoto,
-                    onDeleteAllPhotos = onDeleteAllPhotos,
-                    onUpdatePin = onUpdatePin,
-                    modifier = Modifier
-                        .widthIn(max = 680.dp)
-                        .fillMaxSize()
-                )
-                4 -> GuardianHealthAndBackupTab(
-                    health = systemHealth,
-                    isGuestMode = isGuestMode,
-                    onRefreshHealth = onRefreshHealth,
-                    onBuildBackupJson = onBuildBackupJson,
-                    onImportBackupJson = onImportBackupJson,
-                    onResetCategory = onResetCategory,
-                    onDeleteAllData = onDeleteAllData,
-                    onSignOut = onSignOut,
-                    modifier = Modifier
-                        .widthIn(max = 680.dp)
-                        .fillMaxSize()
-                )
-                else -> GuardianReportsAndRewardsTab(
-                    report = weeklyReport,
-                    tamperEvents = tamperEvents,
-                    starRewardsState = starRewardsState,
-                    familyRegistry = familyRegistry,
-                    familyLeaderboard = familyLeaderboard,
-                    habitLockdownConfig = habitLockdownConfig,
-                    habitLockdownState = habitLockdownState,
-                    rotatingPasscodeState = rotatingPasscodeState,
-                    parentVaultRecord = parentVaultRecord,
-                    onClearTamperEvents = onClearTamperEvents,
-                    onSaveRewardItem = onSaveRewardItem,
-                    onDeleteRewardItem = onDeleteRewardItem,
-                    onSwitchKid = onSwitchKid,
-                    onAddKid = onAddKid,
-                    onDeleteKid = onDeleteKid,
-                    onSaveHabitLockdownConfig = onSaveHabitLockdownConfig,
-                    onConnectGmailAutoSend = onConnectGmailAutoSend,
-                    onManualRotatePasscode = onManualRotatePasscode,
-                    onTriggerMissedHabitTest = onTriggerMissedHabitTest,
-                    onUnlockHabitLockdown = onUnlockHabitLockdown,
-                    modifier = Modifier
-                        .widthIn(max = 680.dp)
-                        .fillMaxSize()
-                )
             }
         }
     }
@@ -463,6 +502,7 @@ private fun GuardianSchedulesTab(
     val palette = LocalWellnessPalette.current
     var editingItem by remember { mutableStateOf<ScheduleItem?>(null) }
     var editingSleepLock by remember { mutableStateOf(false) }
+    var showShieldGateDialog by remember { mutableStateOf(false) }
     val sleepLockStatus = remember(sleepLockConfig) {
         evaluateSleepLockWindow(sleepLockConfig, System.currentTimeMillis())
     }
@@ -534,7 +574,14 @@ private fun GuardianSchedulesTab(
                     }
 
                     Button(
-                        onClick = onStartManualSleepLockNow,
+                        onClick = {
+                            onRefreshAppGuardPermissions()
+                            if (appGuardPermissions.isAllShieldsLiveReady) {
+                                onStartManualSleepLockNow()
+                            } else {
+                                showShieldGateDialog = true
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
@@ -666,6 +713,87 @@ private fun GuardianSchedulesTab(
                 editingSleepLock = false
             },
             onDismiss = { editingSleepLock = false }
+        )
+    }
+
+    if (showShieldGateDialog) {
+        val overlayOk = appGuardPermissions.overlayGranted
+        val a11yOk = appGuardPermissions.accessibilityEnabled && appGuardPermissions.accessibilityBoundLive
+        val usageOk = appGuardPermissions.usageStatsGranted
+        val readyCount = (if (overlayOk) 1 else 0) + (if (a11yOk) 1 else 0) + (if (usageOk) 1 else 0)
+        val allReady = appGuardPermissions.isAllShieldsLiveReady
+        AlertDialog(
+            onDismissRequest = { showShieldGateDialog = false },
+            title = {
+                Text(
+                    if (allReady) {
+                        "🛡️ All 3 Shields Ready (3/3)"
+                    } else {
+                        "🛡️ Enable All 3 Shields First ($readyCount/3)"
+                    }
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.testTag("guardian_shield_gate_dialog")
+                ) {
+                    Text(
+                        text = if (allReady) {
+                            "All 3 Android shields are active! Home, Recents, and other apps will stay locked."
+                        } else {
+                            "All 3 shields must be ON before starting Sleep Lock so pressing Home or Recents cannot open other apps:"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!overlayOk) {
+                        OutlinedButton(
+                            onClick = onOpenOverlaySettings,
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) { Text("1. Enable Display Over Other Apps") }
+                    }
+                    if (!a11yOk) {
+                        OutlinedButton(
+                            onClick = onOpenAccessibilitySettings,
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) {
+                            Text(
+                                if (appGuardPermissions.needsAccessibilityRebind) {
+                                    "2. Re-enable Accessibility (Toggle OFF/ON)"
+                                } else {
+                                    "2. Enable App Guard Accessibility"
+                                }
+                            )
+                        }
+                    }
+                    if (!usageOk) {
+                        OutlinedButton(
+                            onClick = onOpenUsageSettings,
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) { Text("3. Enable Usage Access Monitor") }
+                    }
+                    OutlinedButton(
+                        onClick = onRefreshAppGuardPermissions,
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) { Text("🔄 Refresh Shield Check") }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showShieldGateDialog = false
+                        onStartManualSleepLockNow()
+                    },
+                    enabled = allReady,
+                    modifier = Modifier.testTag("guardian_shield_gate_confirm_button")
+                ) {
+                    Text(if (allReady) "Start 8h Sleep Lock" else "Waiting ($readyCount/3)")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showShieldGateDialog = false }) { Text("Cancel") }
+            }
         )
     }
 }

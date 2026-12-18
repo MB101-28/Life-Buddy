@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import com.example.MainActivity
+import com.example.compat.AndroidCompat
 import com.example.model.ScheduleItem
 import com.example.model.ScheduleType
 import com.example.model.SleepLockConfig
@@ -55,7 +56,7 @@ class AlarmScheduler(private val context: Context) {
             context,
             requestCode,
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            AndroidCompat.updateCurrentImmutableFlags()
         )
         alarmManager.cancel(pending)
         pending.cancel()
@@ -82,7 +83,7 @@ class AlarmScheduler(private val context: Context) {
                     context,
                     startReq,
                     startIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    AndroidCompat.updateCurrentImmutableFlags()
                 )
                 scheduleExactAlarmOrClock(
                     triggerAtMillis = nextStartMillis,
@@ -102,7 +103,7 @@ class AlarmScheduler(private val context: Context) {
                     context,
                     stableRequestCode(SLEEP_LOCK_WARNING_ID),
                     warnIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    AndroidCompat.updateCurrentImmutableFlags()
                 )
                 scheduleExactSimple(nextWarningMillis, warnPending)
             }
@@ -118,7 +119,7 @@ class AlarmScheduler(private val context: Context) {
                 context,
                 endReq,
                 endIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                AndroidCompat.updateCurrentImmutableFlags()
             )
             scheduleExactSimple(nowMillis + status.remainingMillis, endPending)
         }
@@ -135,7 +136,7 @@ class AlarmScheduler(private val context: Context) {
                 context,
                 stableRequestCode(id),
                 intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                AndroidCompat.updateCurrentImmutableFlags()
             )
             alarmManager.cancel(pending)
             pending.cancel()
@@ -159,39 +160,32 @@ class AlarmScheduler(private val context: Context) {
                     context,
                     showReqCode,
                     showIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    AndroidCompat.updateCurrentImmutableFlags()
                 )
                 alarmManager.setAlarmClock(
                     AlarmManager.AlarmClockInfo(triggerAtMillis, showPending),
                     pending
                 )
             } else {
-                alarmManager.setAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    triggerAtMillis,
-                    pending
-                )
+                AndroidCompat.scheduleInexactWhileIdleCompat(alarmManager, triggerAtMillis, pending)
             }
         } catch (e: SecurityException) {
             Log.w(TAG, "Exact sleep lock alarm unavailable, falling back", e)
-            alarmManager.setAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP,
-                triggerAtMillis,
-                pending
-            )
+            AndroidCompat.scheduleInexactWhileIdleCompat(alarmManager, triggerAtMillis, pending)
         }
     }
 
     private fun scheduleExactSimple(triggerAtMillis: Long, pending: PendingIntent) {
         try {
-            if (canScheduleExactAlarms()) {
-                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
-            } else {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
-            }
+            AndroidCompat.scheduleAlarmCompat(
+                alarmManager = alarmManager,
+                triggerAtMillis = triggerAtMillis,
+                pending = pending,
+                exactAllowed = canScheduleExactAlarms()
+            )
         } catch (e: SecurityException) {
             Log.w(TAG, "Exact unlock alarm unavailable, falling back", e)
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+            AndroidCompat.scheduleInexactWhileIdleCompat(alarmManager, triggerAtMillis, pending)
         }
     }
 
@@ -213,7 +207,7 @@ class AlarmScheduler(private val context: Context) {
             context,
             requestCode,
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            AndroidCompat.updateCurrentImmutableFlags()
         )
 
         val exactAllowed = canScheduleExactAlarms()
@@ -227,32 +221,23 @@ class AlarmScheduler(private val context: Context) {
                     context,
                     requestCode + 10000,
                     showIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    AndroidCompat.updateCurrentImmutableFlags()
                 )
                 alarmManager.setAlarmClock(
                     AlarmManager.AlarmClockInfo(triggerAtMillis, showPending),
                     pending
                 )
-            } else if (exactAllowed) {
-                alarmManager.setExactAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    triggerAtMillis,
-                    pending
-                )
             } else {
-                alarmManager.setAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    triggerAtMillis,
-                    pending
+                AndroidCompat.scheduleAlarmCompat(
+                    alarmManager = alarmManager,
+                    triggerAtMillis = triggerAtMillis,
+                    pending = pending,
+                    exactAllowed = exactAllowed
                 )
             }
         } catch (e: SecurityException) {
             Log.w(TAG, "Exact alarm permission unavailable, falling back to inexact alarm", e)
-            alarmManager.setAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP,
-                triggerAtMillis,
-                pending
-            )
+            AndroidCompat.scheduleInexactWhileIdleCompat(alarmManager, triggerAtMillis, pending)
         }
     }
 

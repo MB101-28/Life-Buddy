@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-sdk tools:overrideLibrary="androidx.core,androidx.core.ktx,com.google.android.gms.base,com.google.android.gms.common,com.google.android.gms.tasks,com.google.firebase,com.google.firebase.ai,com.google.firebase.ai.ondevice.interop,com.google.firebase.appcheck,com.google.firebase.appcheck.debug,com.google.firebase.appcheck.interop,com.google.firebase.appcheck.recaptcha,com.google.firebase.auth,com.google.firebase.components,com.google.firebase.database.collection,com.google.firebase.firestore,firebase.com.protolitewrapper,io.grpc.android" />
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />

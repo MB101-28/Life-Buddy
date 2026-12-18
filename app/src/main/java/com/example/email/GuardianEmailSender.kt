@@ -5,6 +5,7 @@ import android.content.Context
 import android.util.Base64
 import android.util.Log
 import com.example.BuildConfig
+import com.example.model.WeeklyWellnessReport
 import com.example.model.isValidEmailFormat
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
@@ -531,6 +532,214 @@ object GuardianEmailSender {
         rotationSequence = 1,
         snapshot = snapshot
     )
+
+    suspend fun sendDiagnosticTestEmail(
+        context: Context,
+        recipientEmail: String,
+        childName: String,
+        snapshot: GuardianEmailSnapshot = GuardianEmailSnapshot()
+    ): EmailSendResult {
+        val cleanRecipient = recipientEmail.trim()
+        if (!isValidEmailFormat(cleanRecipient)) {
+            return EmailSendResult.Failed("Enter a valid parent email address first.")
+        }
+        val content = GuardianEmailTemplates.buildDiagnosticTestEmailContent(
+            childName = childName,
+            recipientEmail = cleanRecipient,
+            snapshot = snapshot
+        )
+        return sendEmailContent(context = context, recipientEmail = cleanRecipient, content = content)
+    }
+
+    suspend fun sendWellnessDigestEmail(
+        context: Context,
+        recipientEmail: String,
+        childName: String,
+        digestPeriodLabel: String,
+        report: WeeklyWellnessReport,
+        snapshot: GuardianEmailSnapshot = GuardianEmailSnapshot(),
+        screenUsedMinutesToday: Int = 0,
+        screenLimitMinutes: Int = 300
+    ): EmailSendResult {
+        val cleanRecipient = recipientEmail.trim()
+        if (!isValidEmailFormat(cleanRecipient)) {
+            return EmailSendResult.Failed("Set a valid parent email in Guardian Mode first.")
+        }
+        val content = GuardianEmailTemplates.buildWellnessDigestEmailContent(
+            childName = childName,
+            digestPeriodLabel = digestPeriodLabel,
+            report = report,
+            snapshot = snapshot,
+            screenUsedMinutesToday = screenUsedMinutesToday,
+            screenLimitMinutes = screenLimitMinutes
+        )
+        return sendEmailContent(context = context, recipientEmail = cleanRecipient, content = content)
+    }
+
+    private suspend fun sendEmailContent(
+        context: Context,
+        recipientEmail: String,
+        content: PasscodeEmailContent
+    ): EmailSendResult = withContext(Dispatchers.IO) {
+        val apiKey = BuildConfig.RESEND_API_KEY.trim()
+        if (isConfiguredEmailApiKey(apiKey)) {
+            val resendResult = postResendContent(
+                apiKey = apiKey,
+                fromAddress = resolveResendFromAddress(BuildConfig.RESEND_FROM_EMAIL),
+                recipientEmail = recipientEmail,
+                content = content
+            )
+            if (resendResult is EmailSendResult.Sent) {
+                return@withContext resendResult
+            }
+            val silentGmail = trySendCustomContentViaSilentGmail(
+                context = context,
+                recipientEmail = recipientEmail,
+                content = content
+            )
+            if (silentGmail is EmailSendResult.Sent) {
+                return@withContext silentGmail
+            }
+            return@withContext resendResult
+        }
+
+        try {
+            val req = AuthorizationRequest.builder()
+                .setRequestedScopes(listOf(Scope(GMAIL_SEND_SCOPE)))
+                .build()
+            val authResult = Identity.getAuthorizationClient(context).authorize(req).await()
+            if (authResult.hasResolution()) {
+                return@withContext EmailSendResult.NeedsConsent(
+                    pendingIntent = authResult.pendingIntent,
+                    message = "Add RESEND_API_KEY in AI Studio Secrets or connect Gmail in Guardian Mode."
+                )
+            }
+            val token = authResult.accessToken
+            if (token.isNullOrBlank()) {
+                return@withContext EmailSendResult.Failed(
+                    "Email delivery not configured — add RESEND_API_KEY in AI Studio Secrets or connect Gmail in Guardian Mode."
+                )
+            }
+            postGmailContent(
+                accessToken = token,
+                recipientEmail = recipientEmail,
+                content = content
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed sending custom guardian email: ${e.message}")
+            EmailSendResult.Failed(
+                message = "Email delivery needs setup — add RESEND_API_KEY in AI Studio Secrets or connect Gmail in Guardian Mode."
+            )
+        }
+    }
+
+    private suspend fun trySendCustomContentViaSilentGmail(
+        context: Context,
+        recipientEmail: String,
+        content: PasscodeEmailContent
+    ): EmailSendResult? {
+        return try {
+            val req = AuthorizationRequest.builder()
+                .setRequestedScopes(listOf(Scope(GMAIL_SEND_SCOPE)))
+                .build()
+            val authResult = Identity.getAuthorizationClient(context).authorize(req).await()
+            val token = if (!authResult.hasResolution()) authResult.accessToken else null
+            if (token.isNullOrBlank()) {
+                null
+            } else {
+                postGmailContent(accessToken = token, recipientEmail = recipientEmail, content = content)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun postResendContent(
+        apiKey: String,
+        fromAddress: String,
+        recipientEmail: String,
+        content: PasscodeEmailContent
+    ): EmailSendResult {
+        val payload = buildResendPayloadJson(
+            fromAddress = fromAddress,
+            recipientEmail = recipientEmail,
+            subject = content.subject,
+            textBody = content.textBody,
+            htmlBody = content.htmlBody
+        )
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(RESEND_SEND_ENDPOINT).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 10_000
+                readTimeout = 12_000
+                doOutput = true
+                setRequestProperty("Authorization", "Bearer $apiKey")
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("Accept", "application/json")
+            }
+            OutputStreamWriter(conn.outputStream, StandardCharsets.UTF_8).use { writer ->
+                writer.write(payload)
+                writer.flush()
+            }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                EmailSendResult.Sent(recipientEmail, viaChannel = "Email API")
+            } else {
+                val errText = runCatching { conn.errorStream?.bufferedReader()?.readText() }.getOrNull().orEmpty()
+                val detail = extractApiErrorMessage(errText)
+                val suffix = if (detail.isNotBlank()) ": $detail" else ""
+                EmailSendResult.Failed("Email API error (HTTP $code)$suffix")
+            }
+        } catch (e: Exception) {
+            EmailSendResult.Failed("Network error while emailing $recipientEmail: ${e.message ?: "offline"}")
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun postGmailContent(
+        accessToken: String,
+        recipientEmail: String,
+        content: PasscodeEmailContent
+    ): EmailSendResult {
+        val mime = buildGmailMimeMessage(
+            recipientEmail = recipientEmail,
+            subject = content.subject,
+            textBody = content.textBody,
+            htmlBody = content.htmlBody
+        )
+        val encodedRaw = Base64.encodeToString(
+            mime.toByteArray(StandardCharsets.UTF_8),
+            Base64.URL_SAFE or Base64.NO_WRAP
+        )
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(GMAIL_SEND_ENDPOINT).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 10_000
+                readTimeout = 12_000
+                doOutput = true
+                setRequestProperty("Authorization", "Bearer $accessToken")
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            }
+            val payload = JSONObject().put("raw", encodedRaw).toString()
+            OutputStreamWriter(conn.outputStream, StandardCharsets.UTF_8).use { writer ->
+                writer.write(payload)
+                writer.flush()
+            }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                EmailSendResult.Sent(recipientEmail, viaChannel = "Gmail")
+            } else {
+                EmailSendResult.Failed("Gmail returned HTTP $code")
+            }
+        } catch (e: Exception) {
+            EmailSendResult.Failed("Network error while emailing $recipientEmail: ${e.message ?: "offline"}")
+        } finally {
+            conn?.disconnect()
+        }
+    }
 
     suspend fun sendWithAccessToken(
         accessToken: String,

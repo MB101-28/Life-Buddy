@@ -18,6 +18,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.compat.AndroidCompat
 import com.example.model.ScheduleType
 import com.example.model.SleepLockConfig
 import com.example.model.SleepLockStatus
@@ -122,7 +123,7 @@ object NotificationHelper {
             context,
             notifId + 20000,
             openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            AndroidCompat.updateCurrentImmutableFlags()
         )
 
         val snoozeIntent = Intent(context, ReminderAlarmReceiver::class.java).apply {
@@ -139,7 +140,7 @@ object NotificationHelper {
             context,
             notifId + 30000,
             snoozeIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            AndroidCompat.updateCurrentImmutableFlags()
         )
 
         val dismissIntent = Intent(context, ReminderAlarmReceiver::class.java).apply {
@@ -151,7 +152,7 @@ object NotificationHelper {
             context,
             notifId + 40000,
             dismissIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            AndroidCompat.updateCurrentImmutableFlags()
         )
 
         val displayBody = message.ifBlank {
@@ -220,7 +221,7 @@ object NotificationHelper {
             context,
             notifId + 25000,
             openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            AndroidCompat.updateCurrentImmutableFlags()
         )
 
         val body = "Phone Sleep Lock is active for ${config.clampedDurationHours} hours until ${status.unlockTimeFormatted}. Sweet dreams! 🌟"
@@ -261,7 +262,7 @@ object NotificationHelper {
             context,
             notifId + 26000,
             openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            AndroidCompat.updateCurrentImmutableFlags()
         )
 
         val body = "Wind-down time! Sleep Lock starts at ${config.formattedStartTime()}. Tap for cozy sleep sounds & stories 🌙🎧"

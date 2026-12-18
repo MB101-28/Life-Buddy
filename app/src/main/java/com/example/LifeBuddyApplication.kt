@@ -13,6 +13,7 @@ class LifeBuddyApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        // Lightweight RAM/API detection only; heavy work is deferred off cold-start main thread.
         PerformanceRuntime.init(this)
     }
 
@@ -40,12 +41,16 @@ class LifeBuddyApplication : Application(), ImageLoaderFactory {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         PerformanceRuntime.notifyTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+        val profile = PerformanceRuntime.currentProfile
+        val aggressiveTrim = profile.isUltraLite && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE
+        if (aggressiveTrim ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
             level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
         ) {
             runCatching {
                 val loader = imageLoader
-                if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+                if (aggressiveTrim ||
+                    level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
                     level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE
                 ) {
                     loader.memoryCache?.clear()
